@@ -3871,6 +3871,12 @@ describe("Space visibility", () => {
                 ),
               );
           assert.include(yield* projectIds(owner), "notes");
+          // Her Space itself is listed to the Owner only while Platform turns that on (#27).
+          assert.notInclude(yield* spaceIds(owner), personal);
+          yield* server.request("/api/installation/platform-settings", {
+            cookie: owner,
+            body: { listOthersPersonalSpaces: true },
+          });
           assert.include(yield* spaceIds(owner), personal);
           assert.notInclude(yield* projectIds(linus.cookie), "notes");
           assert.notInclude(yield* spaceIds(linus.cookie), personal);

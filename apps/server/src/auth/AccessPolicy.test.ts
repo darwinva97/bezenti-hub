@@ -1537,6 +1537,30 @@ const rows: ReadonlyArray<Row> = [
     organization,
     deny("wrong-resource"),
   ],
+  // Issue #27: whether the Owner lists other Users' Personal spaces is the Owner's alone.
+  [
+    "Owner manages the Platform settings",
+    owner,
+    "platformSettings.manage",
+    AccessPolicy.installation,
+    allow,
+  ],
+  ...(
+    [
+      ["an Admin", admin],
+      ["a Member", member],
+      ["a Guest", guest],
+    ] as const
+  ).map(
+    ([who, principal]) =>
+      [
+        `${who} does not manage the Platform settings`,
+        principal,
+        "platformSettings.manage",
+        AccessPolicy.installation,
+        deny("owner-only"),
+      ] as const,
+  ),
   // Makita ticket 01: the bot's GitHub account, its token and «Stop all Makita work».
   [
     "Owner manages Makita's account",

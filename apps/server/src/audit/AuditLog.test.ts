@@ -702,6 +702,8 @@ it.effect(
         "space_skill.delete",
         // assets/AssetAccess.test.ts (issue #24): a download from a workspace's files panel.
         "workspace.download",
+        // spaces/Spaces.test.ts (issue #27): the Owner's Platform settings.
+        "platform.settings.update",
         // auth/SignInSettings.test.ts (Keycloak sign-in, ticket 01)
         "signIn.settings.update",
         // auth/KeycloakSignIn.test.ts (Keycloak sign-in, ticket 02)

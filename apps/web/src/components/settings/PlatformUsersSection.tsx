@@ -1,6 +1,8 @@
 import {
   fetchInstallationUsers,
+  fetchPlatformSettings,
   setInstallationUserStatus,
+  updatePlatformSettings,
 } from "@t3tools/client-runtime/spaces/space-directory";
 import type { InstallationUser, InstallationUserStatus } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -13,10 +15,80 @@ import { loadSpaces, useCurrentSpace } from "../../state/currentSpace";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { Switch } from "../ui/switch";
 import { SettingsPageContainer } from "./settingsLayout";
 
 const fetchUsers = () =>
   runPrimaryHttp(PrimaryEnvironmentHttpClient.pipe(Effect.flatMap(fetchInstallationUsers)));
+
+const fetchSettings = () =>
+  runPrimaryHttp(PrimaryEnvironmentHttpClient.pipe(Effect.flatMap(fetchPlatformSettings)));
+
+const reloadSpaces = () => {
+  const { environmentId } = useCurrentSpace.getState();
+  if (environmentId !== null) void loadSpaces(environmentId);
+};
+
+/** Whether the Owner's Space selector lists every other User's Personal space (issue #27). */
+function OthersPersonalSpacesSwitch() {
+  const [on, setOn] = useState<boolean | null>(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads the Platform settings from the server when the section opens
+  useEffect(() => {
+    let cancelled = false;
+    void fetchSettings().then(
+      (settings) => {
+        if (!cancelled) setOn(settings.listOthersPersonalSpaces);
+      },
+      (cause: unknown) => {
+        if (!cancelled) setError(messageOf(cause, "Could not load the Platform settings."));
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const change = async (next: boolean) => {
+    setPending(true);
+    setError(null);
+    try {
+      const saved = await runPrimaryHttp(
+        PrimaryEnvironmentHttpClient.pipe(
+          Effect.flatMap((client) =>
+            updatePlatformSettings(client, { listOthersPersonalSpaces: next }),
+          ),
+        ),
+      );
+      setOn(saved.listOthersPersonalSpaces);
+      reloadSpaces();
+    } catch (cause) {
+      setError(messageOf(cause, "Could not save the Platform settings."));
+    }
+    setPending(false);
+  };
+
+  return (
+    <div className="flex flex-col gap-1">
+      <label className="flex items-center gap-2 text-sm">
+        <Switch
+          aria-label="List other Users' Personal spaces"
+          checked={on === true}
+          disabled={on === null || pending}
+          onCheckedChange={(next) => void change(next)}
+        />
+        List other Users' Personal spaces
+      </label>
+      <p className="text-xs text-muted-foreground">
+        On: the Space selector lists them under Personal spaces (read only). Off: they stay out of
+        it, and a direct link still opens one.
+      </p>
+      {error ? <p className="text-destructive text-sm">{error}</p> : null}
+    </div>
+  );
+}
 
 /** What the Owner types to confirm a removal: the sign-in name, else the display name. */
 const confirmationOf = (user: InstallationUser) => user.loginName ?? user.displayName;
@@ -50,9 +122,8 @@ export function PlatformUsersSection() {
         ? current
         : current.map((candidate) => (candidate.id === updated.id ? updated : candidate)),
     );
-    // The Owner's selector lists every Personal space; keep it in step with the change.
-    const { environmentId } = useCurrentSpace.getState();
-    if (environmentId !== null) void loadSpaces(environmentId);
+    // The Owner's selector may list every Personal space; keep it in step with the change.
+    reloadSpaces();
   };
 
   const changeStatus = async (user: InstallationUser, status: InstallationUserStatus) => {
@@ -78,10 +149,11 @@ export function PlatformUsersSection() {
       <div className="flex flex-col gap-1">
         <h2 className="text-base font-semibold">Users</h2>
         <p className="text-sm text-muted-foreground">
-          Every User joins their own machines and keeps their own Personal space. You can always see
-          every Personal space.
+          Every User joins their own machines and keeps their own Personal space, which you can
+          read.
         </p>
       </div>
+      <OthersPersonalSpacesSwitch />
       <div className="flex flex-col gap-3">
         {users === null ? (
           error === null ? (
@@ -106,7 +178,7 @@ export function PlatformUsersSection() {
                 ) : user.status === "removed" ? (
                   <p className="text-xs text-muted-foreground">
                     Can no longer sign in. Their Personal space is yours to read under Personal
-                    spaces, where you can delete what is in it.
+                    spaces (turn their listing on above), where you can delete what is in it.
                   </p>
                 ) : (
                   <>

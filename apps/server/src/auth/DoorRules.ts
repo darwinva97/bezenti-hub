@@ -125,7 +125,9 @@ export const HTTP_ENDPOINT_RULES: Readonly<Record<string, DoorRule>> = {
   "environments.startJoin": ENVIRONMENTS,
   "keycloakSignIn.signOut": KEYCLOAK_SIGN_OUT,
   "keycloakSignIn.start": KEYCLOAK_START,
+  "installationUsers.getPlatformSettings": OWNER,
   "installationUsers.list": OWNER,
+  "installationUsers.updatePlatformSettings": OWNER,
   "installationUsers.setStatus": own(
     "the Installation's Owner only, plus the access scopes; disabling or removing a User ends, in the same transaction, their sessions, pairing links and live Keycloak sign-ins with their sealed refresh tokens (Keycloak ticket 11, audited `keycloak.login.end`)",
   ),
@@ -523,7 +525,11 @@ export const IDENTITY_DOORS: Readonly<Record<string, string>> = {
     "a 5-minute ticket for the session's own media routes, checked as auth.webSocketTicket",
   "environments.approveJoin":
     "a machine joins on a strong factor in the request, a Keycloak `step-up` proof for this very session among them (ticket 06)",
+  "installationUsers.getPlatformSettings":
+    "whether the Owner lists other Users' Personal spaces (issue #27); no User data",
   "installationUsers.list": "the Owner's list of Users; no subject or token",
+  "installationUsers.updatePlatformSettings":
+    "turns that listing on or off, audited; access to a Personal space itself is unchanged",
   "installationUsers.setStatus":
     "disabling or removing a User ends their sessions, pairing links and Keycloak sign-ins in one transaction (ticket 11)",
   "invitations.accept":

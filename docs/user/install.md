@@ -324,9 +324,12 @@ leaving every organization, so there is always somewhere to work outside them.
 Nobody needs a permission from the Owner for it, nor to join their own machines
 to the Hub (see [Join a machine to your Hub](#join-a-machine-to-your-hub)).
 
-The Owner can see every Personal space: the selector lists them under **Personal
-spaces (read only)**, and the Owner reads them but changes nothing in them. The
-selector reminds you of this while your Personal space is the current Space.
+The Owner can see every Personal space, and reads them but changes nothing in
+them. The selector lists other people's under **Personal spaces (read only)**
+only after the Owner turns on **List other Users' Personal spaces** in
+**Platform → Users** (off by default); with it off, a direct link still opens
+one. The selector reminds you of this while your Personal space is the current
+Space.
 Nothing in a Personal space is shared with anyone else: no invitations, no guest
 links; to share work, it has to move to an organization.
 
@@ -367,7 +370,7 @@ takes back every vault you allowed them, deletes what they own (their vault
 with every group and secret, and their AI accounts, which also leave the AI
 gateway), ends every loan they gave and every loan to their Personal space, and
 freezes their Personal space: it is listed for the Owner as "name (removed)"
-under **Personal spaces (read only)**, nobody can add to or change it, and the
+under **Personal spaces (read only)** (while that listing is on), nobody can add to or change it, and the
 Owner can only read it, move its projects to an organization, or delete what is
 in it. Their name stays on what they did. The Owner
 cannot be disabled or removed.

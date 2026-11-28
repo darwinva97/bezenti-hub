@@ -83,6 +83,7 @@ import {
   MemberList,
   MemberRequest,
   MemberResetLink,
+  PlatformSettings,
   SetInstallationUserStatusRequest,
   SpaceDirectoryView,
   SpaceSummary,
@@ -1124,7 +1125,7 @@ const EnvironmentInstallationUserErrors = [
 ] as const;
 
 // The Owner's Users admin view: list Users, and
-// disable, re-enable or remove them.
+// disable, re-enable or remove them; and the Platform settings about them.
 class EnvironmentInstallationUsersHttpApi extends HttpApiGroup.make("installationUsers")
   .add(
     HttpApiEndpoint.get("list", "/api/installation/users", {
@@ -1140,6 +1141,21 @@ class EnvironmentInstallationUsersHttpApi extends HttpApiGroup.make("installatio
       payload: SetInstallationUserStatusRequest,
       success: InstallationUser,
       error: [...EnvironmentInstallationUserErrors, EnvironmentResourceNotFoundError],
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.get("getPlatformSettings", "/api/installation/platform-settings", {
+      headers: OptionalBearerHeaders,
+      success: PlatformSettings,
+      error: EnvironmentInstallationUserErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("updatePlatformSettings", "/api/installation/platform-settings", {
+      headers: OptionalBearerHeaders,
+      payload: PlatformSettings,
+      success: PlatformSettings,
+      error: EnvironmentInstallationUserErrors,
     }).middleware(EnvironmentAuthenticatedAuth),
   ) {}
 

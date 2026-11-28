@@ -7,6 +7,7 @@ import type {
   AuditLogQuery,
   CommandId,
   InstallationUserStatus,
+  PlatformSettings,
   ProjectId,
   SpaceDirectoryView,
   SpaceId,
@@ -88,6 +89,13 @@ export const setInstallationUserStatus = (
   status: InstallationUserStatus,
 ) => client.installationUsers.setStatus({ headers: {}, params: { userId }, payload: { status } });
 
+/** The Owner's Platform settings (issue #27). */
+export const fetchPlatformSettings = (client: EnvironmentHttpClient) =>
+  client.installationUsers.getPlatformSettings({ headers: {} });
+
+export const updatePlatformSettings = (client: EnvironmentHttpClient, payload: PlatformSettings) =>
+  client.installationUsers.updatePlatformSettings({ headers: {}, payload });
+
 /** The Owner's audit log, newest first; pass the last page's `nextCursor` as `before`. */
 export const fetchAuditLog = (client: EnvironmentHttpClient, query: AuditLogQuery = {}) =>
   client.audit.list({ headers: {}, query });
@@ -125,6 +133,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   "user.enable": "Turned a User back on",
   "user.remove": "Removed a User",
   "signIn.settings.update": "Changed the sign-in settings",
+  "platform.settings.update": "Changed the Platform settings",
   "user.identity.link": "Connected a Keycloak account",
   "user.register": "Signed up through Keycloak",
   "keycloak.login.end": "Ended a Keycloak sign-in",

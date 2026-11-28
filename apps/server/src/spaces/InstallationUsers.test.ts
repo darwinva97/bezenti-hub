@@ -260,8 +260,13 @@ it.effect(
         0,
       );
 
-      // Her Personal space is the Owner's alone to read, frozen.
+      // Her Personal space is the Owner's alone to read, frozen; listed once Platform says so.
       const personal = `personal:${grace.userId}`;
+      const listing = yield* server.request("/api/installation/platform-settings", {
+        cookie: owner,
+        body: { listOthersPersonalSpaces: true },
+      });
+      assert.equal(listing.status, 200);
       const ownerSpaces = yield* server.request("/api/spaces", { cookie: owner });
       assert.deepInclude(ownerSpaces.body.spaces as ReadonlyArray<unknown>, {
         id: personal,

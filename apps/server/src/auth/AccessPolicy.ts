@@ -304,6 +304,11 @@ export type Action =
    * the Installation: the Owner alone. One makes a User whatever the Registration mode says.
    */
   | "platformInvitation.manage"
+  /**
+   * Read and change the Platform settings (issue #27: whether the Owner lists other Users'
+   * Personal spaces), decided on the Installation: the Owner alone.
+   */
+  | "platformSettings.manage"
   /** Add, replace, rename and delete a Vault's secrets without reading them. */
   | "vault.edit"
   /**
@@ -1245,6 +1250,7 @@ export function decide(principal: Principal, action: Action, resource: Resource)
     action === "secretProvider.manage" ||
     action === "signInSettings.manage" ||
     action === "platformInvitation.manage" ||
+    action === "platformSettings.manage" ||
     action === "makita.manageAccount"
   ) {
     if (resource.kind !== "installation") return deny("wrong-resource");

@@ -3,6 +3,7 @@ import {
   InstallationUserStatus,
   type MemberList,
   type MemberSummary,
+  type PlatformSettings,
   type ProjectId,
   SpaceId,
   SpaceResourceNotFoundError,
@@ -395,6 +396,15 @@ export class SpaceDirectory extends Context.Service<
     readonly view: (
       userId: UserId,
     ) => Effect.Effect<SpaceDirectoryView, SpaceDirectoryStorageError>;
+    /** The Owner's Platform settings (issue #27); anyone else is denied. */
+    readonly platformSettings: (
+      actorUserId: UserId,
+    ) => Effect.Effect<PlatformSettings, SpaceAccessDeniedError | SpaceDirectoryStorageError>;
+    /** Changes them, audited; the Owner only. */
+    readonly updatePlatformSettings: (
+      actorUserId: UserId,
+      next: PlatformSettings,
+    ) => Effect.Effect<PlatformSettings, SpaceAccessDeniedError | SpaceDirectoryStorageError>;
     /** Every User with what the Owner granted them; Owner only. */
     readonly listUsers: (
       actorUserId: UserId,
@@ -900,15 +910,27 @@ const make = Effect.gen(function* () {
     canMoveProjectsIn: AccessPolicy.isAllowed(AccessPolicy.mayMoveIn(principal, space)),
   });
 
+  const readPlatformSettings = sql<{ readonly listOthersPersonalSpaces: number }>`
+    SELECT list_others_personal_spaces AS "listOthersPersonalSpaces" FROM platform_settings
+    WHERE id = 1
+  `.pipe(
+    Effect.map((rows): PlatformSettings => ({
+      listOthersPersonalSpaces: rows[0]?.listOthersPersonalSpaces === 1,
+    })),
+    Effect.mapError(storageError),
+  );
+
   const view = Effect.fn("SpaceDirectory.view")(function* (userId: UserId) {
     const personalSpaceId = personalSpaceIdOf(userId);
     const [{ principal, pendingAdmin }, organizations] = yield* Effect.all(
       [membershipsOf(userId), listOrganizations().pipe(Effect.mapError(storageError))],
       { concurrency: "unbounded" },
     );
-    const othersPersonal = principal.isOwner
-      ? yield* listOthersPersonalSpaces(userId).pipe(Effect.mapError(storageError))
-      : [];
+    // Issue #27: only while the Owner turned their listing on; a direct link still opens one.
+    const othersPersonal =
+      principal.isOwner && (yield* readPlatformSettings).listOthersPersonalSpaces
+        ? yield* listOthersPersonalSpaces(userId).pipe(Effect.mapError(storageError))
+        : [];
     const personal: AccessPolicy.SpaceResource = {
       id: personalSpaceId,
       kind: "personal",
@@ -1033,6 +1055,42 @@ const make = Effect.gen(function* () {
     yield* requireAllowed(principal, "installationPermission.manage", AccessPolicy.installation);
     const rows = yield* listUserRows().pipe(Effect.mapError(storageError));
     return rows.map(toInstallationUser);
+  });
+
+  const platformSettings = Effect.fn("SpaceDirectory.platformSettings")(function* (
+    actorUserId: UserId,
+  ) {
+    const principal = yield* principalOf(actorUserId);
+    yield* requireAllowed(principal, "platformSettings.manage", AccessPolicy.installation);
+    return yield* readPlatformSettings;
+  });
+
+  const updatePlatformSettings = Effect.fn("SpaceDirectory.updatePlatformSettings")(function* (
+    actorUserId: UserId,
+    next: PlatformSettings,
+  ) {
+    const principal = yield* principalOf(actorUserId);
+    yield* requireAllowed(principal, "platformSettings.manage", AccessPolicy.installation);
+    const now = DateTime.formatIso(yield* DateTime.now);
+    yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          yield* sql`
+            UPDATE platform_settings SET
+              list_others_personal_spaces = ${next.listOthersPersonalSpaces ? 1 : 0},
+              updated_at = ${now}, updated_by = ${actorUserId}
+            WHERE id = 1
+          `;
+          yield* audit.record({
+            actor: AuditLog.userActor(actorUserId),
+            action: "platform.settings.update",
+            target: { kind: "platform_settings", id: "platform", name: "Platform settings" },
+            detail: { listOthersPersonalSpaces: next.listOthersPersonalSpaces },
+          });
+        }),
+      )
+      .pipe(Effect.mapError(storageError));
+    return yield* readPlatformSettings;
   });
 
   const installationUser = Effect.fn("SpaceDirectory.installationUser")(function* (userId: UserId) {
@@ -2004,6 +2062,8 @@ const make = Effect.gen(function* () {
     accessNarrowedThrough,
     principalOf,
     view,
+    platformSettings,
+    updatePlatformSettings,
     listUsers,
     authorizeUserChange,
     endAccessOf,

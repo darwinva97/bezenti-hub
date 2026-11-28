@@ -164,6 +164,8 @@ export const AuditAction = Schema.Literals([
   "space_skill.delete",
   // Issue #24: files or folders downloaded from a workspace's file browser.
   "workspace.download",
+  // Issue #27: the Owner's Platform settings (listing other Users' Personal spaces).
+  "platform.settings.update",
 ]);
 export type AuditAction = typeof AuditAction.Type;
 
@@ -187,6 +189,7 @@ export const AuditTargetKind = Schema.Literals([
   "provider_scope",
   "grant",
   "sign_in_settings",
+  "platform_settings",
   "space_mcp",
   "space_skill",
   "workspace",
@@ -591,6 +594,7 @@ export const AUDIT_DETAIL_KEYS = {
   "space_skill.delete": [],
   /** The paths asked for (relative, `, `-joined), and for a ZIP its files, bytes and parts. */
   "workspace.download": ["paths", "files", "bytes", "parts", "includeAll"],
+  "platform.settings.update": ["listOthersPersonalSpaces"],
   /** Its audience, subject, id and expiry, and the Thread it was signed for; never the token. */
   "identity.issue": ["aud", "sub", "jti", "exp", "thread"],
   /**

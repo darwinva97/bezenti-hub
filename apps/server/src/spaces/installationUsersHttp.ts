@@ -70,6 +70,32 @@ export const layer = HttpApiBuilder.group(
               }),
             );
         }),
+      )
+      .handle(
+        "getPlatformSettings",
+        Effect.fn("environment.installationUsers.getPlatformSettings")(function* (args) {
+          yield* annotateEnvironmentRequest(args.endpoint.name);
+          return yield* spaces.platformSettings(yield* requireUser(AuthAccessReadScope)).pipe(
+            Effect.catchTags({
+              SpaceAccessDeniedError: failDenied,
+              SpaceDirectoryStorageError: failStorage,
+            }),
+          );
+        }),
+      )
+      .handle(
+        "updatePlatformSettings",
+        Effect.fn("environment.installationUsers.updatePlatformSettings")(function* (args) {
+          yield* annotateEnvironmentRequest(args.endpoint.name);
+          return yield* spaces
+            .updatePlatformSettings(yield* requireUser(AuthAccessWriteScope), args.payload)
+            .pipe(
+              Effect.catchTags({
+                SpaceAccessDeniedError: failDenied,
+                SpaceDirectoryStorageError: failStorage,
+              }),
+            );
+        }),
       );
   }),
 );

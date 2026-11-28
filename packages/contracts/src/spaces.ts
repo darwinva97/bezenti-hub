@@ -146,3 +146,7 @@ export type InstallationUserList = typeof InstallationUserList.Type;
 
 export const SetInstallationUserStatusRequest = Schema.Struct({ status: InstallationUserStatus });
 export type SetInstallationUserStatusRequest = typeof SetInstallationUserStatusRequest.Type;
+
+/** The Owner's Platform settings. `listOthersPersonalSpaces`: off by default (issue #27). */
+export const PlatformSettings = Schema.Struct({ listOthersPersonalSpaces: Schema.Boolean });
+export type PlatformSettings = typeof PlatformSettings.Type;

@@ -452,6 +452,13 @@ const walk = Effect.fn(function* () {
     cookie: owner,
     body: { status: "disabled" },
   });
+  yield* call("installationUsers.getPlatformSettings", "/api/installation/platform-settings", {
+    cookie: owner,
+  });
+  yield* call("installationUsers.updatePlatformSettings", "/api/installation/platform-settings", {
+    cookie: owner,
+    body: { listOthersPersonalSpaces: true },
+  });
 
   return { realm, server, answers } satisfies Walk;
 });

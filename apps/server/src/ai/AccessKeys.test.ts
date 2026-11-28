@@ -506,12 +506,16 @@ it.live.skipIf(!posix || platform === undefined)(
         .listForSession({ spaceId: personalOf(member) })
         .pipe(CommandActor.actAs(globexMember), Effect.flip);
       assert.equal(gusThere.reason, "forbidden");
-      // The Owner's list without a Space holds every Space's keys.
+      // The Owner's list without a Space holds every Space's keys, each saying whether the
+      // Owner may change it: Acme's yes, Grace's Personal space's no.
       const everyone = yield* setup.accessKeys.listForSession({}).pipe(setup.asOwner);
       assert.isTrue(everyone.everyone);
-      assert.sameMembers(
-        everyone.keys.map((key) => key.label),
-        ["Tester", "Friend"],
+      assert.sameDeepMembers(
+        everyone.keys.map((key) => [key.label, key.canManage]),
+        [
+          ["Tester", true],
+          ["Friend", false],
+        ],
       );
       yield* setup.accessKeys.revokeForSession({ keyId: graces.created.keyId }).pipe(setup.asOwner);
       assert.equal(
@@ -533,8 +537,8 @@ it.live.skipIf(!posix || platform === undefined)(
         .listForSession({ includeEnded: true })
         .pipe(CommandActor.actAs(member));
       assert.deepEqual(
-        gracesList.keys.map((key) => key.label),
-        ["Friend"],
+        gracesList.keys.map((key) => [key.label, key.canManage]),
+        [["Friend", true]],
       );
 
       const audits = yield* setup.server.sql<{

@@ -283,6 +283,8 @@ function AccessKeysPanel({
   const [editing, setEditing] = useState<{
     readonly key: AccessKey;
     readonly mode: "renew" | "edit";
+    /** The key's own Space's accounts, in the list of every Space; null: this panel's. */
+    readonly accounts: ReadonlyArray<AccessKeyAccountOption> | null;
   } | null>(null);
   const mayUpdate = useAtomValue(
     aiGatewayEnvironment.updateAccessKey.permissionAtom(environmentId),
@@ -364,12 +366,25 @@ function AccessKeysPanel({
     }
   };
 
+  const openEditor = async (key: AccessKey, mode: "renew" | "edit") => {
+    if (spaceId !== undefined) {
+      setEditing({ key, mode, accounts: null });
+      return;
+    }
+    const result = await commands.options({ environmentId, input: { spaceId: key.spaceId } });
+    if (result._tag !== "Success") {
+      setError(errorMessageOf(squashAtomCommandFailure(result), "Could not open the key."));
+      return;
+    }
+    setEditing({ key, mode, accounts: result.value.accounts });
+  };
+
   if (hidden) return null;
   const space = listed?.space ?? null;
   const mayMake = mayCreate && spaceId !== undefined && space?.canManage === true;
   const description =
     spaceId === undefined
-      ? "The access keys of every Space, with the state of their Space. Each Space's own settings make and change them; you may revoke any here."
+      ? "The access keys of every Space, with the state of their Space. Each Space's own settings make them; here you renew and edit those of the Spaces you manage, and may revoke any."
       : "Give someone this Space's AI accounts for their own agent, with or without a Hub account: they paste the setup into Claude Code, Codex or another client. Each key is valid until a date you choose and its use counts on the key. A key is shown once, when you make it.";
   return (
     <SettingsSection
@@ -416,40 +431,35 @@ function AccessKeysPanel({
         <p className="px-4 py-3 text-sm text-muted-foreground">No access key yet.</p>
       ) : (
         <ul aria-label="Access keys" className="divide-y divide-border/50">
-          {listed.keys.map((key) => (
-            <AccessKeyRow
-              key={key.keyId}
-              accessKey={key}
-              allSpaces={spaceId === undefined}
-              now={now}
-              copy={
-                origin === null || key.revokedAt !== null
-                  ? null
-                  : {
-                      copied: isCopied && copied === key.keyId,
-                      onCopy: () => {
-                        // The key is never shown again: the setup holds a placeholder for it.
-                        setCopied(key.keyId);
-                        copyToClipboard(
-                          accessKeySetup(origin, null, usableModels(options, key)).claudeCode,
-                          key.keyId,
-                        );
-                      },
-                    }
-              }
-              onRenew={
-                mayUpdate && canManage && key.revokedAt === null
-                  ? () => setEditing({ key, mode: "renew" })
-                  : null
-              }
-              onEdit={
-                mayUpdate && canManage && key.revokedAt === null
-                  ? () => setEditing({ key, mode: "edit" })
-                  : null
-              }
-              onRevoke={mayRevoke && key.revokedAt === null ? () => setRevoking(key) : null}
-            />
-          ))}
+          {listed.keys.map((key) => {
+            const mayChange = mayUpdate && key.canManage === true && key.revokedAt === null;
+            return (
+              <AccessKeyRow
+                key={key.keyId}
+                accessKey={key}
+                allSpaces={spaceId === undefined}
+                now={now}
+                copy={
+                  origin === null || key.revokedAt !== null
+                    ? null
+                    : {
+                        copied: isCopied && copied === key.keyId,
+                        onCopy: () => {
+                          // The key is never shown again: the setup holds a placeholder for it.
+                          setCopied(key.keyId);
+                          copyToClipboard(
+                            accessKeySetup(origin, null, usableModels(options, key)).claudeCode,
+                            key.keyId,
+                          );
+                        },
+                      }
+                }
+                onRenew={mayChange ? () => void openEditor(key, "renew") : null}
+                onEdit={mayChange ? () => void openEditor(key, "edit") : null}
+                onRevoke={mayRevoke && key.revokedAt === null ? () => setRevoking(key) : null}
+              />
+            );
+          })}
         </ul>
       )}
       {/* «New access key», then the key once, in one dialog: it closes only by «Done». */}
@@ -498,7 +508,7 @@ function AccessKeysPanel({
           accessKey={editing.key}
           mode={editing.mode}
           environmentId={environmentId}
-          accounts={options?.accounts ?? []}
+          accounts={editing.accounts ?? options?.accounts ?? []}
           update={commands.update}
           onClose={() => setEditing(null)}
           onChanged={() => void load()}

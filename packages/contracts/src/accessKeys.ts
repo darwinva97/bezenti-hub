@@ -164,6 +164,8 @@ export const AccessKey = Schema.Struct({
   usage: Schema.optionalKey(AccessKeyUsage),
   /** How its Space stands (access-keys ticket 07): its keys are refused unless `open`. */
   spaceState: Schema.optionalKey(Schema.Literals(["open", "archived", "frozen", "gone"])),
+  /** In a list: the viewer may renew and edit it (`accessKey.manage` on its Space). */
+  canManage: Schema.optionalKey(Schema.Boolean),
 });
 export type AccessKey = typeof AccessKey.Type;
 

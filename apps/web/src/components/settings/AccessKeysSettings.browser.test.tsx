@@ -13,6 +13,7 @@ const hub = vi.hoisted(() => ({
   created: [] as unknown[],
   revoked: [] as unknown[],
   updated: [] as unknown[],
+  optionsFor: [] as unknown[],
 }));
 
 vi.mock("../../state/environments", async (importOriginal) => ({
@@ -44,13 +45,17 @@ vi.mock("../../state/use-atom-command", () => ({
   useAtomCommand: (_command: unknown, label: string) => (target?: { readonly input?: unknown }) => {
     const success = (value: unknown) => Promise.resolve({ _tag: "Success", value });
     switch (label) {
-      case "list the access keys":
+      case "list the access keys": {
+        const oneSpace =
+          (target?.input as { readonly spaceId?: string } | undefined)?.spaceId !== undefined;
         return success({
           keys: hub.keys,
-          everyone: false,
-          space: { canManage: true, subscription: hub.subscription },
+          everyone: !oneSpace,
+          space: oneSpace ? { canManage: true, subscription: hub.subscription } : null,
         });
+      }
       case "read what a key may reach":
+        hub.optionsFor.push(target?.input);
         return success({ accounts: hub.accounts });
       case "make an access key": {
         hub.created.push(target?.input);
@@ -94,6 +99,7 @@ function accessKey(keyId: string, label: string, shape: Partial<AccessKey> = {})
     accounts: null,
     reaches: null,
     limits: { total: null, day: null, week: null, month: null },
+    canManage: true,
     ...shape,
   };
 }
@@ -112,6 +118,7 @@ function reset() {
   hub.created = [];
   hub.revoked = [];
   hub.updated = [];
+  hub.optionsFor = [];
   hub.accounts = [
     account("acct-claude", "Claude team", [
       "claude-sonnet-4-5",
@@ -254,4 +261,32 @@ it("keeps Renew, Edit and Revoke in a key's menu, renews a key without limits, a
   await page.getByRole("menuitem", { name: "Revoke Partner Bob" }).click();
   press(page.getByRole("button", { name: "Revoke key" }));
   await expect.poll(() => hub.revoked).toEqual([{ keyId: "key-1" }]);
+});
+
+it("renews a key from the list of every Space where its Space may be managed, and only revokes the others", async () => {
+  reset();
+  const other = "space-grace" as AccessKey["spaceId"];
+  hub.keys = [
+    accessKey("key-1", "Partner Bob", { expiresAt: "2026-01-01T00:00:00.000Z" }),
+    accessKey("key-2", "Friend", { spaceId: other, spaceName: "Grace", canManage: false }),
+  ];
+  await using _screen = await render(<AccessKeysSection />);
+
+  await page.getByRole("button", { name: "Actions for Friend" }).click();
+  await expect.element(page.getByRole("menuitem", { name: "Revoke Friend" })).toBeVisible();
+  await expect
+    .element(page.getByRole("menuitem", { name: "Renew Friend" }))
+    .not.toBeInTheDocument();
+  await expect.element(page.getByRole("menuitem", { name: "Edit Friend" })).not.toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+
+  await page.getByRole("button", { name: "Actions for Partner Bob" }).click();
+  await page.getByRole("menuitem", { name: "Renew Partner Bob" }).click();
+  press(
+    page
+      .getByRole("dialog", { name: "Renew «Partner Bob»" })
+      .getByRole("button", { name: "Renew key" }),
+  );
+  await expect.poll(() => hub.updated).toEqual([{ keyId: "key-1", validity: { days: 30 } }]);
+  expect(hub.optionsFor).toEqual([{ spaceId: SPACE }]);
 });

@@ -449,7 +449,10 @@ const make = Effect.gen(function* () {
   };
 
   /** What a list shows of keys: names of their Spaces and issuers, never a key or its hash. */
-  const shown = Effect.fn("AccessKeys.shown")(function* (rows: ReadonlyArray<KeyRow>) {
+  const shown = Effect.fn("AccessKeys.shown")(function* (
+    rows: ReadonlyArray<KeyRow>,
+    viewer?: AccessPolicy.Principal,
+  ) {
     const spaceNames = yield* spaces
       .spacesById([...new Set(rows.map((row) => SpaceId.make(row.spaceId)))])
       .pipe(Effect.catch(storage("read the Spaces")));
@@ -502,7 +505,16 @@ const make = Effect.gen(function* () {
       if (space.resource.archived) return "archived";
       return space.resource.frozen ? "frozen" : "open";
     };
+    // The same decision `update` makes, so the list never offers what the write refuses.
+    const managesOf = (who: AccessPolicy.Principal, spaceId: string) => {
+      const space = spaceNames.get(SpaceId.make(spaceId));
+      return (
+        space !== undefined &&
+        AccessPolicy.isAllowed(AccessPolicy.decide(who, "accessKey.manage", space.resource))
+      );
+    };
     return rows.map((row): AccessKey => ({
+      ...(viewer === undefined ? {} : { canManage: managesOf(viewer, row.spaceId) }),
       keyId: row.keyId,
       spaceId: SpaceId.make(row.spaceId),
       spaceName: spaceNames.get(SpaceId.make(row.spaceId))?.name ?? null,
@@ -685,7 +697,7 @@ const make = Effect.gen(function* () {
         Effect.catch(storage("read the Space's AI accounts")),
       );
       return {
-        keys: yield* withUsage(yield* shown(yield* read(sql`space_id = ${spaceId}`))),
+        keys: yield* withUsage(yield* shown(yield* read(sql`space_id = ${spaceId}`), principal)),
         everyone: false,
         space: { canManage, subscription },
       } satisfies AccessKeyListResult;
@@ -693,7 +705,7 @@ const make = Effect.gen(function* () {
 
     if (principal.isOwner && principal.inactive !== true) {
       return {
-        keys: yield* withUsage(yield* shown(yield* read(sql`1 = 1`))),
+        keys: yield* withUsage(yield* shown(yield* read(sql`1 = 1`), principal)),
         everyone: true,
         space: null,
       } satisfies AccessKeyListResult;
@@ -715,7 +727,7 @@ const make = Effect.gen(function* () {
       keys:
         viewable.length === 0
           ? []
-          : yield* withUsage(yield* shown(yield* read(sql.in("space_id", viewable)))),
+          : yield* withUsage(yield* shown(yield* read(sql.in("space_id", viewable)), principal)),
       everyone: false,
       space: null,
     } satisfies AccessKeyListResult;

@@ -380,7 +380,15 @@ so their whole dependency tree, platform binaries included, is locked with integ
 | OpenCode, `opencode`  | 1.19.5    | `opencode-ai` (npm)                     |
 | Pi, `pi`              | 1.5.0     | `@earendil-works/pi-coding-agent` (npm) |
 | Grok, `grok`          | 1.0.77    | `@xai-official/grok` (npm)              |
+| GitHub, `gh`          | 2.106.0   | release binary, sha256 (script below)   |
+| GitLab, `glab`        | 1.133.0   | release binary, sha256 (script below)   |
+| Gitea/Forgejo, `tea`  | 0.16.0    | release binary, sha256 (script below)   |
 | T3 server, `t3`       | the Hub's | the Hub's own (below)                   |
+
+The source control CLIs come from
+[source-control-clis.sh](../../apps/server/sandbox-image/source-control-clis.sh): each official
+release binary, pinned by version and sha256. The Hub's own image (`bezenti/Dockerfile`) runs the
+same script, so both carry the same versions; to bump one, change its version and both sums there.
 
 Cursor runs inside the server (its SDK). Kiro, Fx, Muse and Antigravity ship no npm CLI; whoever
 needs one installs it in the Sandbox's home.
@@ -396,7 +404,8 @@ packages the lockfile marks `hasInstallScript` fetches anything at build time.
 `clis/package.json` says the same as npm's `allowScripts` policy (Claude Code and OpenCode
 allowed, the other three denied), which npm 12 requires for the rebuild to run their scripts; npm
 refuses `--allow-scripts` on a project's `rebuild` (`EALLOWSCRIPTS`). Only `Containerfile`,
-`clis/package.json`, `clis/package-lock.json`, the three `office/` lockfiles and `skills/` go into
+`clis/package.json`, `clis/package-lock.json`, the three `office/` lockfiles, `skills/` and
+`source-control-clis.sh` go into
 the build context (and the release archive), so nothing else left in that directory (a stray
 `clis/node_modules`, an `.npmrc`) ends up in a layer.
 

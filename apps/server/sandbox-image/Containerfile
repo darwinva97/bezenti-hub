@@ -15,6 +15,7 @@
 #             `t3` executable runs from, or a bundle built from a checkout (`dist/bin.mjs`).
 #   modules/  that server's runtime node_modules, for Linux on this machine's architecture.
 #   extras/   files laid out under /opt/t3 (a checkout's dev Replay agent); may be empty.
+#   source-control-clis.sh  installs `gh`, `glab` and `tea`, pinned by version and sha256.
 #
 # Everything is pinned: Node by version and SHASUMS256, the CLIs with their whole dependency tree
 # by clis/package-lock.json (with integrity hashes), the office libraries by office/'s lockfiles
@@ -53,6 +54,11 @@ RUN set -eu; \
       --exclude='*/CHANGELOG.md' --exclude='*/README.md' --exclude='*/LICENSE' --exclude='*/doc'; \
     rm "${file}"; \
     node --version; npm --version
+
+# The source control CLIs the GitHub, GitLab and Forgejo providers run; the Hub's image runs the same
+# script, so both carry the same versions.
+COPY source-control-clis.sh /tmp/
+RUN sh /tmp/source-control-clis.sh && rm /tmp/source-control-clis.sh
 
 # The tools and libraries the document skills (skills/) run, which they say are preinstalled:
 # LibreOffice without its GUI (conversions, recalculating formulas) from bookworm-backports, since

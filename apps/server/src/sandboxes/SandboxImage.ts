@@ -195,7 +195,7 @@ export const stagingEnvironment = (env: NodeJS.ProcessEnv = process.env): NodeJS
  * What the build context takes of `sandbox-image/`, files and whole directories (the release
  * archive carries the same, scripts/build-cli-archive.ts).
  */
-const SANDBOX_IMAGE_FILES = [
+export const SANDBOX_IMAGE_FILES = [
   "Containerfile",
   "clis/package.json",
   "clis/package-lock.json",
@@ -203,6 +203,7 @@ const SANDBOX_IMAGE_FILES = [
   "office/package-lock.json",
   "office/requirements.txt",
   "skills",
+  "source-control-clis.sh",
 ];
 
 /**

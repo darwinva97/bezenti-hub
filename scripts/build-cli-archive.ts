@@ -532,6 +532,7 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
     "office/package-lock.json",
     "office/requirements.txt",
     "skills",
+    "source-control-clis.sh",
   ]) {
     const to = path.join(contentDir, "sandbox-image", file);
     yield* fs.makeDirectory(path.dirname(to), { recursive: true });

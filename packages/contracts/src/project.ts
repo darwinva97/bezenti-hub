@@ -452,6 +452,8 @@ export const ProjectEntriesFailure = Schema.Literals([
   "environment_offline",
   // The call named a Thread and a folder outside that Thread's workspace.
   "outside_thread_workspace",
+  // The Thread runs on a machine the caller may not use; retrying does not change that.
+  "environment_unusable",
 ]);
 export type ProjectEntriesFailure = typeof ProjectEntriesFailure.Type;
 
@@ -589,6 +591,8 @@ export const ProjectFileFailure = Schema.Literals([
   "environment_offline",
   // The Hub machine runs no agents (`T3CODE_HUB_RUNS_AGENTS` off): it writes nothing for a Thread.
   "hub_runs_no_agents",
+  // The Thread runs on a machine the caller may not use; retrying does not change that.
+  "environment_unusable",
 ]);
 export type ProjectFileFailure = typeof ProjectFileFailure.Type;
 

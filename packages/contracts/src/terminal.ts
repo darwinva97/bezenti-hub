@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 import { TrimmedNonEmptyString } from "./baseSchemas.ts";
-import { HUB_RUNS_NO_AGENTS_MESSAGE } from "./hubRunsNoAgents.ts";
+import { ENVIRONMENT_UNUSABLE_MESSAGE, HUB_RUNS_NO_AGENTS_MESSAGE } from "./hubRunsNoAgents.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
 
 export const DEFAULT_TERMINAL_ID = "term-1";
@@ -401,6 +401,7 @@ export class TerminalEnvironmentUnavailableError extends Schema.TaggedError<Term
       "environment_offline",
       "outside_thread_workspace",
       "hub_runs_no_agents",
+      "environment_unusable",
       // Spec 5: the Thread's secrets could not reach the shell (an outdated machine, storage).
       "secrets_unavailable",
       // The shell would start, and the Hub sent only which secrets are current: send the values.
@@ -413,6 +414,7 @@ export class TerminalEnvironmentUnavailableError extends Schema.TaggedError<Term
 ) {
   override get message() {
     if (this.reason === "hub_runs_no_agents") return HUB_RUNS_NO_AGENTS_MESSAGE;
+    if (this.reason === "environment_unusable") return ENVIRONMENT_UNUSABLE_MESSAGE;
     if (this.reason === "secrets_required") return "This terminal needs its secrets to start.";
     if (this.reason === "secrets_unavailable") {
       return this.detail ?? "This Thread's secrets could not reach the terminal. Try again.";

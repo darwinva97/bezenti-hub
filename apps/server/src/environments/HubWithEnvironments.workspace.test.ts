@@ -213,17 +213,24 @@ describe("Hub con Environments: a Thread's files and terminals", () => {
         );
       const asked = laptop.requests.length;
 
-      // The Owner's Laptop is theirs alone: naming its Thread does not reach it for anyone else.
-      assert.equal(
-        yield* refusedRead({ cwd: hubCheckout, relativePath: "README.md" }, { userId: member }),
-        "workspace_path_outside_root",
-      );
-      assert.equal(
-        (yield* workspace
-          .terminalOpen({ threadId, terminalId: "term-1", cwd: hubCheckout }, { userId: member })
-          .pipe(Effect.flip))._tag,
-        "TerminalEnvironmentUnavailableError",
-      );
+      // The Owner's Laptop is theirs alone: naming its Thread does not reach it for anyone else,
+      // and they are told why, without the machine's name.
+      const unusable =
+        "This Thread runs on a machine you can't use. Ask whoever started it to move it to one of this Space's machines.";
+      const memberRead = yield* workspace
+        .readFile({ cwd: hubCheckout, relativePath: "README.md", threadId }, { userId: member })
+        .pipe(Effect.flip);
+      assert.equal(memberRead.failure, "environment_unusable");
+      assert.equal(memberRead.message, unusable);
+      const memberList = yield* workspace
+        .listEntries({ cwd: hubCheckout, threadId }, { userId: member })
+        .pipe(Effect.flip);
+      assert.equal(memberList.failure, "environment_unusable");
+      assert.equal(memberList.message, unusable);
+      const memberTerminal = yield* workspace
+        .terminalOpen({ threadId, terminalId: "term-1", cwd: hubCheckout }, { userId: member })
+        .pipe(Effect.flip);
+      assert.equal(memberTerminal.message, unusable);
       // The Thread names the machine; a folder of another Project or outside it is refused.
       assert.equal(
         yield* refusedRead({ cwd: otherProject, relativePath: "README.md" }),

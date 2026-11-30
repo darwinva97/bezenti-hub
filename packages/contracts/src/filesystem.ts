@@ -52,6 +52,7 @@ export const FilesystemBrowseFailure = Schema.Literals([
   "read_directory_failed",
   "environment_offline",
   "outside_thread_workspace",
+  "environment_unusable",
 ]);
 export type FilesystemBrowseFailure = typeof FilesystemBrowseFailure.Type;
 

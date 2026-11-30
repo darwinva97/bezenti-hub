@@ -4,6 +4,7 @@ import type {
   ContextMenuOpenContext as TreeContextMenuOpenContext,
 } from "@pierre/trees";
 import {
+  ENVIRONMENT_UNUSABLE_MESSAGE,
   type EnvironmentId,
   type ProjectEntry,
   WORKSPACE_DOWNLOAD_MAX_SELECTION,
@@ -178,6 +179,7 @@ export default function FileBrowserPanel({
     { environmentId, cwd: hostFolder ? null : cwd, query: query.slice(0, 256) },
     200,
   );
+  const shownError = error ?? pathSearch.error;
   const { entries, entryKinds, treePaths, directoryPaths, expandableDirectoryPaths } =
     buildTreeEntries(directoryEntries, pathSearch.entries, pathSearch.isPending, query);
   const entryKindsRef = useRef(entryKinds);
@@ -599,13 +601,16 @@ export default function FileBrowserPanel({
           </Tooltip>
         ) : null}
       </div>
-      {error || pathSearch.error ? (
+      {shownError === ENVIRONMENT_UNUSABLE_MESSAGE ? (
+        // Retrying cannot help: only moving the Thread to a machine the viewer can use does.
+        <p className="p-4 text-xs leading-relaxed text-destructive">{shownError}</p>
+      ) : shownError ? (
         <button
           type="button"
           onClick={handleRefresh}
           className="p-4 text-left text-xs leading-relaxed text-destructive"
         >
-          {error ?? pathSearch.error} Click to retry.
+          {shownError} Click to retry.
         </button>
       ) : null}
       {query.trim() && pathSearch.truncated && !pathSearch.isPending ? (

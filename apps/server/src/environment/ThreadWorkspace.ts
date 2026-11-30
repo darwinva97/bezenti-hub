@@ -17,6 +17,7 @@ import {
   type TerminalShellFacts,
   HUB_MACHINE_ENVIRONMENT_ID,
   HUB_RUNS_NO_AGENTS_MESSAGE,
+  ENVIRONMENT_UNUSABLE_MESSAGE,
   type PreviewAdjustInput,
   type PreviewCloseInput,
   PreviewEnvironmentUnavailableError,
@@ -128,12 +129,15 @@ type Route =
       readonly stopped?: boolean;
     }
   | { readonly _tag: "refused" }
+  /** The Thread's machine is one the caller may not use, such as another User's personal one. */
+  | { readonly _tag: "unusable" }
   /** An action (a terminal, a write) the Hub machine would run, and it runs no agents. */
   | { readonly _tag: "hub-off" };
 
 const LOCAL: Route = { _tag: "local" };
 const HUB_OFF: Route = { _tag: "hub-off" };
 const REFUSED: Route = { _tag: "refused" };
+const UNUSABLE: Route = { _tag: "unusable" };
 const withThread = (error: TerminalEnvironmentUnavailableError, threadId: string) =>
   new TerminalEnvironmentUnavailableError({ ...error, threadId });
 
@@ -231,7 +235,7 @@ export const make = Effect.gen(function* () {
     const usable = yield* environments.value
       .usableBy({ userId: caller.userId, environmentId, threadId: ThreadId.make(threadId) })
       .pipe(Effect.orElseSucceed(() => Option.none()));
-    if (Option.isNone(usable)) return REFUSED;
+    if (Option.isNone(usable)) return UNUSABLE;
     const name = usable.value.name;
     const offline: Route = { _tag: "offline", name };
     if (Option.isSome(demand)) {
@@ -324,12 +328,19 @@ export const make = Effect.gen(function* () {
             failure: "environment_offline" as const,
             message: offlineMessage(route.name, route.stopped),
           }
-        : {
-            cwd: input.cwd,
-            relativePath: input.relativePath,
-            failure: "workspace_path_outside_root" as const,
-            message: REFUSED_MESSAGE,
-          };
+        : route._tag === "unusable"
+          ? {
+              cwd: input.cwd,
+              relativePath: input.relativePath,
+              failure: "environment_unusable" as const,
+              message: ENVIRONMENT_UNUSABLE_MESSAGE,
+            }
+          : {
+              cwd: input.cwd,
+              relativePath: input.relativePath,
+              failure: "workspace_path_outside_root" as const,
+              message: REFUSED_MESSAGE,
+            };
 
   const entriesFailure = (route: Route) =>
     route._tag === "hub-off"
@@ -339,7 +350,9 @@ export const make = Effect.gen(function* () {
             failure: "environment_offline" as const,
             message: offlineMessage(route.name, route.stopped),
           }
-        : { failure: "outside_thread_workspace" as const, message: REFUSED_MESSAGE };
+        : route._tag === "unusable"
+          ? { failure: "environment_unusable" as const, message: ENVIRONMENT_UNUSABLE_MESSAGE }
+          : { failure: "outside_thread_workspace" as const, message: REFUSED_MESSAGE };
 
   /** A call its Thread names the machine for, with that call's own offline and refused errors. */
   const threadCall = Effect.fn("ThreadWorkspace.threadCall")(function* <A, E>(
@@ -405,7 +418,9 @@ export const make = Effect.gen(function* () {
             ? "hub_runs_no_agents"
             : route._tag === "offline"
               ? "environment_offline"
-              : "outside_thread_workspace",
+              : route._tag === "unusable"
+                ? "environment_unusable"
+                : "outside_thread_workspace",
         ...(route._tag === "offline" && route.name !== undefined
           ? { environmentName: route.name }
           : {}),
@@ -421,7 +436,9 @@ export const make = Effect.gen(function* () {
             ? "hub_runs_no_agents"
             : route._tag === "offline"
               ? "environment_offline"
-              : "outside_thread_workspace",
+              : route._tag === "unusable"
+                ? "environment_unusable"
+                : "outside_thread_workspace",
         ...(route._tag === "offline" && route.name !== undefined
           ? { environmentName: route.name }
           : {}),
@@ -1070,7 +1087,7 @@ export const make = Effect.gen(function* () {
       if (where._tag === "local" || where._tag === "hub-off") {
         return { _tag: "local" } satisfies MachineAssets.MachineAssetRoute;
       }
-      if (where._tag === "refused") {
+      if (where._tag === "refused" || where._tag === "unusable") {
         return {
           _tag: "unavailable",
           reason: "outside_thread_workspace",

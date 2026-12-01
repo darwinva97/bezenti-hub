@@ -28,7 +28,18 @@ const userId = UserId.make("user:ana");
 const teamA = SpaceId.make("space:a");
 const teamB = SpaceId.make("space:b");
 const visibleThread = ThreadId.make("thread:visible");
+const teamBThread = ThreadId.make("thread:team-b");
 const hiddenThread = ThreadId.make("thread:hidden");
+/** Each Thread's Space; the hidden one's is a Space Ana does not work in. */
+const threadSpaces = new Map<string, SpaceId>([
+  [visibleThread, teamA],
+  [teamBThread, teamB],
+  [hiddenThread, SpaceId.make("space:other")],
+]);
+const sees =
+  (visibility: { readonly all: boolean; readonly spaceIds: ReadonlyArray<SpaceId> }) =>
+  (id: string) =>
+    visibility.all || visibility.spaceIds.includes(threadSpaces.get(id)!);
 
 const space = (id: SpaceId, name: string): SpaceSummary => ({
   id,
@@ -81,10 +92,10 @@ const run = (scope: McpInvocationContext.McpInvocationScope, calls: ReadonlyArra
       Layer.succeed(McpInvocationContext.McpInvocationContext, scope),
       Layer.mock(SpaceVisibility.SpaceVisibility)({
         of: () => Effect.succeed({ all: false, spaceIds: [teamA, teamB] }),
-        visibleThreadIds: (_visibility, ids) =>
-          Effect.succeed(new Set(ids.filter((id) => id === visibleThread))),
-        hiddenThreadIds: (_visibility, ids) =>
-          Effect.succeed(new Set(ids.filter((id) => id === hiddenThread))),
+        visibleThreadIds: (visibility, ids) =>
+          Effect.succeed(new Set(ids.filter(sees(visibility)))),
+        hiddenThreadIds: (visibility, ids) =>
+          Effect.succeed(new Set(ids.filter((id) => !sees(visibility)(id)))),
         hubThreadFolder: () => Effect.succeedNone,
       }),
       Layer.mock(SpaceDirectory.SpaceDirectory)({
@@ -118,6 +129,18 @@ const run = (scope: McpInvocationContext.McpInvocationScope, calls: ReadonlyArra
       }),
       Layer.mock(ProjectService.ProjectService)({}),
       Layer.mock(ThreadWorkspace.ThreadWorkspace)({
+        listEntries: (input) =>
+          Ref.update(reads, (all) => [...all, `list:${input.threadId}`]).pipe(
+            Effect.as({ entries: [], truncated: false }),
+          ),
+        searchEntries: (input) =>
+          Ref.update(reads, (all) => [...all, `names:${input.threadId}`]).pipe(
+            Effect.as({ entries: [], truncated: false }),
+          ),
+        searchContents: (input) =>
+          Ref.update(reads, (all) => [...all, `contents:${input.threadId}`]).pipe(
+            Effect.as({ matches: [], truncated: false }),
+          ),
         readFile: (input) =>
           Ref.update(reads, (all) => [...all, input.relativePath]).pipe(
             Effect.as({
@@ -189,5 +212,30 @@ it.effect("reads only a visible Thread's files, inside its workspace, masked", (
     expect(result[2]).toMatchObject({ code: "invalid_request" });
     expect(result[3]).toMatchObject({ code: "invalid_request" });
     expect(reads).toEqual([".env"]);
+  }),
+);
+
+it.effect("a client limited to one Space reaches no file of another Space's Thread", () =>
+  Effect.gen(function* () {
+    const calls: ReadonlyArray<Call> = [
+      ["t3_file_list", { threadId: teamBThread }],
+      ["t3_file_search", { threadId: teamBThread, query: "TODO", in: "names" }],
+      ["t3_file_search", { threadId: teamBThread, query: "TODO", in: "contents" }],
+      ["t3_file_read", { threadId: teamBThread, path: "README.md" }],
+    ];
+    const limited = yield* run(clientScope(teamA), calls);
+    for (const answer of limited.result) {
+      expect(answer).toMatchObject({ code: "thread_not_found", message: "Thread not found." });
+    }
+    expect(limited.reads).toEqual([]);
+
+    // Without the limit, the same User reads the same Thread.
+    const unlimited = yield* run(clientScope(undefined), calls);
+    expect(unlimited.reads).toEqual([
+      `list:${teamBThread}`,
+      `names:${teamBThread}`,
+      `contents:${teamBThread}`,
+      "README.md",
+    ]);
   }),
 );

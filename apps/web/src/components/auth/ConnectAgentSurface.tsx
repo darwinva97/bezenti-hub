@@ -45,7 +45,8 @@ const accessConfig: Record<
   },
   "auto-accept-edits": {
     ...runtimeModeConfig["auto-accept-edits"],
-    description: "Also, threads it starts change files without asking.",
+    description:
+      "Also writes files in your threads' workspaces, and threads it starts change files without asking.",
   },
   auto: {
     ...runtimeModeConfig.auto,

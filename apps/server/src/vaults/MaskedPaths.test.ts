@@ -656,6 +656,7 @@ const PROOFS: Record<string, Proof> = {
   // Issue #35: these call ThreadWorkspace.readFile and searchContents as the caller's User.
   "mcp:t3_file_read": readFile,
   "mcp:t3_file_search": searchContents,
+  "mcp:t3_file_write": writeFile,
   "executor:files.read": readFile,
   "executor:files.write": writeFile,
   "executor:files.streamAsset": machineAssetUrl,

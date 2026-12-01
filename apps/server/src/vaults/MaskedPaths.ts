@@ -622,6 +622,7 @@ export const MCP_DOOR_RULES: Record<string, DoorRule> = {
   t3_file_list: none("file names, as projects.listEntries"),
   t3_file_read: masked("vaults/maskWorkspace.ts"),
   t3_file_search: masked("vaults/maskWorkspace.ts"),
+  t3_file_write: masked("vaults/maskWorkspace.ts"),
   t3_space_list: none("Space names and roles; no process output"),
   t3_pending_request: none("the calling agent's own work; what it says next is an event (masked)"),
   t3_preview_close: none("the calling agent's own work; what it says next is an event (masked)"),

@@ -14,6 +14,7 @@ import {
 import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/ai";
 
+import * as AuditLog from "../../../audit/AuditLog.ts";
 import * as EnvironmentRegistry from "../../../environments/EnvironmentRegistry.ts";
 import * as ThreadWorkspace from "../../../environment/ThreadWorkspace.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -31,6 +32,7 @@ const shared = {
     SpaceDirectory.SpaceDirectory,
     EnvironmentRegistry.EnvironmentRegistry,
     ThreadWorkspace.ThreadWorkspace,
+    AuditLog.AuditLog,
   ],
 };
 
@@ -116,6 +118,18 @@ const FileReadTool = Tool.make("t3_file_read", {
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);
 
+const FileWriteTool = Tool.make("t3_file_write", {
+  ...shared,
+  description:
+    "Create or replace a text file in a thread's workspace. Needs a client approved for Auto-accept edits or more.",
+  parameters: Schema.Struct({
+    threadId: ThreadId,
+    path: WorkspacePath,
+    contents: Schema.String.check(Schema.isMaxLength(1_000_000)),
+  }),
+  success: Schema.Struct({ path: Schema.String }),
+}).annotate(Tool.Destructive, true);
+
 /** Issue #35: an outside client's view of the Hub. Listed only to outside clients. */
 export const HubToolkit = Toolkit.make(
   SpaceListTool,
@@ -123,4 +137,5 @@ export const HubToolkit = Toolkit.make(
   FileListTool,
   FileSearchTool,
   FileReadTool,
+  FileWriteTool,
 );

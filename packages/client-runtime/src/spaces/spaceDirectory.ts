@@ -147,6 +147,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   "guestLink.create": "Created a guest link",
   "appSignIn.approve": "Approved an app sign-in",
   "mcpClient.approve": "Approved an MCP client",
+  "mcpClient.fileWrite": "An MCP client wrote a file",
   "cliSession.issue": "Issued a CLI token",
   "secret.reveal": "Revealed a secret",
   "secret.edit": "Edited a secret",

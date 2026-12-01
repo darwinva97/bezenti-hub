@@ -194,6 +194,7 @@ export const OUTSIDE_CLIENT_TOOLS: ReadonlySet<string> = new Set([
   "t3_file_list",
   "t3_file_search",
   "t3_file_read",
+  "t3_file_write",
 ]);
 
 /** Whether `tool` is listed and callable for this caller. */

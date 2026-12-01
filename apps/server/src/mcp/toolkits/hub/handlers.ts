@@ -6,6 +6,7 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
+import * as AuditLog from "../../../audit/AuditLog.ts";
 import * as EnvironmentRegistry from "../../../environments/EnvironmentRegistry.ts";
 import * as ThreadWorkspace from "../../../environment/ThreadWorkspace.ts";
 import { threadWorkspaceRoot } from "../../../project/threadWorkspaceRoot.ts";
@@ -53,6 +54,36 @@ const workspaceOf = Effect.fn("mcp.hub.workspaceOf")(function* (
   );
   const { userId } = yield* McpInvocationContext.McpInvocationContext;
   return { cwd, caller: { userId }, files: yield* ThreadWorkspace.ThreadWorkspace };
+});
+
+/**
+ * Issue #35: nobody approves an outside client's steps one by one, so a level lets it do only
+ * what that level does by itself. Files from Auto-accept edits; commands at Full access only.
+ */
+const FILE_WRITE_LEVELS = new Set(["auto-accept-edits", "auto", "full-access"]);
+
+const requireClientLevel = Effect.fn("mcp.hub.requireClientLevel")(function* (
+  levels: ReadonlySet<string>,
+  what: string,
+  needed: string,
+) {
+  const { client } = yield* McpInvocationContext.McpInvocationContext;
+  if (client !== undefined && levels.has(client.access)) return client;
+  return yield* new OrchestratorMcpFailure({
+    code: "capability_denied",
+    message: `${what} needs a client approved for ${needed}. Approve it again with that level.`,
+  });
+});
+
+/** The Thread's workspace for a change: hidden reads as missing, read-only says so. */
+const workspaceToChange = Effect.fn("mcp.hub.workspaceToChange")(function* (
+  method: string,
+  threadId: ThreadId,
+  payload: object,
+) {
+  const target = yield* workspaceOf(WS_METHODS.projectsListEntries, threadId, {});
+  yield* authorizeAsRpc(method, { ...payload, cwd: target.cwd, threadId });
+  return target;
 });
 
 export const layer = McpToolAccess.toLayer(HubToolkit, {
@@ -161,6 +192,44 @@ export const layer = McpToolAccess.toLayer(HubToolkit, {
         truncated: file.truncated,
         ...(file.masked === undefined ? {} : { masked: file.masked }),
       };
+    }),
+  ),
+  t3_file_write: McpToolAccess.writes(({ threadId, path, contents }) =>
+    Effect.gen(function* () {
+      const client = yield* requireClientLevel(
+        FILE_WRITE_LEVELS,
+        "Writing files",
+        "Auto-accept edits or more",
+      );
+      const relativePath = yield* workspacePath(path);
+      if (relativePath === "")
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "Name a file in the thread's workspace.",
+        });
+      const { cwd, caller, files } = yield* workspaceToChange(
+        WS_METHODS.projectsWriteFile,
+        threadId,
+        { relativePath, contents },
+      );
+      const written = yield* files
+        .writeFile({ cwd, relativePath, contents, threadId }, caller)
+        .pipe(Effect.mapError(refused));
+      yield* (yield* AuditLog.AuditLog)
+        .record({
+          actor:
+            caller.userId === undefined ? { source: "system" } : AuditLog.userActor(caller.userId),
+          action: "mcpClient.fileWrite",
+          target: { kind: "thread", id: threadId },
+          detail: {
+            client: client.label,
+            sessionId: client.sessionId,
+            path: written.relativePath,
+            bytes: Buffer.byteLength(contents),
+          },
+        })
+        .pipe(Effect.mapError(unavailable));
+      return { path: written.relativePath };
     }),
   ),
 });

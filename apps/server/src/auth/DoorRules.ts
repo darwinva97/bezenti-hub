@@ -358,6 +358,9 @@ export const MCP_TOOL_RULES: Readonly<Record<string, DoorRule>> = {
   ),
   t3_file_list: rpc(WS_METHODS.projectsListEntries),
   t3_file_read: rpc(WS_METHODS.projectsReadFile),
+  t3_file_write: own(
+    "an outside client approved for Auto-accept edits or more, then projects.writeFile's own rule (authorizeAsRpc) on the visible Thread's workspace; audited as mcpClient.fileWrite",
+  ),
   t3_file_search: own(
     "authorizeAsRpc as projects.searchEntries or projects.searchContents, on the Thread's own workspace",
   ),

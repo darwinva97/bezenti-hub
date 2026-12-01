@@ -714,6 +714,8 @@ it.effect(
         "membership.add",
         // auth/KeycloakLogins.test.ts (Keycloak sign-in, ticket 07): a sign-in ended by Keycloak.
         "keycloak.login.end",
+        // mcp/toolkits/hub/handlers.test.ts (issue #35): an outside client's file write.
+        "mcpClient.fileWrite",
         // No longer written (owned-resources 06: no Installation permission is left); old rows
         // stay readable.
         "installationPermission.grant",

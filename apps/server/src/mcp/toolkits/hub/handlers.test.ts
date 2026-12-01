@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import {
+  type AuthMcpClientAccess,
   EnvironmentId,
   type HubEnvironmentSummary,
   ProjectId,
@@ -13,6 +14,7 @@ import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 
+import * as AuditLog from "../../../audit/AuditLog.ts";
 import * as EnvironmentRegistry from "../../../environments/EnvironmentRegistry.ts";
 import * as ThreadWorkspace from "../../../environment/ThreadWorkspace.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -36,10 +38,8 @@ const threadSpaces = new Map<string, SpaceId>([
   [teamBThread, teamB],
   [hiddenThread, SpaceId.make("space:other")],
 ]);
-const sees =
-  (visibility: { readonly all: boolean; readonly spaceIds: ReadonlyArray<SpaceId> }) =>
-  (id: string) =>
-    visibility.all || visibility.spaceIds.includes(threadSpaces.get(id)!);
+const sees = (visibility: SpaceVisibility.Visibility) => (id: string) =>
+  visibility.all || visibility.spaceIds.includes(threadSpaces.get(id)!);
 
 const space = (id: SpaceId, name: string): SpaceSummary => ({
   id,
@@ -71,11 +71,14 @@ const machine = (
   runningThreadCount: 0,
 });
 
-const clientScope = (spaceLimit: SpaceId | undefined): McpInvocationContext.McpInvocationScope => ({
+const clientScope = (
+  spaceLimit: SpaceId | undefined,
+  access: AuthMcpClientAccess = "read-only",
+): McpInvocationContext.McpInvocationScope => ({
   environmentId: EnvironmentId.make("environment:hub"),
   requestNamespace: "client:session",
   thread: undefined,
-  client: { sessionId: "session", label: "Claude Code", access: "read-only" },
+  client: { sessionId: "session", label: "Claude Code", access },
   userId,
   ...(spaceLimit === undefined ? {} : { spaceLimit }),
   capabilities: new Set(["orchestration" as const]),
@@ -97,6 +100,15 @@ const run = (scope: McpInvocationContext.McpInvocationScope, calls: ReadonlyArra
         hiddenThreadIds: (visibility, ids) =>
           Effect.succeed(new Set(ids.filter((id) => !sees(visibility)(id)))),
         hubThreadFolder: () => Effect.succeedNone,
+        // Team B's Thread is someone else's: Ana reads it, only its creator works it.
+        claimWork: (visibility, _userId, threadId) =>
+          Effect.succeed(
+            !sees(visibility)(threadId)
+              ? "hidden"
+              : threadId === teamBThread
+                ? "not-yours"
+                : "allowed",
+          ),
       }),
       Layer.mock(SpaceDirectory.SpaceDirectory)({
         view: () =>
@@ -128,6 +140,13 @@ const run = (scope: McpInvocationContext.McpInvocationScope, calls: ReadonlyArra
           } as never),
       }),
       Layer.mock(ProjectService.ProjectService)({}),
+      Layer.mock(AuditLog.AuditLog)({
+        record: (entry) =>
+          Ref.update(reads, (all) => [
+            ...all,
+            `audit:${entry.action}:${JSON.stringify(entry.detail)}`,
+          ]),
+      }),
       Layer.mock(ThreadWorkspace.ThreadWorkspace)({
         listEntries: (input) =>
           Ref.update(reads, (all) => [...all, `list:${input.threadId}`]).pipe(
@@ -140,6 +159,10 @@ const run = (scope: McpInvocationContext.McpInvocationScope, calls: ReadonlyArra
         searchContents: (input) =>
           Ref.update(reads, (all) => [...all, `contents:${input.threadId}`]).pipe(
             Effect.as({ matches: [], truncated: false }),
+          ),
+        writeFile: (input) =>
+          Ref.update(reads, (all) => [...all, `write:${input.relativePath}`]).pipe(
+            Effect.as({ relativePath: input.relativePath }),
           ),
         readFile: (input) =>
           Ref.update(reads, (all) => [...all, input.relativePath]).pipe(
@@ -238,4 +261,47 @@ it.effect("a client limited to one Space reaches no file of another Space's Thre
       "README.md",
     ]);
   }),
+);
+
+it.effect(
+  "writes files only from Auto-accept edits, only in a Thread it may work in, audited",
+  () =>
+    Effect.gen(function* () {
+      const write = (threadId: ThreadId): Call => [
+        "t3_file_write",
+        { threadId, path: "src/app.ts", contents: "ok" },
+      ];
+      for (const access of ["read-only", "approval-required"] as const) {
+        const refused = yield* run(clientScope(undefined, access), [write(visibleThread)]);
+        expect(refused.result[0], access).toMatchObject({ code: "capability_denied" });
+        expect(refused.reads, access).toEqual([]);
+      }
+      const supervised = yield* run(clientScope(undefined, "approval-required"), [
+        write(visibleThread),
+      ]);
+      expect((supervised.result[0] as { message: string }).message).toContain(
+        "Auto-accept edits or more",
+      );
+
+      const editor = yield* run(clientScope(teamA, "auto-accept-edits"), [
+        write(visibleThread),
+        write(teamBThread),
+        ["t3_file_write", { threadId: visibleThread, path: "../escape.ts", contents: "no" }],
+      ]);
+      expect(editor.result).toEqual([
+        { path: "src/app.ts" },
+        expect.objectContaining({ code: "thread_not_found" }),
+        expect.objectContaining({ code: "invalid_request" }),
+      ]);
+      const notTheirs = yield* run(clientScope(undefined, "full-access"), [write(teamBThread)]);
+      expect(notTheirs.result[0]).toMatchObject({
+        code: "capability_denied",
+        message: expect.stringContaining("Only the person who started this Thread"),
+      });
+      expect(notTheirs.reads).toEqual([]);
+      expect(editor.reads).toEqual([
+        "write:src/app.ts",
+        'audit:mcpClient.fileWrite:{"client":"Claude Code","sessionId":"session","path":"src/app.ts","bytes":2}',
+      ]);
+    }),
 );

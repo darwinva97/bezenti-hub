@@ -10,7 +10,6 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 
@@ -36,6 +35,9 @@ const space = (id: SpaceId, name: string): SpaceSummary => ({
   name,
   kind: "organization",
   role: "member",
+  isOwn: false,
+  canCreateThreads: true,
+  canInvite: false,
 });
 const machine = (
   id: string,
@@ -69,10 +71,10 @@ const clientScope = (spaceLimit: SpaceId | undefined): McpInvocationContext.McpI
   issuedAt: 0,
 });
 
-const run = <A>(
-  scope: McpInvocationContext.McpInvocationScope,
-  use: (toolkit: Effect.Success<typeof HubToolkit>) => Effect.Effect<A, unknown, never>,
-) =>
+type Call = readonly [name: string, params: object];
+
+/** Each call's last result, in order, with every ThreadWorkspace read it made. */
+const run = (scope: McpInvocationContext.McpInvocationScope, calls: ReadonlyArray<Call>) =>
   Effect.gen(function* () {
     const reads = yield* Ref.make<ReadonlyArray<string>>([]);
     const dependencies = Layer.mergeAll(
@@ -83,7 +85,7 @@ const run = <A>(
           Effect.succeed(new Set(ids.filter((id) => id === visibleThread))),
         hiddenThreadIds: (_visibility, ids) =>
           Effect.succeed(new Set(ids.filter((id) => id === hiddenThread))),
-        hubThreadFolder: () => Effect.succeed(Option.none()),
+        hubThreadFolder: () => Effect.succeedNone,
       }),
       Layer.mock(SpaceDirectory.SpaceDirectory)({
         view: () =>
@@ -95,6 +97,10 @@ const run = <A>(
           }),
       }),
       Layer.mock(EnvironmentRegistry.EnvironmentRegistry)({
+        hubId: EnvironmentId.make("hub"),
+        hubRunsAgents: true,
+        sandboxesUnavailable: null,
+        sandboxesTurnedOff: false,
         list: () =>
           Effect.succeed([
             machine("hub", null, "hub"),
@@ -125,7 +131,14 @@ const run = <A>(
       }),
     );
     const result = yield* Effect.gen(function* () {
-      return yield* use(yield* HubToolkit);
+      const toolkit = yield* HubToolkit;
+      return yield* Effect.forEach(calls, ([name, params]) =>
+        toolkit.handle(name as never, params as never).pipe(
+          Stream.unwrap,
+          Stream.runCollect,
+          Effect.map((chunks): unknown => chunks.at(-1)?.result),
+        ),
+      );
     }).pipe(
       Effect.provide(
         McpToolAccess.HandlersLayer.layer(HubHandlers.layer).pipe(Layer.provideMerge(dependencies)),
@@ -134,22 +147,12 @@ const run = <A>(
     return { result, reads: yield* Ref.get(reads) };
   });
 
-const call = <Name extends Parameters<Effect.Success<typeof HubToolkit>["handle"]>[0]>(
-  toolkit: Effect.Success<typeof HubToolkit>,
-  name: Name,
-  params: Parameters<Effect.Success<typeof HubToolkit>["handle"]>[1],
-) =>
-  toolkit.handle(name, params as never).pipe(
-    Stream.unwrap,
-    Stream.runCollect,
-    Effect.map((chunks) => chunks.at(-1)?.result),
-  );
-
 it.effect("a client limited to one Space lists only it and the machines its Threads may use", () =>
   Effect.gen(function* () {
-    const limited = yield* run(clientScope(teamA), (toolkit) =>
-      Effect.all([call(toolkit, "t3_space_list", {}), call(toolkit, "t3_environment_list", {})]),
-    );
+    const limited = yield* run(clientScope(teamA), [
+      ["t3_space_list", {}],
+      ["t3_environment_list", {}],
+    ]);
     expect(limited.result[0]).toEqual({
       spaces: [{ id: teamA, name: "Team A", kind: "organization", role: "member" }],
     });
@@ -159,11 +162,9 @@ it.effect("a client limited to one Space lists only it and the machines its Thre
       ),
     ).toEqual(["hub", "sandbox:a"]);
 
-    const unlimited = yield* run(clientScope(undefined), (toolkit) =>
-      call(toolkit, "t3_environment_list", {}),
-    );
+    const unlimited = yield* run(clientScope(undefined), [["t3_environment_list", {}]]);
     expect(
-      (unlimited.result as { environments: ReadonlyArray<{ id: string }> }).environments.map(
+      (unlimited.result[0] as { environments: ReadonlyArray<{ id: string }> }).environments.map(
         (environment) => environment.id,
       ),
     ).toEqual(["hub", "sandbox:a", "sandbox:b"]);
@@ -172,14 +173,12 @@ it.effect("a client limited to one Space lists only it and the machines its Thre
 
 it.effect("reads only a visible Thread's files, inside its workspace, masked", () =>
   Effect.gen(function* () {
-    const { result, reads } = yield* run(clientScope(undefined), (toolkit) =>
-      Effect.all([
-        call(toolkit, "t3_file_read", { threadId: visibleThread, path: ".env" }),
-        call(toolkit, "t3_file_read", { threadId: hiddenThread, path: ".env" }),
-        call(toolkit, "t3_file_read", { threadId: visibleThread, path: "../other/.env" }),
-        call(toolkit, "t3_file_read", { threadId: visibleThread, path: "/etc/passwd" }),
-      ]),
-    );
+    const { result, reads } = yield* run(clientScope(undefined), [
+      ["t3_file_read", { threadId: visibleThread, path: ".env" }],
+      ["t3_file_read", { threadId: hiddenThread, path: ".env" }],
+      ["t3_file_read", { threadId: visibleThread, path: "../other/.env" }],
+      ["t3_file_read", { threadId: visibleThread, path: "/etc/passwd" }],
+    ]);
     expect(result[0]).toEqual({
       path: ".env",
       contents: "TOKEN=[API_TOKEN]",

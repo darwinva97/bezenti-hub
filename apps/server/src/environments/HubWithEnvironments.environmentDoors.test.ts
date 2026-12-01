@@ -76,6 +76,8 @@ const SWEPT_ELSEWHERE: Record<string, string> = {
   "raw:environments/gitRoute.ts": "HubWithEnvironments.lent.test.ts: its own Space's alone",
   "mcp:t3_environment_read": "mcp/toolkits/environment/handlers.test.ts",
   "mcp:t3_environment_preferences_update": "mcp/toolkits/environment/handlers.test.ts",
+  "mcp:t3_environment_list":
+    "mcp/toolkits/hub/handlers.test.ts: EnvironmentRegistry.list as the caller, within spaceLimit",
 };
 
 const RE_MACHINE_DOORS =

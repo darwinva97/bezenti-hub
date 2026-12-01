@@ -4,13 +4,13 @@
 
 **Blocked by:** —
 
-**Status:** ready-for-agent
+**Status:** done (PR pending review)
 
 **Tipo:** AFK
 
-- [ ] Contracts: `spaceId` opcional en la decisión de aprobación; `spaces` en los detalles de aprobación.
-- [ ] Sesión: claim firmado `spc`; `authenticateMcpClient` lo devuelve y la puerta MCP pone `scope.spaceLimit`.
-- [ ] `McpOAuth.approve`: rechaza un Space que el aprobador no ve; auditado en `mcpClient.approve`.
-- [ ] Web: selector de Space y textos de cada nivel para un cliente externo.
-- [ ] Tools solo para clientes externos: `t3_space_list`, `t3_environment_list`, `t3_file_list`, `t3_file_search`, `t3_file_read`; en `MCP_TOOL_RULES`.
-- [ ] Red-first: los Thread agents no las ven; un cliente limitado no ve otro Space.
+- [x] Contracts: `spaceId` opcional en la decisión de aprobación; `spaces` en los detalles de aprobación.
+- [x] Sesión: claim firmado `spc`; `authenticateMcpClient` lo devuelve y la puerta MCP pone `scope.spaceLimit`.
+- [x] `McpOAuth.approve`: rechaza un Space que el aprobador no ve; auditado en `mcpClient.approve`.
+- [x] Web: selector de Space y textos de cada nivel para un cliente externo.
+- [x] Tools solo para clientes externos: `t3_space_list`, `t3_environment_list`, `t3_file_list`, `t3_file_search`, `t3_file_read`; en `MCP_TOOL_RULES`.
+- [x] Red-first: los Thread agents no las ven; un cliente limitado no ve otro Space.

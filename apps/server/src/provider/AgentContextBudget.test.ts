@@ -20,6 +20,7 @@ import { MakitaPushes } from "../makita/MakitaPushes.ts";
 import { MakitaTasks } from "../makita/MakitaTasks.ts";
 import { MakitaTriage } from "../makita/MakitaTriage.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
+import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import { PreviewAutomationBroker } from "../mcp/PreviewAutomationBroker.ts";
 import {
   CLAUDE_PROVIDER,
@@ -139,11 +140,14 @@ it.effect("agent context matches the committed budget", () =>
       // The model sees these fields. outputSchema and annotations are protocol metadata.
       mcpToolListJsonBytes: utf8Bytes(
         JSON.stringify(
-          mcp.tools.map(({ tool }) => ({
-            name: tool.name,
-            description: tool.description,
-            inputSchema: tool.inputSchema,
-          })),
+          // Outside clients' tools (issue #35) are never listed to an agent in a Thread.
+          mcp.tools
+            .filter(({ tool }) => !McpInvocationContext.OUTSIDE_CLIENT_TOOLS.has(tool.name))
+            .map(({ tool }) => ({
+              name: tool.name,
+              description: tool.description,
+              inputSchema: tool.inputSchema,
+            })),
         ),
       ),
     };

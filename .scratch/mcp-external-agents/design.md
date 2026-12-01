@@ -38,10 +38,12 @@ The approval page says this in plain words when the request comes from an outsid
 (`ConnectAgentSurface`, its own copy, not `runtimeModeConfig`'s, which describes a Thread's turn):
 
 - Read only: "Read your Spaces, machines, projects, threads and files. Cannot change anything."
-- Approval required: "Also start and message threads; their actions wait for your approval in the app. Cannot write files."
-- Auto-accept edits: "Also write files in your threads' workspaces."
-- Auto: "Also runs threads without asking for approval."
-- Full access: "Also runs commands on the machines your threads use, as you."
+- Supervised: "Also start and message threads. Their commands and file changes wait for your approval in the app."
+- Auto-accept edits: "Also, threads it starts change files without asking."
+- Auto: "Also, threads it starts approve routine actions themselves."
+- Full access: "Also, threads it starts run commands and change files on your machines without asking, as you."
+
+Tickets 02 and 03 add "writes files" and "runs commands" to these lines when the tools exist.
 
 Possible later, not built now: an `approval-required` client's file write could wait as a pending
 request on the Thread (the same one a turn's edit raises), answered in the app. It needs a

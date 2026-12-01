@@ -352,6 +352,16 @@ export const MCP_TOOL_RULES: Readonly<Record<string, DoorRule>> = {
   t3_background_wait: OWN_THREAD,
   t3_environment_preferences_update: rpc(WS_METHODS.serverUpdateSettings),
   t3_environment_read: own("the redacted settings every client reads (serverGetConfig)"),
+  // Issue #35: listed only to an outside client (McpInvocationContext.toolAllowedFor).
+  t3_environment_list: own(
+    "EnvironmentRegistry.list(the caller's User), as environments.list; a Space-limited client only machines bound to no Space or to its own",
+  ),
+  t3_file_list: rpc(WS_METHODS.projectsListEntries),
+  t3_file_read: rpc(WS_METHODS.projectsReadFile),
+  t3_file_search: own(
+    "authorizeAsRpc as projects.searchEntries or projects.searchContents, on the Thread's own workspace",
+  ),
+  t3_space_list: own("SpaceDirectory.view(the caller's User), narrowed by visibilityOf"),
   t3_theme_propose: own(
     "the calling agent's own Thread (actsAsCaller); writes nothing: each viewer applies the colors in their own browser",
   ),

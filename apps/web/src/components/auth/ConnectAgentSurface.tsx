@@ -23,6 +23,7 @@ import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { RadioGroup } from "../ui/radio-group";
+import { Select, SelectItem, SelectPopup, SelectTrigger } from "../ui/select";
 import { SignInSurface } from "./SignInSurface";
 import { Spinner } from "../ui/spinner";
 import { StandalonePage, StandalonePageHeader } from "../ui/standalone-page";
@@ -33,11 +34,31 @@ const accessConfig: Record<
 > = {
   "read-only": {
     label: "Read only",
-    description: "Read projects and threads. Cannot start, message or change anything.",
+    description: "Read your Spaces, machines, projects, threads and files. Cannot change anything.",
     icon: EyeIcon,
   },
-  ...runtimeModeConfig,
+  // Nobody watches an outside agent's steps, so each level says what it may do by itself.
+  "approval-required": {
+    ...runtimeModeConfig["approval-required"],
+    description:
+      "Also start and message threads. Their commands and file changes wait for your approval in the app.",
+  },
+  "auto-accept-edits": {
+    ...runtimeModeConfig["auto-accept-edits"],
+    description: "Also, threads it starts change files without asking.",
+  },
+  auto: {
+    ...runtimeModeConfig.auto,
+    description: "Also, threads it starts approve routine actions themselves.",
+  },
+  "full-access": {
+    ...runtimeModeConfig["full-access"],
+    description:
+      "Also, threads it starts run commands and change files on your machines without asking, as you.",
+  },
 };
+
+const ALL_SPACES = "";
 
 function redirectsToThisComputer(redirectHost: string): boolean {
   return isLoopbackHost(new URL(`http://${redirectHost}`).hostname);
@@ -94,6 +115,7 @@ export function ConnectAgentSurface() {
   const [authorization] = useState(readAuthorizationRequest);
   const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
   const [access, setAccess] = useState<AuthMcpClientAccess>("read-only");
+  const [spaceId, setSpaceId] = useState<string>(ALL_SPACES);
   const [pairingCode, setPairingCode] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
   const [pending, setPending] = useState<"approve" | "deny" | null>(null);
@@ -126,13 +148,15 @@ export function ConnectAgentSurface() {
     if (loaded.status !== "ready") return;
     setPending(choice);
     setErrorMessage("");
-    const { csrfToken } = loaded.details;
+    const { csrfToken, spaces } = loaded.details;
+    const limit = spaces?.find((space) => space.id === spaceId);
+    const scoped = limit === undefined ? {} : { spaceId: limit.id };
     const decision: AuthMcpApprovalDecision =
       choice === "deny"
         ? { _tag: "deny" }
         : csrfToken !== undefined && oneClickApproves(loaded.details, access)
-          ? { _tag: "browser-session", access, csrfToken }
-          : { _tag: "pairing-code", access, code: pairingCode.trim() };
+          ? { _tag: "browser-session", access, csrfToken, ...scoped }
+          : { _tag: "pairing-code", access, code: pairingCode.trim(), ...scoped };
     const answer = await runApproval((client) =>
       client.mcpOAuth.decision({ payload: { authorization, decision } }),
     );
@@ -264,6 +288,37 @@ export function ConnectAgentSurface() {
             more than the mode you pick.
           </p>
         </div>
+
+        {details.spaces === undefined || details.spaces.length === 0 ? null : (
+          <div className="space-y-2">
+            <span id="connect-agent-space-label" className="text-sm font-medium">
+              Where it may work
+            </span>
+            <Select
+              value={spaceId}
+              disabled={pending !== null}
+              onValueChange={(value) => setSpaceId(value ?? ALL_SPACES)}
+            >
+              <SelectTrigger aria-labelledby="connect-agent-space-label">
+                <span className="truncate">
+                  {details.spaces.find((space) => space.id === spaceId)?.name ?? "All your Spaces"}
+                </span>
+              </SelectTrigger>
+              <SelectPopup alignItemWithTrigger={false}>
+                <SelectItem value={ALL_SPACES}>All your Spaces</SelectItem>
+                {details.spaces.map((space) => (
+                  <SelectItem key={space.id} value={space.id}>
+                    {space.name}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+            <p className="text-xs text-muted-foreground">
+              Limited to one Space, it sees nothing of your other Spaces. Revoke it any time in User
+              settings → Sessions.
+            </p>
+          </div>
+        )}
 
         {oneClick ? null : (
           <div className="space-y-2">

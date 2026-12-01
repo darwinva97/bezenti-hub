@@ -8,6 +8,7 @@ import {
   AuthWebSocketTicketUse,
   RuntimeMode,
   type ServerAuthSessionMethod,
+  SpaceId,
   UserId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -65,6 +66,8 @@ export interface VerifiedSession {
   readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
   readonly proofKeyThumbprint?: string;
   readonly runtimeModeCeiling?: RuntimeMode;
+  /** The one Space an outside MCP client was approved for (issue #35). */
+  readonly spaceLimit?: SpaceId;
   /** The Keycloak sign-in the session comes from, directly or inherited (ticket 07). */
   readonly identityLoginId?: string;
 }
@@ -392,6 +395,7 @@ export class SessionStore extends Context.Service<
       readonly client?: AuthClientMetadata;
       readonly proofKeyThumbprint?: string;
       readonly runtimeModeCeiling?: RuntimeMode;
+      readonly spaceLimit?: SpaceId;
       readonly replaceActiveForSubjectAndMethod?: boolean;
       readonly replaceSessionId?: AuthSessionId;
       /** The Keycloak sign-in (`identity_logins`) a browser session comes from. */
@@ -520,6 +524,7 @@ const SessionClaims = Schema.Struct({
   method: Schema.Literals(["browser-session-cookie", "bearer-access-token", "dpop-access-token"]),
   jkt: Schema.optionalKey(Schema.String),
   rtc: Schema.optionalKey(RuntimeMode),
+  spc: Schema.optionalKey(SpaceId),
   /**
    * Marked a removed Peer Link's session. Such sessions are refused as revoked: migration 102
    * revokes the ones it can find, and this catches the rest.
@@ -779,6 +784,7 @@ const make = Effect.gen(function* () {
         method: input?.method ?? "browser-session-cookie",
         ...(input?.proofKeyThumbprint ? { jkt: input.proofKeyThumbprint } : {}),
         ...(input?.runtimeModeCeiling ? { rtc: input.runtimeModeCeiling } : {}),
+        ...(input?.spaceLimit ? { spc: input.spaceLimit } : {}),
         ...(input?.userId ? { uid: input.userId } : {}),
         iat: issuedAt.epochMilliseconds,
         exp: expiresAt.epochMilliseconds,
@@ -991,6 +997,7 @@ const make = Effect.gen(function* () {
         scopes: row.value.scopes,
         ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
         ...(claims.rtc ? { runtimeModeCeiling: claims.rtc } : {}),
+        ...(claims.spc ? { spaceLimit: claims.spc } : {}),
         ...(row.value.identityLoginId === null
           ? {}
           : { identityLoginId: row.value.identityLoginId }),

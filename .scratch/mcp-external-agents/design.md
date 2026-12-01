@@ -86,11 +86,16 @@ the User may only read is refused). Audited per write: client session, Thread, p
 
 ## Run commands (ticket 03)
 
-`t3_command_run { threadId, command, timeoutMs? }` and `t3_command_stop { runId }`, `full-access`
-only, on the Thread's Active environment as the User (`usableBy`; a loaned machine's lender's
-rules hold), with the environment variables a Thread's shell gets and the Vault mask over the
-output. Output is bounded; each run is audited with the client session and counts as the User's
-activity. A run belongs to the client session that started it.
+`t3_command_run { threadId, command, timeoutSeconds? }` (1–600 s, 120 by default) waits for the
+command and answers its exit code and the last 64 KiB of its terminal output; `t3_command_stop
+{ threadId }` stops the client session's own commands in that Thread (a client calling the run
+cannot know a run id before it answers). `full-access` only, behind `terminal.open`'s own rule:
+only the Thread's creator works it. Each run is its own shell of the Thread
+(`ThreadWorkspace.terminalOpen`), so it runs on the Thread's machine as the User (`usableBy`; a
+loaned machine's lender's rules hold), with the environment variables a Thread's shell gets and
+the Vault mask over what it shows; the command is typed into it followed by `exit`, and the shell
+is closed (`endSession`) however the run ends. Audited as `mcpClient.commandRun` with the command
+masked. `McpCommandRuns` keeps the runs by client session and Thread.
 
 When the client is revoked, or the approving sign-in ends (which revokes the session):
 

@@ -22,6 +22,7 @@ import { MakitaPullRequests } from "../makita/MakitaPullRequests.ts";
 import { MakitaPushes } from "../makita/MakitaPushes.ts";
 import { MakitaTasks } from "../makita/MakitaTasks.ts";
 import { MakitaTriage } from "../makita/MakitaTriage.ts";
+import { McpCommandRuns } from "../mcp/McpCommandRuns.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import { PreviewAutomationBroker } from "../mcp/PreviewAutomationBroker.ts";
@@ -47,6 +48,7 @@ import { ServerSettingsService } from "../serverSettings.ts";
 import { SpaceDirectory } from "../spaces/SpaceDirectory.ts";
 import { SourceControlRepositoryService } from "../sourceControl/SourceControlRepositoryService.ts";
 import { GitVcsDriver } from "../vcs/GitVcsDriver.ts";
+import { SecretMasker } from "../vaults/SecretMasker.ts";
 import { VcsStatusBroadcaster } from "../vcs/VcsStatusBroadcaster.ts";
 import { buildCodexAdditionalContext } from "./CodexDeveloperInstructions.ts";
 import { DocumentText } from "./DocumentText.ts";
@@ -57,6 +59,8 @@ import budget from "./agentContextBudget.json" with { type: "json" };
 const toolHandlerServices = Layer.mergeAll(
   Layer.mock(AssetSigner)({}),
   Layer.mock(AuditLog)({}),
+  Layer.mock(McpCommandRuns)({}),
+  Layer.mock(SecretMasker)({}),
   Layer.mock(DeviceService)({}),
   Layer.mock(DocumentText)({}),
   Layer.mock(EnvironmentRegistry)({

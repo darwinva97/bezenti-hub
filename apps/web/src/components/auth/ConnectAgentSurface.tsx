@@ -55,7 +55,7 @@ const accessConfig: Record<
   "full-access": {
     ...runtimeModeConfig["full-access"],
     description:
-      "Also, threads it starts run commands and change files on your machines without asking, as you.",
+      "Also runs commands on the machines your threads use, as you, and threads it starts act without asking.",
   },
 };
 

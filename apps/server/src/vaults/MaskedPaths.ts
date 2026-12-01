@@ -618,6 +618,8 @@ export const MCP_DOOR_RULES: Record<string, DoorRule> = {
     "the calling agent's own work; what it says next is an event (masked)",
   ),
   t3_environment_read: none("the calling agent's own work; what it says next is an event (masked)"),
+  t3_command_run: masked("vaults/maskTerminal.ts"),
+  t3_command_stop: none("how many commands stopped"),
   t3_environment_list: none("machine names, kinds and states; no process output"),
   t3_file_list: none("file names, as projects.listEntries"),
   t3_file_read: masked("vaults/maskWorkspace.ts"),

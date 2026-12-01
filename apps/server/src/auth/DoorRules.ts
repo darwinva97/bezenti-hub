@@ -356,6 +356,12 @@ export const MCP_TOOL_RULES: Readonly<Record<string, DoorRule>> = {
   t3_environment_list: own(
     "EnvironmentRegistry.list(the caller's User), as environments.list; a Space-limited client only machines bound to no Space or to its own",
   ),
+  t3_command_run: own(
+    "an outside client approved for Full access, then terminal.open's own rule (authorizeAsRpc: only the Thread's creator works it) on the visible Thread; its own shell on the Thread's machine as the User (usableBy), closed when it ends, times out, is stopped or its session is revoked (McpCommandRuns); audited as mcpClient.commandRun",
+  ),
+  t3_command_stop: own(
+    "an outside client approved for Full access; only its own session's commands",
+  ),
   t3_file_list: rpc(WS_METHODS.projectsListEntries),
   t3_file_read: rpc(WS_METHODS.projectsReadFile),
   t3_file_write: own(

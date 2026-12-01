@@ -6,10 +6,15 @@ import {
   ProjectId,
   SpaceId,
   type SpaceSummary,
+  type TerminalAttachStreamEvent,
+  type TerminalSessionSnapshot,
   ThreadId,
   UserId,
 } from "@t3tools/contracts";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
@@ -21,12 +26,15 @@ import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementSer
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as SpaceDirectory from "../../../spaces/SpaceDirectory.ts";
 import * as SpaceVisibility from "../../../spaces/SpaceVisibility.ts";
+import * as SecretMasker from "../../../vaults/SecretMasker.ts";
+import * as McpCommandRuns from "../../McpCommandRuns.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as HubHandlers from "./handlers.ts";
 import { HubToolkit } from "./tools.ts";
 
 const userId = UserId.make("user:ana");
+const SECRET = "s3cret-value";
 const teamA = SpaceId.make("space:a");
 const teamB = SpaceId.make("space:b");
 const visibleThread = ThreadId.make("thread:visible");
@@ -87,9 +95,21 @@ const clientScope = (
 
 type Call = readonly [name: string, params: object];
 
+interface RunOptions {
+  /** What the command's shell shows when attached. */
+  readonly shell?: Stream.Stream<TerminalAttachStreamEvent>;
+  /** Runs while the calls are in flight, once the shell is attached. */
+  readonly during?: Effect.Effect<void, never, McpCommandRuns.McpCommandRuns>;
+}
+
 /** Each call's last result, in order, with every ThreadWorkspace read it made. */
-const run = (scope: McpInvocationContext.McpInvocationScope, calls: ReadonlyArray<Call>) =>
+const run = (
+  scope: McpInvocationContext.McpInvocationScope,
+  calls: ReadonlyArray<Call>,
+  options: RunOptions = {},
+) =>
   Effect.gen(function* () {
+    const attached = yield* Deferred.make<void>();
     const reads = yield* Ref.make<ReadonlyArray<string>>([]);
     const dependencies = Layer.mergeAll(
       Layer.succeed(McpInvocationContext.McpInvocationContext, scope),
@@ -100,6 +120,7 @@ const run = (scope: McpInvocationContext.McpInvocationScope, calls: ReadonlyArra
         hiddenThreadIds: (visibility, ids) =>
           Effect.succeed(new Set(ids.filter((id) => !sees(visibility)(id)))),
         hubThreadFolder: () => Effect.succeedNone,
+        mayUseDirectory: () => Effect.succeed(true),
         // Team B's Thread is someone else's: Ana reads it, only its creator works it.
         claimWork: (visibility, _userId, threadId) =>
           Effect.succeed(
@@ -147,7 +168,29 @@ const run = (scope: McpInvocationContext.McpInvocationScope, calls: ReadonlyArra
             `audit:${entry.action}:${JSON.stringify(entry.detail)}`,
           ]),
       }),
+      McpCommandRuns.layerTest,
+      Layer.mock(SecureRandom.SecureRandom)({ uuidV4: () => Effect.succeed("run-1") }),
+      Layer.mock(SecretMasker.SecretMasker)({
+        forThread: () =>
+          Effect.succeed({
+            maskDeep: <A>(value: A) =>
+              (typeof value === "string" ? value.replaceAll(SECRET, "[API_TOKEN]") : value) as A,
+          } as SecretMasker.ThreadMasker),
+      }),
       Layer.mock(ThreadWorkspace.ThreadWorkspace)({
+        terminalOpen: (input) =>
+          Ref.update(reads, (all) => [...all, `shell:open:${input.cwd}`]).pipe(
+            Effect.as({} as TerminalSessionSnapshot),
+          ),
+        terminalWrite: (input) =>
+          Ref.update(reads, (all) => [...all, `shell:type:${JSON.stringify(input.data)}`]),
+        terminalAttach: () =>
+          Stream.concat(
+            Stream.fromEffect(Deferred.succeed(attached, undefined)).pipe(Stream.drain),
+            options.shell ?? Stream.empty,
+          ),
+        terminalClose: (input) =>
+          Ref.update(reads, (all) => [...all, `shell:close:${input.endSession === true}`]),
         listEntries: (input) =>
           Ref.update(reads, (all) => [...all, `list:${input.threadId}`]).pipe(
             Effect.as({ entries: [], truncated: false }),
@@ -178,13 +221,19 @@ const run = (scope: McpInvocationContext.McpInvocationScope, calls: ReadonlyArra
     );
     const result = yield* Effect.gen(function* () {
       const toolkit = yield* HubToolkit;
-      return yield* Effect.forEach(calls, ([name, params]) =>
+      const answers = yield* Effect.forEach(calls, ([name, params]) =>
         toolkit.handle(name as never, params as never).pipe(
           Stream.unwrap,
           Stream.runCollect,
           Effect.map((chunks): unknown => chunks.at(-1)?.result),
         ),
-      );
+      ).pipe(Effect.forkChild);
+      if (options.during !== undefined) {
+        // A call that fails before its shell is attached ends the wait too.
+        yield* Effect.raceFirst(Deferred.await(attached), Fiber.await(answers));
+        yield* options.during;
+      }
+      return yield* Fiber.join(answers);
     }).pipe(
       Effect.provide(
         McpToolAccess.HandlersLayer.layer(HubHandlers.layer).pipe(Layer.provideMerge(dependencies)),
@@ -304,4 +353,107 @@ it.effect(
         'audit:mcpClient.fileWrite:{"client":"Claude Code","sessionId":"session","path":"src/app.ts","bytes":2}',
       ]);
     }),
+);
+
+const snapshot = (history: string): TerminalAttachStreamEvent => ({
+  type: "snapshot",
+  snapshot: { history, status: "running", exitCode: null } as TerminalSessionSnapshot,
+});
+const exited = (exitCode: number): TerminalAttachStreamEvent => ({
+  type: "exited",
+  threadId: visibleThread,
+  terminalId: "mcp",
+  exitCode,
+  exitSignal: null,
+});
+
+it.effect("runs commands only at Full access, in its own shell it closes, audited masked", () =>
+  Effect.gen(function* () {
+    const command: Call = [
+      "t3_command_run",
+      { threadId: visibleThread, command: `deploy --token ${SECRET}` },
+    ];
+    for (const access of ["read-only", "approval-required", "auto-accept-edits", "auto"] as const) {
+      const refused = yield* run(clientScope(undefined, access), [
+        command,
+        ["t3_command_stop", { threadId: visibleThread }],
+      ]);
+      expect(refused.result, access).toEqual([
+        expect.objectContaining({
+          code: "capability_denied",
+          // A read-only client is refused every change before the level is named.
+          message: expect.stringContaining(access === "read-only" ? "read-only" : "Full access"),
+        }),
+        expect.objectContaining({ code: "capability_denied" }),
+      ]);
+      expect(refused.reads, access).toEqual([]);
+    }
+
+    const ran = yield* run(clientScope(undefined, "full-access"), [command], {
+      shell: Stream.make(
+        snapshot("$ deploy --token [API_TOKEN]\r\n"),
+        { type: "output", threadId: visibleThread, terminalId: "mcp", data: "done\r\n" },
+        exited(3),
+      ),
+    });
+    expect(ran.result[0]).toEqual({
+      outcome: "exited",
+      exitCode: 3,
+      output: "$ deploy --token [API_TOKEN]\r\ndone\r\n",
+      truncated: false,
+    });
+    expect(ran.reads).toEqual([
+      "shell:open:/work/app",
+      `shell:type:${JSON.stringify(`deploy --token ${SECRET}\nexit\n`)}`,
+      "shell:close:true",
+      'audit:mcpClient.commandRun:{"client":"Claude Code","sessionId":"session","command":"deploy --token [API_TOKEN]","outcome":"exited","exitCode":3}',
+    ]);
+
+    // Someone else's Thread, and one outside the client's Space, never get a shell.
+    const elsewhere = yield* run(clientScope(teamA, "full-access"), [
+      ["t3_command_run", { threadId: teamBThread, command: "ls" }],
+    ]);
+    expect(elsewhere.result[0]).toMatchObject({ code: "thread_not_found" });
+    const notTheirs = yield* run(clientScope(undefined, "full-access"), [
+      ["t3_command_run", { threadId: teamBThread, command: "ls" }],
+    ]);
+    expect(notTheirs.result[0]).toMatchObject({ code: "capability_denied" });
+    expect([...elsewhere.reads, ...notTheirs.reads]).toEqual([]);
+  }),
+);
+
+it.effect("revoking the client, or stopping, ends a running command and closes its shell", () =>
+  Effect.gen(function* () {
+    const running = {
+      shell: Stream.concat(Stream.make(snapshot("$ sleep 600\r\n")), Stream.never),
+    };
+    const revoked = yield* run(
+      clientScope(undefined, "full-access"),
+      [["t3_command_run", { threadId: visibleThread, command: "sleep 600" }]],
+      {
+        ...running,
+        during: Effect.gen(function* () {
+          yield* (yield* McpCommandRuns.McpCommandRuns).revoke("session");
+        }),
+      },
+    );
+    expect(revoked.result[0]).toMatchObject({ outcome: "revoked", exitCode: null });
+    expect(revoked.reads).toContain("shell:close:true");
+
+    const stopped = yield* run(
+      clientScope(undefined, "full-access"),
+      [["t3_command_run", { threadId: visibleThread, command: "sleep 600" }]],
+      {
+        ...running,
+        during: Effect.gen(function* () {
+          yield* (yield* McpCommandRuns.McpCommandRuns).stop({
+            sessionId: "session",
+            threadId: visibleThread,
+          });
+        }),
+      },
+    );
+    expect(stopped.result[0]).toMatchObject({ outcome: "stopped", output: "$ sleep 600\r\n" });
+    expect(stopped.reads).toContain("shell:close:true");
+  }),
 );

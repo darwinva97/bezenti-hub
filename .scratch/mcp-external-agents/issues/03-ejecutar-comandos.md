@@ -4,6 +4,6 @@
 
 **Blocked by:** 01
 
-**Status:** needs-triage
+**Status:** done (PR #36)
 
 **Tipo:** AFK

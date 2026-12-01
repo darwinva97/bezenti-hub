@@ -11,6 +11,7 @@ import {
   SpaceRole,
   ThreadId,
 } from "@t3tools/contracts";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/ai";
 
@@ -20,6 +21,8 @@ import * as ThreadWorkspace from "../../../environment/ThreadWorkspace.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as SpaceDirectory from "../../../spaces/SpaceDirectory.ts";
+import * as SecretMasker from "../../../vaults/SecretMasker.ts";
+import * as McpCommandRuns from "../../McpCommandRuns.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
 const shared = {
@@ -33,6 +36,9 @@ const shared = {
     EnvironmentRegistry.EnvironmentRegistry,
     ThreadWorkspace.ThreadWorkspace,
     AuditLog.AuditLog,
+    McpCommandRuns.McpCommandRuns,
+    SecretMasker.SecretMasker,
+    SecureRandom.SecureRandom,
   ],
 };
 
@@ -130,6 +136,32 @@ const FileWriteTool = Tool.make("t3_file_write", {
   success: Schema.Struct({ path: Schema.String }),
 }).annotate(Tool.Destructive, true);
 
+const CommandRunTool = Tool.make("t3_command_run", {
+  ...shared,
+  description:
+    "Run a shell command in a thread's workspace, on its machine, as you; waits for it to end. Full access clients only. Output is the terminal's (last 64 KiB); secret values show as `[NAME]`.",
+  parameters: Schema.Struct({
+    threadId: ThreadId,
+    command: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(8_000)),
+    timeoutSeconds: Schema.optional(
+      Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 600 })),
+    ),
+  }),
+  success: Schema.Struct({
+    outcome: Schema.Literals(["exited", "timed-out", "stopped", "revoked"]),
+    exitCode: Schema.NullOr(Schema.Number),
+    output: Schema.String,
+    truncated: Schema.Boolean,
+  }),
+}).annotate(Tool.Destructive, true);
+
+const CommandStopTool = Tool.make("t3_command_stop", {
+  ...shared,
+  description: "Stop the commands you are running in a thread.",
+  parameters: Schema.Struct({ threadId: ThreadId }),
+  success: Schema.Struct({ stopped: Schema.Number }),
+}).annotate(Tool.Destructive, true);
+
 /** Issue #35: an outside client's view of the Hub. Listed only to outside clients. */
 export const HubToolkit = Toolkit.make(
   SpaceListTool,
@@ -138,4 +170,6 @@ export const HubToolkit = Toolkit.make(
   FileSearchTool,
   FileReadTool,
   FileWriteTool,
+  CommandRunTool,
+  CommandStopTool,
 );

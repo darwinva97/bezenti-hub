@@ -657,6 +657,8 @@ const PROOFS: Record<string, Proof> = {
   "mcp:t3_file_read": readFile,
   "mcp:t3_file_search": searchContents,
   "mcp:t3_file_write": writeFile,
+  // Its own shell, read through ThreadWorkspace.terminalAttach as the caller's User.
+  "mcp:t3_command_run": terminal("attach"),
   "executor:files.read": readFile,
   "executor:files.write": writeFile,
   "executor:files.streamAsset": machineAssetUrl,

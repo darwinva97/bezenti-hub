@@ -4,13 +4,20 @@ import {
   type ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
+import * as Stream from "effect/Stream";
 
 import * as AuditLog from "../../../audit/AuditLog.ts";
 import * as EnvironmentRegistry from "../../../environments/EnvironmentRegistry.ts";
 import * as ThreadWorkspace from "../../../environment/ThreadWorkspace.ts";
 import { threadWorkspaceRoot } from "../../../project/threadWorkspaceRoot.ts";
 import * as SpaceDirectory from "../../../spaces/SpaceDirectory.ts";
+import * as SecretMasker from "../../../vaults/SecretMasker.ts";
+import * as McpCommandRuns from "../../McpCommandRuns.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { visibilityOf } from "../../mcpVisibility.ts";
@@ -61,6 +68,33 @@ const workspaceOf = Effect.fn("mcp.hub.workspaceOf")(function* (
  * what that level does by itself. Files from Auto-accept edits; commands at Full access only.
  */
 const FILE_WRITE_LEVELS = new Set(["auto-accept-edits", "auto", "full-access"]);
+const COMMAND_LEVELS = new Set(["full-access"]);
+const OUTPUT_LIMIT = 64 * 1024;
+const DEFAULT_COMMAND_TIMEOUT_SECONDS = 120;
+
+/** The command's terminal output, its last OUTPUT_LIMIT characters only. */
+const outputBuffer = Effect.map(Ref.make({ text: "", truncated: false }), (ref) => ({
+  append: (data: string) =>
+    Ref.update(ref, ({ text, truncated }) => {
+      const all = text + data;
+      return all.length > OUTPUT_LIMIT
+        ? { text: all.slice(-OUTPUT_LIMIT), truncated: true }
+        : { text: all, truncated };
+    }),
+  read: Ref.get(ref),
+}));
+
+/** The command as the audit log keeps it: the Thread's secrets masked, and short. */
+const auditedCommand = Effect.fn("mcp.hub.auditedCommand")(function* (
+  threadId: ThreadId,
+  command: string,
+) {
+  const masker = yield* SecretMasker.SecretMasker;
+  return yield* masker.forThread(threadId).pipe(
+    Effect.map((threadMasker) => threadMasker.maskDeep(command).slice(0, 500)),
+    Effect.orElseSucceed(() => "[hidden]"),
+  );
+});
 
 const requireClientLevel = Effect.fn("mcp.hub.requireClientLevel")(function* (
   levels: ReadonlySet<string>,
@@ -230,6 +264,95 @@ export const layer = McpToolAccess.toLayer(HubToolkit, {
         })
         .pipe(Effect.mapError(unavailable));
       return { path: written.relativePath };
+    }),
+  ),
+  t3_command_run: McpToolAccess.writes(({ threadId, command, timeoutSeconds }) =>
+    Effect.gen(function* () {
+      const client = yield* requireClientLevel(COMMAND_LEVELS, "Running commands", "Full access");
+      const random = yield* SecureRandom.SecureRandom;
+      const terminalId = `mcp-${yield* random.uuidV4().pipe(Effect.orDie)}`;
+      const { cwd, caller, files } = yield* workspaceToChange(WS_METHODS.terminalOpen, threadId, {
+        terminalId,
+      });
+      const terminal = { threadId, terminalId };
+      const output = yield* outputBuffer;
+      const couldNotRun = (error: { readonly message: string }) =>
+        new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: `The command could not run on the thread's machine: ${error.message}`,
+        });
+      // Its own shell, which `exit` ends with the command's status; closed however it ends.
+      const execute = Effect.gen(function* () {
+        yield* files.terminalOpen({ ...terminal, cwd, cols: 200, rows: 50 }, caller);
+        yield* files.terminalWrite({ ...terminal, data: `${command}\nexit\n` }, caller);
+        let exitCode: number | null = null;
+        yield* files.terminalAttach(terminal, `mcp:${client.sessionId}`, caller).pipe(
+          Stream.takeUntil((event) => {
+            if (event.type === "snapshot") {
+              exitCode = event.snapshot.exitCode;
+              return event.snapshot.status === "exited" || event.snapshot.status === "error";
+            }
+            if (event.type === "exited") exitCode = event.exitCode;
+            return event.type === "exited" || event.type === "closed" || event.type === "error";
+          }),
+          Stream.runForEach((event) =>
+            event.type === "snapshot"
+              ? output.append(event.snapshot.history)
+              : event.type === "output"
+                ? output.append(event.data)
+                : Effect.void,
+          ),
+        );
+        return exitCode;
+      }).pipe(
+        Effect.mapError(couldNotRun),
+        Effect.ensuring(
+          files
+            .terminalClose({ ...terminal, deleteHistory: true, endSession: true }, caller)
+            .pipe(Effect.ignore),
+        ),
+      );
+      const ended = yield* (yield* McpCommandRuns.McpCommandRuns).track(
+        { sessionId: client.sessionId, threadId },
+        execute.pipe(
+          Effect.timeoutOption(Duration.seconds(timeoutSeconds ?? DEFAULT_COMMAND_TIMEOUT_SECONDS)),
+        ),
+      );
+      const result =
+        ended._tag !== "done"
+          ? { outcome: ended._tag, exitCode: null }
+          : Option.match(ended.value, {
+              onNone: () => ({ outcome: "timed-out" as const, exitCode: null }),
+              onSome: (exitCode) => ({ outcome: "exited" as const, exitCode }),
+            });
+      yield* (yield* AuditLog.AuditLog)
+        .record({
+          actor:
+            caller.userId === undefined ? { source: "system" } : AuditLog.userActor(caller.userId),
+          action: "mcpClient.commandRun",
+          target: { kind: "thread", id: threadId },
+          detail: {
+            client: client.label,
+            sessionId: client.sessionId,
+            command: yield* auditedCommand(threadId, command),
+            outcome: result.outcome,
+            exitCode: result.exitCode,
+          },
+        })
+        .pipe(Effect.mapError(unavailable));
+      const { text, truncated } = yield* output.read;
+      return { ...result, output: text, truncated };
+    }),
+  ),
+  t3_command_stop: McpToolAccess.writes(({ threadId }) =>
+    Effect.gen(function* () {
+      const client = yield* requireClientLevel(COMMAND_LEVELS, "Running commands", "Full access");
+      return {
+        stopped: yield* (yield* McpCommandRuns.McpCommandRuns).stop({
+          sessionId: client.sessionId,
+          threadId,
+        }),
+      };
     }),
   ),
 });

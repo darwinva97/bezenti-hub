@@ -78,6 +78,12 @@ const DEFAULT_MAX_IDLE_PIN_MS = 4 * 60 * 60 * 1000;
 const RELEASE_SCOPE_CLOSE_TIMEOUT_MS = 30 * 1000;
 /** Past adapters' own 10 s stop fallbacks, so they settle first when the provider answers at all. */
 export const PROVIDER_INTERRUPT_TIMEOUT_MS = 15 * 1000;
+/**
+ * Issue #37: how long an open waits for the Thread's old process to end its work when the Thread
+ * must go on as another AI account, before it closes that process or refuses.
+ */
+export const SESSION_CHANGE_WAIT_MS = 10 * 1000;
+const SESSION_CHANGE_POLL_MS = 500;
 
 const busyTurnPrefix = (providerThreadId: ProviderThreadId) => `${providerThreadId}#`;
 const busyTurnKey = (providerThreadId: ProviderThreadId, runOrdinal: number) =>
@@ -2446,27 +2452,57 @@ export const layerWithOptions = (
                 const others = [...current.attachedThreadIds].some((id) => id !== input.threadId);
                 // A process other Threads share is never released for one Thread's secrets.
                 if (others || sharedId) return yield* shared(current.runtime.driver);
-                const busy =
-                  current.busyTurns.size > 0 ||
-                  (yield* (current.runtime.hasPendingBackgroundWork ?? Effect.succeed(false)).pipe(
-                    Effect.orElseSucceed(() => true),
-                  ));
-                if (!busy) {
+                // What the old process is doing now: read again on each look, since a turn ends and
+                // an idle process is released without this lock.
+                const work = Effect.gen(function* () {
+                  const live = (yield* Ref.get(sessions)).get(key);
+                  if (live === undefined) return "gone" as const;
+                  if (live.runtime !== current.runtime || live.busyTurns.size > 0) {
+                    return "turn" as const;
+                  }
+                  const background = yield* (
+                    live.runtime.hasPendingBackgroundWork ?? Effect.succeed(false)
+                  ).pipe(Effect.orElseSucceed(() => true));
+                  return background ? ("background" as const) : ("idle" as const);
+                });
+                // A process on a login, or for another owner or account, never serves a turn that
+                // must go through the gateway as this one.
+                const mustChange = gatewayPlan._tag === "on" || gatewayPlan._tag === "direct";
+                let doing = yield* work;
+                // Issue #37: a turn the User just stopped ends within moments; wait for it instead
+                // of failing the turn they sent next.
+                for (
+                  let waitedMs = 0;
+                  mustChange &&
+                  (doing === "turn" || doing === "background") &&
+                  waitedMs < SESSION_CHANGE_WAIT_MS;
+                  waitedMs += SESSION_CHANGE_POLL_MS
+                ) {
+                  yield* Effect.sleep(Duration.millis(SESSION_CHANGE_POLL_MS));
+                  doing = yield* work;
+                }
+                if (doing === "gone") {
+                  existing = undefined;
+                } else if (doing === "idle" || (doing === "background" && mustChange)) {
+                  // Background work (a task, a subagent) may never end by itself, and the Thread
+                  // could then never change account: it ends with the process, as the User's
+                  // change asks. No turn is running there.
                   yield* releaseEntry({
                     providerSessionId: input.providerSessionId,
                     reason: "manual_shutdown",
-                    detail: "This Thread's secrets or AI gateway changed.",
+                    detail:
+                      doing === "idle"
+                        ? "This Thread's secrets or AI gateway changed."
+                        : "This Thread's AI account changed; its background work ended with the old process.",
                   }).pipe(Effect.mapError(openFailed));
                   existing = undefined;
-                } else if (gatewayPlan._tag === "on" || gatewayPlan._tag === "direct") {
-                  // A busy process on a login, or for another owner or account, never serves a turn
-                  // that must go through the gateway as this one.
+                } else if (mustChange) {
                   return yield* openFailed(
-                    "This Thread's agent is still finishing work it started before its AI account changed. Try again when it is done.",
+                    "This Thread's agent is still running a turn it started before its AI account changed. Stop that turn, wait until it shows as stopped, then send again.",
                   );
                 }
-                // Busy: a turn or its background work runs there. The session goes on with what it
-                // started with; the first open after that work ends opens a new one.
+                // Busy off the gateway: a turn or its background work runs there. The session goes
+                // on with what it started with; the first open after that work ends opens a new one.
               }
               if (existing !== undefined) {
                 const attached = existing.attachedThreadIds.has(input.threadId);

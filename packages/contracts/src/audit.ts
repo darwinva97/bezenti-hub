@@ -42,6 +42,9 @@ export const AuditAction = Schema.Literals([
   "guestLink.create",
   "appSignIn.approve",
   "mcpClient.approve",
+  // Issue #35: an outside MCP client wrote a file in a Thread's workspace, or ran a command there.
+  "mcpClient.fileWrite",
+  "mcpClient.commandRun",
   "cliSession.issue",
   "secret.reveal",
   "secret.edit",
@@ -285,7 +288,11 @@ export const AUDIT_DETAIL_KEYS = {
   "thread.delete": ["via"],
   "guestLink.create": ["expiresAt"],
   "appSignIn.approve": ["client", "redirect"],
-  "mcpClient.approve": ["client", "access", "method"],
+  "mcpClient.approve": ["client", "access", "method", "space"],
+  /** The client's name and session, the workspace-relative path and the size; never the text. */
+  "mcpClient.fileWrite": ["client", "sessionId", "path", "bytes"],
+  /** The command with the Thread's secrets masked (500 characters), how it ended, its status. */
+  "mcpClient.commandRun": ["client", "sessionId", "command", "outcome", "exitCode"],
   "cliSession.issue": ["sessionId", "label", "scopes"],
   /**
    * No longer written (owned-resources 01: nothing reveals a Secret); older rows still show. The

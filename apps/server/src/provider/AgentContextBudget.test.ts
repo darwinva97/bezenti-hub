@@ -1,17 +1,20 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { ProviderInstanceId } from "@t3tools/contracts";
+import { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
 import { McpProviderSessions } from "@t3tools/provider-core/server/McpProviderSessions";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { McpServer } from "effect/ai";
 
 import { AssetSigner } from "../assets/AssetSigner.ts";
+import { AuditLog } from "../audit/AuditLog.ts";
 import { ServerSecretStore } from "../auth/ServerSecretStore.ts";
 import { ServerConfig } from "../config.ts";
 import { DeviceService } from "../device/DeviceService.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
+import { ThreadWorkspace } from "../environment/ThreadWorkspace.ts";
+import { EnvironmentRegistry } from "../environments/EnvironmentRegistry.ts";
 import { GitWorkflowService } from "../git/GitWorkflowService.ts";
 import { MakitaIssueCloses } from "../makita/MakitaIssueCloses.ts";
 import { MakitaLanding } from "../makita/MakitaLanding.ts";
@@ -19,7 +22,9 @@ import { MakitaPullRequests } from "../makita/MakitaPullRequests.ts";
 import { MakitaPushes } from "../makita/MakitaPushes.ts";
 import { MakitaTasks } from "../makita/MakitaTasks.ts";
 import { MakitaTriage } from "../makita/MakitaTriage.ts";
+import { McpCommandRuns } from "../mcp/McpCommandRuns.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
+import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import { PreviewAutomationBroker } from "../mcp/PreviewAutomationBroker.ts";
 import {
   CLAUDE_PROVIDER,
@@ -40,8 +45,10 @@ import { PullRequestReviewGuideService } from "../pullRequest/PullRequestReviewG
 import { ScheduledTaskService } from "../scheduledTasks/ScheduledTaskService.ts";
 import { SecretRequests } from "../secrets/SecretRequests.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
+import { SpaceDirectory } from "../spaces/SpaceDirectory.ts";
 import { SourceControlRepositoryService } from "../sourceControl/SourceControlRepositoryService.ts";
 import { GitVcsDriver } from "../vcs/GitVcsDriver.ts";
+import { SecretMasker } from "../vaults/SecretMasker.ts";
 import { VcsStatusBroadcaster } from "../vcs/VcsStatusBroadcaster.ts";
 import { buildCodexAdditionalContext } from "./CodexDeveloperInstructions.ts";
 import { DocumentText } from "./DocumentText.ts";
@@ -51,8 +58,19 @@ import budget from "./agentContextBudget.json" with { type: "json" };
 // Registration only stores tool definitions, so the handlers' services are never called.
 const toolHandlerServices = Layer.mergeAll(
   Layer.mock(AssetSigner)({}),
+  Layer.mock(AuditLog)({}),
+  Layer.mock(McpCommandRuns)({}),
+  Layer.mock(SecretMasker)({}),
   Layer.mock(DeviceService)({}),
   Layer.mock(DocumentText)({}),
+  Layer.mock(EnvironmentRegistry)({
+    hubId: EnvironmentId.make("hub"),
+    hubRunsAgents: true,
+    sandboxesUnavailable: null,
+    sandboxesTurnedOff: false,
+  }),
+  Layer.mock(SpaceDirectory)({}),
+  Layer.mock(ThreadWorkspace)({}),
   Layer.mock(GitVcsDriver)({}),
   Layer.mock(GitWorkflowService)({}),
   Layer.mock(ManagedProjectFolders)({ namedProjectsRoot: "" }),
@@ -139,11 +157,14 @@ it.effect("agent context matches the committed budget", () =>
       // The model sees these fields. outputSchema and annotations are protocol metadata.
       mcpToolListJsonBytes: utf8Bytes(
         JSON.stringify(
-          mcp.tools.map(({ tool }) => ({
-            name: tool.name,
-            description: tool.description,
-            inputSchema: tool.inputSchema,
-          })),
+          // Outside clients' tools (issue #35) are never listed to an agent in a Thread.
+          mcp.tools
+            .filter(({ tool }) => !McpInvocationContext.OUTSIDE_CLIENT_TOOLS.has(tool.name))
+            .map(({ tool }) => ({
+              name: tool.name,
+              description: tool.description,
+              inputSchema: tool.inputSchema,
+            })),
         ),
       ),
     };

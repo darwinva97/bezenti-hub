@@ -82,7 +82,11 @@ const NAMES = [
   "watch_pull_request",
   "preview_open",
   "schedule_task",
+  "t3_space_list",
+  "t3_environment_list",
+  "t3_file_read",
 ] as const;
+const OUTSIDE_CLIENT_NAMES = ["t3_space_list", "t3_environment_list", "t3_file_read"] as const;
 const probe = {
   success: Schema.Struct({ ran: Schema.String }),
   failure: OrchestratorMcpFailure,
@@ -159,6 +163,9 @@ it.effect("a Makita Thread reaches only its allow-list; nobody else reaches maki
       watch_pull_request: false,
       preview_open: false,
       schedule_task: false,
+      t3_space_list: false,
+      t3_environment_list: false,
+      t3_file_read: false,
     });
     expect(asPusher).toEqual({
       ...asMakita,
@@ -194,7 +201,20 @@ it.effect("a Makita Thread reaches only its allow-list; nobody else reaches maki
       watch_pull_request: true,
       preview_open: true,
       schedule_task: true,
+      // Issue #35: an agent in a Thread has its own workspace; only outside clients list these.
+      t3_space_list: false,
+      t3_environment_list: false,
+      t3_file_read: false,
     });
+    const outsideClient: McpInvocationContext.McpInvocationScope = {
+      ...caller(null),
+      requestNamespace: "client:session",
+      thread: undefined,
+      client: { sessionId: "session", label: "Claude Code", access: "read-only" },
+    };
+    for (const name of OUTSIDE_CLIENT_NAMES) {
+      expect(yield* reached(outsideClient, name)).toBe(true);
+    }
     expect([...McpInvocationContext.MAKITA_ALLOWED_TOOLS].toSorted()).toEqual([
       "makita_ci_logs",
       "makita_close_issue",

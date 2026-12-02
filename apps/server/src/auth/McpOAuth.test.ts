@@ -33,6 +33,7 @@ import { layerTestPeer } from "./clientConnection.testkit.ts";
 import { base64UrlEncode } from "./utils.ts";
 import * as AuthHttp from "./http.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as SpaceDirectory from "../spaces/SpaceDirectory.ts";
 
 class AuthTestApi extends HttpApi.make("environment")
   .add(EnvironmentHttpApi.groups.auth)
@@ -65,6 +66,8 @@ const makeLayerRoutes = (
         McpOAuthHttp.layer.pipe(
           Layer.provide(McpOAuth.layer),
           Layer.provide(ServerSettings.layerTest()),
+          // Before an Owner exists an approval names no User, so it has no Space to limit to.
+          Layer.provide(Layer.mock(SpaceDirectory.SpaceDirectory)({})),
         ),
       ),
       Layer.provide(AuthHttp.layerAuthenticatedAuth),
@@ -344,6 +347,16 @@ it.live("signs in with a pairing code and issues a token only /mcp accepts", () 
       });
       expect(wrongCode.status).toBe(400);
       expect(wrongCode.message).toContain("unknown, expired, or already used");
+
+      // Issue #35: a limit to a Space the approver does not work in is refused, code unspent.
+      const otherSpace = yield* decide(handler, params, {
+        _tag: "pairing-code",
+        access: "auto",
+        code: pairing.credential,
+        spaceId: "space:not-theirs",
+      });
+      expect(otherSpace.status).toBe(400);
+      expect(otherSpace.message).toContain("not one you work in");
 
       const approved = yield* decide(handler, params, {
         _tag: "pairing-code",

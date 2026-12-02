@@ -3,6 +3,7 @@ import * as HttpApiSchema from "effect/http-api/HttpApiSchema";
 
 import {
   AuthSessionId,
+  SpaceId,
   UserId,
   ForwardCompatibleArray,
   ClientSurface,
@@ -579,6 +580,8 @@ export const AuthMcpApprovalDetails = Schema.Struct({
   runtimeModeCeiling: Schema.optionalKey(
     Schema.Struct({ organization: Schema.String, maxRuntimeMode: RuntimeMode }),
   ),
+  /** The signed-in User's Spaces, one of which may limit the client. Only with `csrfToken`. */
+  spaces: Schema.optionalKey(Schema.Array(Schema.Struct({ id: SpaceId, name: Schema.String }))),
 });
 export type AuthMcpApprovalDetails = typeof AuthMcpApprovalDetails.Type;
 
@@ -592,10 +595,13 @@ export const AuthMcpApprovalDecision = Schema.Union([
   Schema.TaggedStruct("pairing-code", {
     access: AuthMcpClientAccess,
     code: TrimmedNonEmptyString,
+    /** The one Space the client works in; absent, it sees what its User sees. */
+    spaceId: Schema.optionalKey(SpaceId),
   }),
   Schema.TaggedStruct("browser-session", {
     access: AuthMcpClientAccess,
     csrfToken: Schema.String,
+    spaceId: Schema.optionalKey(SpaceId),
   }),
 ]);
 export type AuthMcpApprovalDecision = typeof AuthMcpApprovalDecision.Type;

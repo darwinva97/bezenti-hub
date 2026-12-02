@@ -1,11 +1,13 @@
 # Outside agents
 
 Agents that T3 Code did not start can work with an environment through its MCP
-server. They can read projects and threads, start and message threads, and
-check which providers and models are available. This covers Claude Code or
-Codex in your own terminal, ChatGPT, and bots that support MCP. Each agent signs
-in once as you: it sees and does only what your account can, in the Spaces you
-belong to, and you choose what it may do on top of that.
+server. They can list your Spaces and the machines your threads use, read
+projects and threads, read, search and write files in a thread's workspace, run
+commands there, start and message threads, and check which providers and models
+are available. This covers Claude Code or Codex in your own terminal, ChatGPT,
+and bots that support MCP. Each agent signs in once as you: it sees and does
+only what your account can, in the Spaces you belong to, and you choose what it
+may do on top of that.
 
 ## Get the MCP URL
 
@@ -51,14 +53,32 @@ acts as whoever created the code. A browser signed in as you only accepts a
 code you created, so it never approves as someone else. On the Hub, `t3 auth pairing create --user
 <sign-in name>` creates one for that User, and without `--user` for the Owner.
 
-Then choose what the agent may do:
+Then choose what the agent may do. Nobody approves an outside agent's steps one
+by one, so each level says what it may do by itself:
 
-- **Read only** is the default. The agent can read projects and threads and see
-  the available providers and models. It cannot change anything.
-- **Supervised** through **Full access** also let it start, message and stop
-  threads in the projects you can reach. A thread it starts or steers cannot run
-  with more permissions than the mode you chose. What it creates belongs to you
-  and to the Space you could create it in; where you could not, it is refused.
+| Level                           | Read Spaces, machines, projects, threads and files | Start and message threads                            | Write files | Run commands |
+| ------------------------------- | -------------------------------------------------- | ---------------------------------------------------- | ----------- | ------------ |
+| **Read only** (the default)     | Yes                                                | No                                                   | No          | No           |
+| **Supervised**                  | Yes                                                | Yes; their actions wait for your approval in the app | No          | No           |
+| **Auto-accept edits**, **Auto** | Yes                                                | Yes                                                  | Yes         | No           |
+| **Full access**                 | Yes                                                | Yes                                                  | Yes         | Yes          |
+
+A thread the agent starts or steers cannot run with more permissions than the
+level you chose. What it creates belongs to you and to the Space you could
+create it in; where you could not, it is refused. It writes files and runs
+commands only in threads you started yourself, like you in the app.
+
+**Full access** runs commands on the machines your threads use, as you: on a
+Sandbox, your own computer, or a machine lent to your Space. Choose it only for
+an agent you would let use your terminal.
+
+Under **Where it may work**, you can limit the agent to one of your Spaces. It
+then sees nothing of your other Spaces: their projects, threads, machines and
+files read as if they did not exist. To give an agent two Spaces, approve it
+once for each.
+
+Secret values from your Vaults never reach the agent: files and command output
+show them as `[NAME]`, as the app does.
 
 ## Claude Code
 
@@ -129,6 +149,8 @@ only their Spaces. A User who is disabled or removed cannot be chosen.
 ## Remove an agent
 
 Approved agents appear in your sessions under **User settings → Machines → This computer → Network**,
-like your other clients. Revoke one there to cut off its access immediately; the
-Owner can revoke anyone's. A sign-in lasts 30 days; after that the agent asks
-you to approve it again.
+like your other clients. Revoke one there to cut off its access immediately:
+commands it is running stop at once. Threads it already started keep running
+as yours; stop them in the app. The Owner can revoke anyone's agent, and sees
+every file it writes and command it runs in the Hub's audit log. A sign-in lasts
+30 days; after that the agent asks you to approve it again.

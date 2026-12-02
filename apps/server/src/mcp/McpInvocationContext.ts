@@ -184,16 +184,33 @@ const MAKITA_LABEL_TOOLS: ReadonlySet<string> = new Set(["makita_label"]);
 /** Ticket 26: listed only when the configuration may close issues. */
 const MAKITA_CLOSE_TOOLS: ReadonlySet<string> = new Set(["makita_close_issue"]);
 
+/**
+ * Issue #35: listed and callable only for an outside client. An agent in a Thread already works
+ * in its own workspace, so these would only cost it context.
+ */
+export const OUTSIDE_CLIENT_TOOLS: ReadonlySet<string> = new Set([
+  "t3_space_list",
+  "t3_environment_list",
+  "t3_file_list",
+  "t3_file_search",
+  "t3_file_read",
+  "t3_file_write",
+  "t3_command_run",
+  "t3_command_stop",
+]);
+
 /** Whether `tool` is listed and callable for this caller. */
 export const toolAllowedFor = (scope: McpInvocationScope | undefined, tool: string): boolean =>
-  scope?.makita === undefined
-    ? !tool.startsWith("makita_")
-    : MAKITA_ALLOWED_TOOLS.has(tool) &&
-      (scope.makita.push === true || !MAKITA_PUSH_TOOLS.has(tool)) &&
-      ((scope.makita.push === true && scope.makita.land === true) ||
-        !MAKITA_LAND_TOOLS.has(tool)) &&
-      (scope.makita.label === true || !MAKITA_LABEL_TOOLS.has(tool)) &&
-      (scope.makita.close === true || !MAKITA_CLOSE_TOOLS.has(tool));
+  OUTSIDE_CLIENT_TOOLS.has(tool)
+    ? scope?.client !== undefined
+    : scope?.makita === undefined
+      ? !tool.startsWith("makita_")
+      : MAKITA_ALLOWED_TOOLS.has(tool) &&
+        (scope.makita.push === true || !MAKITA_PUSH_TOOLS.has(tool)) &&
+        ((scope.makita.push === true && scope.makita.land === true) ||
+          !MAKITA_LAND_TOOLS.has(tool)) &&
+        (scope.makita.label === true || !MAKITA_LABEL_TOOLS.has(tool)) &&
+        (scope.makita.close === true || !MAKITA_CLOSE_TOOLS.has(tool));
 
 /**
  * T3 Code renders `t3-thread://` links as thread chips. Other MCP clients cannot open them, so

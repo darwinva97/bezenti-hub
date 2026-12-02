@@ -16,6 +16,7 @@ import {
   mcpClientScopes,
   withoutInstallationScopes,
   type RuntimeMode,
+  type SpaceId,
   type UserId,
 } from "@t3tools/contracts";
 import { hubLinkOrigin } from "@t3tools/shared/threadLinks";
@@ -50,6 +51,7 @@ import {
 } from "./utils.ts";
 import { requestUrl } from "../requestUrl.ts";
 import * as AuditLog from "../audit/AuditLog.ts";
+import * as SpaceDirectory from "../spaces/SpaceDirectory.ts";
 
 // Request-derived origins support loopback, Tailscale and tunnels.
 // Signed client metadata keeps unauthenticated registration stateless.
@@ -202,6 +204,8 @@ interface PendingCode {
   readonly identityLoginId: string | undefined;
   /** Ticket 08: approved with a pairing code the Hub's shell made. */
   readonly issuedByShell: boolean;
+  /** Issue #35: the one Space the approver limited the client to. */
+  readonly spaceLimit: SpaceId | undefined;
   readonly expiresAtMs: number;
 }
 
@@ -238,6 +242,10 @@ export class McpOAuth extends Context.Service<
     readonly signedInName: (
       request: HttpServerRequest.HttpServerRequest,
     ) => Effect.Effect<string | undefined>;
+    /** The Spaces the approver may limit a client to: the ones they work in now. */
+    readonly approverSpaces: (
+      userId: UserId | undefined,
+    ) => Effect.Effect<ReadonlyArray<{ readonly id: SpaceId; readonly name: string }>>;
     readonly approve: (input: {
       readonly request: HttpServerRequest.HttpServerRequest;
       readonly authorization: AuthorizationRequest;
@@ -281,6 +289,7 @@ const make = Effect.gen(function* () {
   const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
   const userDirectory = yield* UserDirectory.UserDirectory;
   const audit = yield* AuditLog.AuditLog;
+  const spaceDirectory = yield* SpaceDirectory.SpaceDirectory;
   const sql = yield* SqlClient.SqlClient;
   const secretStore = yield* ServerSecretStore.ServerSecretStore;
   const random = yield* SecureRandom.SecureRandom;
@@ -467,12 +476,26 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => undefined),
     );
 
+  const approverSpaces: McpOAuth["Service"]["approverSpaces"] = (userId) =>
+    userId === undefined
+      ? Effect.succeed([])
+      : spaceDirectory.view(userId).pipe(
+          Effect.map((view) =>
+            view.spaces
+              .filter((space) => space.archived !== true && space.frozen !== true)
+              .map((space) => ({ id: space.id, name: space.name })),
+          ),
+          // A failed read offers no limit, and a limit asked for is then refused.
+          Effect.orElseSucceed(() => []),
+        );
+
   const mintCode = Effect.fn("McpOAuth.mintCode")(function* (
     authorization: AuthorizationRequest,
     access: AuthMcpClientAccess,
     userId: UserId | undefined,
     identityLoginId: string | undefined,
     issuedByShell: boolean,
+    spaceLimit: SpaceId | undefined,
   ) {
     const now = yield* Clock.currentTimeMillis;
     const code = Buffer.from(yield* random.randomBytes(32)).toString("base64url");
@@ -488,6 +511,7 @@ const make = Effect.gen(function* () {
         userId,
         identityLoginId,
         issuedByShell,
+        spaceLimit,
         expiresAtMs: now + AUTHORIZATION_CODE_TTL_MS,
       });
       return next;
@@ -533,8 +557,20 @@ const make = Effect.gen(function* () {
           client: input.authorization.client.name,
           access: decision.access,
           method: decision._tag,
+          ...(decision.spaceId === undefined ? {} : { space: decision.spaceId }),
         },
       });
+    // Issue #35: a limit is one of the approver's own Spaces; a hidden one reads like a missing one.
+    const requireOwnSpace = Effect.fn("McpOAuth.requireOwnSpace")(function* (
+      approver: UserId | undefined,
+    ) {
+      if (decision.spaceId === undefined) return;
+      const spaces = yield* approverSpaces(approver);
+      if (!spaces.some((space) => space.id === decision.spaceId))
+        return yield* new McpOAuthPageError({
+          description: "That Space is not one you work in. Choose another, or no limit.",
+        });
+    });
     // The client acts as whoever approved it: the signed-in User, or the User a code was issued to.
     let approver: UserId | undefined;
     let identityLoginId: string | undefined;
@@ -547,6 +583,7 @@ const make = Effect.gen(function* () {
         .withTransaction(
           environmentAuth.consumeMcpApprovalCode(decision.code, decision.access, { asUser }).pipe(
             Effect.tap((spent) => requireNamed(spent.userId)),
+            Effect.tap((spent) => requireOwnSpace(spent.userId)),
             Effect.tap((spent) => recordApproval(spent.userId).pipe(Effect.catch(notRecorded))),
           ),
         )
@@ -584,6 +621,7 @@ const make = Effect.gen(function* () {
       approver = session.userId;
       identityLoginId = session.identityLoginId;
       yield* requireNamed(approver);
+      yield* requireOwnSpace(approver);
       // Recorded before the code exists: an approval the log missed never signs anyone in.
       yield* recordApproval(approver).pipe(Effect.catch(notRecorded));
     }
@@ -593,6 +631,7 @@ const make = Effect.gen(function* () {
       approver,
       identityLoginId,
       issuedByShell,
+      decision.spaceId,
     );
     return redirectWith(input.authorization.redirectUri, {
       code,
@@ -656,6 +695,7 @@ const make = Effect.gen(function* () {
             ? {}
             : { identityLoginId: pending.identityLoginId }),
           ...(pending.issuedByShell ? { issuedByShell: true } : {}),
+          ...(pending.spaceLimit === undefined ? {} : { spaceLimit: pending.spaceLimit }),
           client: deriveAuthClientMetadata({ request }),
         })
         .pipe(
@@ -687,6 +727,7 @@ const make = Effect.gen(function* () {
     validateAuthorization,
     approvingBrowserSession,
     signedInName,
+    approverSpaces,
     approve,
     deny,
     exchangeCode,
@@ -722,6 +763,7 @@ export const layerMcpClientAuthenticator = Layer.effect(
                   thread: undefined,
                   // It reads and creates as the User who approved it, never as the Owner.
                   ...(client.userId === undefined ? {} : { userId: client.userId }),
+                  ...(client.spaceLimit === undefined ? {} : { spaceLimit: client.spaceLimit }),
                   client: {
                     sessionId: client.sessionId,
                     label: client.label,

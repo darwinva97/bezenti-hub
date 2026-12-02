@@ -71,6 +71,7 @@ import * as SpaceTools from "./spaceTools/SpaceTools.ts";
 import * as ProviderInstanceRegistryHydration from "./provider/ProviderInstanceRegistryHydration.ts";
 import * as ProjectSettingsOverrideSweep from "./provider/ProjectSettingsOverrideSweep.ts";
 import * as TerminalManager from "./terminal/Manager.ts";
+import * as McpCommandRuns from "./mcp/McpCommandRuns.ts";
 import * as McpHttpServer from "./mcp/McpHttpServer.ts";
 import * as McpSessionRegistry from "./mcp/McpSessionRegistry.ts";
 import * as ProjectMoveHooks from "./project/ProjectMoveHooks.ts";
@@ -958,6 +959,8 @@ const layerMakeRoutes = Layer.mergeAll(
     // The same executor-backed registry the orchestration uses, by layer memoization.
     Layer.provide(RuntimeLayer.layerProviderAdaptersProvided),
     Layer.provide(McpOAuth.layerMcpClientAuthenticator),
+    // Issue #35: outside clients' commands, stopped when their session is revoked.
+    Layer.provide(McpCommandRuns.layer),
   ),
 ).pipe(
   Layer.provide(

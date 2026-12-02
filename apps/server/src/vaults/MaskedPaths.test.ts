@@ -653,6 +653,12 @@ const PROOFS: Record<string, Proof> = {
   "raw:http.ts: GET `${ASSET_ROUTE_PREFIX}/*`": assetUrl,
   "mcp:read_pull_request_guide": mcpGuideRead,
   "mcp:write_pull_request_guides": mcpGuideStore,
+  // Issue #35: these call ThreadWorkspace.readFile and searchContents as the caller's User.
+  "mcp:t3_file_read": readFile,
+  "mcp:t3_file_search": searchContents,
+  "mcp:t3_file_write": writeFile,
+  // Its own shell, read through ThreadWorkspace.terminalAttach as the caller's User.
+  "mcp:t3_command_run": terminal("attach"),
   "executor:files.read": readFile,
   "executor:files.write": writeFile,
   "executor:files.streamAsset": machineAssetUrl,

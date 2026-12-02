@@ -120,6 +120,7 @@ export const layer = HttpApiBuilder.group(
             [oauth.approvingBrowserSession(request, resolved), oauth.signedInName(request)],
             { concurrency: "unbounded" },
           );
+          const spaces = session === undefined ? [] : yield* oauth.approverSpaces(session.userId);
           yield* noStore;
           return {
             clientName: resolved.client.name,
@@ -133,6 +134,7 @@ export const layer = HttpApiBuilder.group(
               ? {}
               : {
                   csrfToken: session.csrfToken,
+                  ...(spaces.length === 0 ? {} : { spaces }),
                   oneClickAccess: AuthMcpClientAccess.literals.filter((access) =>
                     withoutInstallationScopes(mcpClientScopes(access)).every((scope) =>
                       session.scopes.includes(scope),

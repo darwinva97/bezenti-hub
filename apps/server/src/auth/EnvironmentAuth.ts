@@ -34,6 +34,7 @@ import {
   type AuthTotpSignInRequest,
   type AuthUser,
   DpopFailureReason,
+  type SpaceId,
   type UserId,
   type DpopFailureReason as DpopFailureReasonType,
   mcpClientScopes,
@@ -115,6 +116,8 @@ export interface McpClientSession {
   readonly access: AuthMcpClientAccess;
   /** The User who approved the client; it acts as them. None only before an Owner exists. */
   readonly userId?: UserId;
+  /** The one Space its approver limited it to (issue #35); none sees what its User sees. */
+  readonly spaceLimit?: SpaceId;
 }
 
 export interface AuthenticatedSession {
@@ -611,6 +614,7 @@ export class EnvironmentAuth extends Context.Service<
       readonly label: string;
       readonly userId?: UserId;
       readonly access: AuthMcpClientAccess;
+      readonly spaceLimit?: SpaceId;
       readonly client: AuthRequestMetadata;
       /** Ticket 07: the approving session's (or code's) Keycloak sign-in; it ends with it. */
       readonly identityLoginId?: string;
@@ -1909,6 +1913,7 @@ export const make = Effect.gen(function* () {
                 ? (session.runtimeModeCeiling ?? "approval-required")
                 : "read-only",
               ...(session.userId ? { userId: session.userId } : {}),
+              ...(session.spaceLimit ? { spaceLimit: session.spaceLimit } : {}),
             } satisfies McpClientSession)
           : Effect.fail(
               new ServerAuthInvalidCredentialError({
@@ -1934,6 +1939,7 @@ export const make = Effect.gen(function* () {
           ...(input.issuedByShell === true ? { issuedByShell: true } : {}),
           scopes: mcpClientScopes(input.access),
           ...(input.access === "read-only" ? {} : { runtimeModeCeiling: input.access }),
+          ...(input.spaceLimit === undefined ? {} : { spaceLimit: input.spaceLimit }),
           ...(input.identityLoginId === undefined
             ? {}
             : { identityLoginId: input.identityLoginId }),

@@ -1,6 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, SpaceId } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -363,19 +363,26 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
     }),
   );
 
-  it.effect("carries a runtime-mode ceiling only on sessions issued with one", () =>
-    Effect.gen(function* () {
-      const sessions = yield* SessionStore.SessionStore;
-      const capped = yield* sessions.issue({
-        subject: "mcp-client",
-        method: "bearer-access-token",
-        runtimeModeCeiling: "auto",
-      });
-      const uncapped = yield* sessions.issue({ method: "bearer-access-token" });
+  it.effect(
+    "carries a runtime-mode ceiling and a Space limit only on sessions issued with one",
+    () =>
+      Effect.gen(function* () {
+        const sessions = yield* SessionStore.SessionStore;
+        const capped = yield* sessions.issue({
+          subject: "mcp-client",
+          method: "bearer-access-token",
+          runtimeModeCeiling: "auto",
+          spaceLimit: SpaceId.make("space:team"),
+        });
+        const uncapped = yield* sessions.issue({ method: "bearer-access-token" });
 
-      expect((yield* sessions.verify(capped.token)).runtimeModeCeiling).toBe("auto");
-      expect((yield* sessions.verify(uncapped.token)).runtimeModeCeiling).toBeUndefined();
-    }).pipe(Effect.provide(layerSessionStore())),
+        expect(yield* sessions.verify(capped.token)).toMatchObject({
+          runtimeModeCeiling: "auto",
+          spaceLimit: "space:team",
+        });
+        expect((yield* sessions.verify(uncapped.token)).runtimeModeCeiling).toBeUndefined();
+        expect((yield* sessions.verify(uncapped.token)).spaceLimit).toBeUndefined();
+      }).pipe(Effect.provide(layerSessionStore())),
   );
   it.effect("takes scopes from the session record", () =>
     Effect.gen(function* () {

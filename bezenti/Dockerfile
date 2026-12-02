@@ -73,10 +73,14 @@ FROM docker.io/library/debian:bookworm-slim AS hub
 
 ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl git openssh-client tini util-linux \
+ && apt-get install -y --no-install-recommends ca-certificates curl git openssh-client tini util-linux xz-utils \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd -g 1000 t3 \
  && useradd -u 1000 -g 1000 -d /home/t3 -m -s /usr/sbin/nologin t3
+
+# Las CLIs de Source control (gh, glab, tea), las mismas versiones fijadas que el Sandbox.
+COPY apps/server/sandbox-image/source-control-clis.sh /tmp/
+RUN sh /tmp/source-control-clis.sh && rm /tmp/source-control-clis.sh
 
 ARG T3_VERSION
 COPY --from=compilar /salida/t3-${T3_VERSION}-linux-x64.tar.gz /tmp/t3.tar.gz

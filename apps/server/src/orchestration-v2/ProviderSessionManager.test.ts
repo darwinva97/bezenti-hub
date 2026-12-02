@@ -4,6 +4,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import {
+  AiAccountId,
   UserId,
   EnvironmentId,
   type SecretEnv,
@@ -18,6 +19,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   type ProviderSessionId,
+  SpaceId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -35,6 +37,7 @@ import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
 import { HttpServer } from "effect/http";
 
+import * as AiGatewaySessions from "../ai/AiGatewaySessions.ts";
 import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -596,6 +599,8 @@ function layerTest(input: {
   readonly projectServiceLayer?: Layer.Layer<ProjectService.ProjectService>;
   /** Spec 5: the secrets each Thread's turns receive. */
   readonly secretDelivery?: SecretDelivery.SecretDelivery["Service"];
+  /** Spec 4: the AI account each Thread's sessions run on. */
+  readonly aiGatewaySessions?: Layer.Layer<AiGatewaySessions.AiGatewaySessions>;
 }) {
   const layerConfiguredEventSink =
     input.flakyReleaseWrites !== undefined
@@ -680,6 +685,7 @@ function layerTest(input: {
           ...(input.secretDelivery === undefined
             ? []
             : [Layer.succeed(SecretDelivery.SecretDelivery, input.secretDelivery)]),
+          ...(input.aiGatewaySessions === undefined ? [] : [input.aiGatewaySessions]),
         ),
       ),
     ),
@@ -4304,6 +4310,92 @@ it.effect("ProviderSessionManagerV2 keeps a busy session and reopens it once the
       ),
     );
   }),
+);
+
+it.effect(
+  "ProviderSessionManagerV2 changes a Thread's AI account once its old process is free, and closes one left with background work only (#37)",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const busy = yield* Ref.make(false);
+      const probed = yield* Ref.make(yield* Deferred.make<void>());
+      const threadId = ThreadId.make("thread-provider-session-manager-account");
+      const account = { current: "account-a" };
+      const planOf = (): AiGatewaySessions.GatewayPlan => ({
+        _tag: "direct",
+        ownerUserId: UserId.make("user-account-owner"),
+        spaceId: SpaceId.make("space-account"),
+        account: { id: AiAccountId.make(account.current), provider: "claude", model: null },
+        variable: "ACME_AI_KEY",
+        fingerprint: `direct:${account.current}`,
+      });
+      // The open looks at the old process, then sleeps: step the clock one look at a time.
+      const advance = (looks: number) =>
+        Effect.forEach(
+          Array.from({ length: looks }),
+          () => TestClock.adjust("500 millis").pipe(Effect.andThen(Effect.yieldNow)),
+          { discard: true },
+        );
+      yield* Effect.gen(function* () {
+        const { idAllocator, manager } = yield* secretsHarness([threadId]);
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
+        const open = manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+        const openAs = Effect.fn(function* (next: string) {
+          account.current = next;
+          const looked = yield* Deferred.make<void>();
+          yield* Ref.set(probed, looked);
+          const opening = yield* open.pipe(Effect.forkScoped);
+          yield* Deferred.await(looked);
+          yield* Effect.yieldNow;
+          return opening;
+        });
+        yield* open;
+        assert.equal((yield* Ref.get(state)).openCount, 1);
+
+        // Work that ends while the open waits: no error, and the new account's process opens.
+        yield* Ref.set(busy, true);
+        const waiting = yield* openAs("account-b");
+        yield* advance(2);
+        assert.equal((yield* Ref.get(state)).closeCount, 0, "work in progress is not cut at once");
+        yield* Ref.set(busy, false);
+        yield* advance(1);
+        yield* Fiber.join(waiting);
+        assert.equal((yield* Ref.get(state)).closeCount, 1);
+        assert.equal((yield* Ref.get(state)).openCount, 2);
+
+        // Background work that never ends: after the wait it ends with the old process.
+        yield* Ref.set(busy, true);
+        const forced = yield* openAs("account-c");
+        yield* advance(ProviderSessionManager.SESSION_CHANGE_WAIT_MS / 500);
+        yield* Fiber.join(forced);
+        assert.equal((yield* Ref.get(state)).closeCount, 2);
+        assert.equal((yield* Ref.get(state)).openCount, 3);
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            state,
+            idleTimeoutMs: 600_000,
+            hasPendingBackgroundWork: Ref.get(probed).pipe(
+              Effect.flatMap((looked) => Deferred.succeed(looked, undefined)),
+              Effect.andThen(Ref.get(busy)),
+            ),
+            aiGatewaySessions: Layer.mock(AiGatewaySessions.AiGatewaySessions)({
+              applies: () => Effect.succeed(true),
+              plan: () => Effect.sync(planOf),
+              issueDirect: ({ plan }) =>
+                Effect.succeed({
+                  variable: { name: plan.variable, value: "account-key" },
+                  account: plan.account,
+                }),
+              release: () => Effect.void,
+            }),
+          }),
+        ),
+      );
+    }),
 );
 
 it.effect("ProviderSessionManagerV2 reopens once when two opens see the same change", () =>

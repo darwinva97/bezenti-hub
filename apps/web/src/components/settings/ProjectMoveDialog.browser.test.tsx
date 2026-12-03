@@ -31,7 +31,7 @@ const machine = (
   ...overrides,
 });
 const environments: ReadonlyArray<HubEnvironmentSummary> = [
-  machine({ id: HUB_MACHINE_ENVIRONMENT_ID, name: "Hub machine", kind: "hub", mode: "hub" }),
+  machine({ id: HUB_MACHINE_ENVIRONMENT_ID, name: "Hub machine", kind: "hub" }),
   machine({ id: EnvironmentId.make("env-laptop"), name: "My laptop", ownerUserId: null }),
   machine({
     id: EnvironmentId.make("sandbox:globex"),

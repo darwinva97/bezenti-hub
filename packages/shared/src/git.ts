@@ -388,6 +388,9 @@ export function applyGitStatusStreamEvent(
   }
 }
 
+/** A process environment, without Node's types: web and mobile compile this module too. */
+type GitEnv = Readonly<Record<string, string | undefined>>;
+
 /**
  * Append after inherited entries without changing argv or the user's config.
  * Windows env keys ignore case: read the last spelling of the count so command overrides win,
@@ -395,11 +398,11 @@ export function applyGitStatusStreamEvent(
  * Leave invalid counts untouched so Git reports them.
  */
 export const gitConfigEnv = (
-  env: NodeJS.ProcessEnv,
+  env: GitEnv,
   key: string,
   value: string,
   platform: string,
-): NodeJS.ProcessEnv => {
+): Record<string, string> => {
   const countKeys = Object.keys(env).filter((name) =>
     platform === "win32" ? name.toUpperCase() === "GIT_CONFIG_COUNT" : name === "GIT_CONFIG_COUNT",
   );
@@ -427,11 +430,11 @@ export const gitConfigEnv = (
  * helper first drops the machine's helpers for that origin so this token wins.
  */
 export const gitCredentialHelperEnv = (
-  env: NodeJS.ProcessEnv,
+  env: GitEnv,
   origin: string,
   tokenVariable: string,
   platform: string,
-): NodeJS.ProcessEnv => {
+): Record<string, string> => {
   const key = `credential.${origin}.helper`;
   // GitHub, GitLab and Forgejo accept a token as the password under any non-empty username.
   const helper = `!f() { test "$1" = get && printf 'username=x-access-token\\npassword=%s\\n' "$${tokenVariable}"; }; f`;

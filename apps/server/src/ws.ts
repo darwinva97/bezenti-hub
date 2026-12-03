@@ -3132,6 +3132,8 @@ export const layerWsRpc = (
           withSharedFiles((service, userId) => service.undo(input, userId)),
         [WS_METHODS.sharedFilesDisable]: (input) =>
           withSharedFiles((service, userId) => service.disable(input.projectId, userId)),
+        [WS_METHODS.sharedFilesPull]: (input) =>
+          withSharedFiles((service, userId) => service.pull(input.threadId, userId)),
         [WS_METHODS.projectsCreateFromThread]: (input) =>
           scratchThreadPromotion
             .promote(input)

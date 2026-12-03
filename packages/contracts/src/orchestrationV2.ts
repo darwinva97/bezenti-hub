@@ -1835,6 +1835,17 @@ export const OrchestrationV2TurnItem = Schema.Union([
   }),
   Schema.Struct({
     ...OrchestrationV2TurnItemBaseFields,
+    /** The Thread's files went to its Project's shared files, or came from them (issue #31). */
+    type: Schema.Literal("shared_files"),
+    action: Schema.Literals(["shared", "pulled"]),
+    /** The shared files' commit, in the Project's Hub repository. */
+    commit: TrimmedNonEmptyString,
+    added: Schema.Number,
+    changed: Schema.Number,
+    removed: Schema.Number,
+  }),
+  Schema.Struct({
+    ...OrchestrationV2TurnItemBaseFields,
     /** Changes a machine still had for a Thread that moved away, kept on a branch of the Hub. */
     type: Schema.Literal("recovered_changes"),
     environmentId: EnvironmentId,
@@ -2697,6 +2708,17 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
     setAsideRefs: Schema.optional(Schema.Array(Schema.String)),
     /** Absent means it moved. */
     outcome: Schema.optional(Schema.Literals(["moved", "cancelled"])),
+  }),
+  Schema.Struct({
+    ...OrchestrationV2TurnItemJsonBaseFields,
+    /** The Thread's files went to its Project's shared files, or came from them (issue #31). */
+    type: Schema.Literal("shared_files"),
+    action: Schema.Literals(["shared", "pulled"]),
+    /** The shared files' commit, in the Project's Hub repository. */
+    commit: TrimmedNonEmptyString,
+    added: Schema.Number,
+    changed: Schema.Number,
+    removed: Schema.Number,
   }),
   Schema.Struct({
     ...OrchestrationV2TurnItemJsonBaseFields,

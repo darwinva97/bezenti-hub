@@ -17,6 +17,7 @@ export const SharedFilesRefusal = Schema.Literals([
   "nothing-to-share",
   "offline",
   "no-project",
+  "running",
 ]);
 export type SharedFilesRefusal = typeof SharedFilesRefusal.Type;
 
@@ -101,6 +102,19 @@ export const SharedFilesHistory = Schema.Struct({
   canDisable: Schema.Boolean,
 });
 export type SharedFilesHistory = typeof SharedFilesHistory.Type;
+
+/**
+ * A pull: the line's files merged into the Thread's workspace (issue #31, point 3b). `conflict`
+ * wrote nothing and names the files both sides changed.
+ */
+export const SharedFilesPullResult = Schema.Struct({
+  status: Schema.Literals(["pulled", "up-to-date", "conflict"]),
+  /** How the Thread's files changed. */
+  changes: SharedFilesChanges,
+  /** Up to 200 files both the Thread and the line changed. */
+  conflicts: Schema.Array(Schema.String),
+});
+export type SharedFilesPullResult = typeof SharedFilesPullResult.Type;
 
 /** A single share's limits: the files that change, by count and by size. */
 export const SHARED_FILES_MAX_FILES = 20_000;

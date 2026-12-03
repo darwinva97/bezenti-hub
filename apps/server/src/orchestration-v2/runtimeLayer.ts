@@ -143,6 +143,12 @@ const layerStores = Layer.mergeAll(
 );
 
 export const layerEventSink = EventSink.layerFromStores.pipe(Layer.provide(layerStores));
+/** What a service outside the orchestration needs to add an item to a Thread's timeline. */
+export const layerTimelineWriters = Layer.mergeAll(
+  layerEventSink,
+  IdAllocator.layer,
+  TurnItemPositionStore.layer,
+);
 const layerProjectionMaintenanceProvided = ProjectionMaintenance.layer.pipe(
   Layer.provide(layerStores),
 );
@@ -356,6 +362,8 @@ const layerManagedProjectFoldersProvided = ManagedProjectFolders.layer.pipe(
 const layerThreadLaunchProvided = ThreadLaunchService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
+      // Where a new Thread starts from a Project's shared files (issue #31).
+      layerEnvironmentExecutorsProvided,
       layerProjectService,
       layerProjectSetupScriptRunner,
       layerManagedProjectFoldersProvided,

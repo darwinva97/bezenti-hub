@@ -744,7 +744,13 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ),
   // Issue #31: a Project's shared files, in its Hub repository.
   SharedFiles.layer.pipe(
-    Layer.provide(Layer.mergeAll(ProjectionStoreV2.layer, ProjectCheckouts.layer)),
+    Layer.provide(
+      Layer.mergeAll(
+        ProjectionStoreV2.layer,
+        ProjectCheckouts.layer,
+        RuntimeLayer.layerTimelineWriters,
+      ),
+    ),
   ),
   // Dev servers on a Thread's machine, at an address on the Hub (`/preview/<token>/`).
   HubPreviews.layer,

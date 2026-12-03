@@ -94,6 +94,7 @@ interface DiscoveryProbeResult {
   readonly kind: SourceControlProviderKind;
   readonly label: string;
   readonly executable: string;
+  readonly executablePath?: string;
   readonly status: "available" | "missing";
   readonly version: Option.Option<string>;
   readonly installHint: string;
@@ -232,19 +233,27 @@ function probeCli(input: {
       appendTruncationMarker: true,
     })
     .pipe(
-      Effect.map(
-        (result) =>
-          ({
+      Effect.flatMap((result) =>
+        Effect.gen(function* () {
+          const resolveExecutable = yield* SpawnExecutableResolution;
+          const executablePath = resolveExecutable(
+            input.spec.executable,
+            yield* HostProcess.Platform,
+            yield* HostProcess.Environment,
+          );
+          return {
             kind: input.spec.kind,
             label: input.spec.label,
             executable: input.spec.executable,
+            ...(executablePath === undefined ? {} : { executablePath }),
             status: "available" as const,
             version: Option.orElse(firstNonEmptyLine(result.stdout), () =>
               firstNonEmptyLine(result.stderr),
             ),
             installHint: input.spec.installHint,
             detail: Option.none<string>(),
-          }) satisfies DiscoveryProbeResult,
+          } satisfies DiscoveryProbeResult;
+        }),
       ),
       Effect.catch((cause) =>
         Effect.gen(function* () {

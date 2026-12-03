@@ -150,6 +150,8 @@ export type SourceControlProviderAuth = typeof SourceControlProviderAuth.Type;
 const SourceControlDiscoverySharedFields = {
   label: TrimmedNonEmptyString,
   executable: Schema.optional(TrimmedNonEmptyString),
+  /** Where the server found `executable` on its PATH, such as a managed copy in the T3 home. */
+  executablePath: Schema.optional(TrimmedNonEmptyString),
   status: SourceControlDiscoveryStatus,
   version: Schema.Option(TrimmedNonEmptyString),
   installHint: TrimmedNonEmptyString,

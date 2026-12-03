@@ -60,6 +60,7 @@ import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.t
 import * as CheckpointStore from "./checkpointing/CheckpointStore.ts";
 import * as SourceControlBuiltInDrivers from "./sourceControl/builtInDrivers.ts";
 import * as SourceControlSignIn from "./sourceControl/SourceControlSignIn.ts";
+import * as SourceControlClis from "./sourceControl/SourceControlClis.ts";
 import { BUILT_IN_SOURCE_CONTROL_DRIVER_LIST } from "./sourceControl/sourceControlDefinitions.ts";
 import * as TextGeneration from "./textGeneration/TextGeneration.ts";
 import * as SecretResolver from "./secrets/SecretResolver.ts";
@@ -782,6 +783,8 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   // (spec 4 ticket 09).
   ProviderKeyMigration.layer,
   layerProviderInstallationRefresh,
+  // gh, glab and tea on a joined machine that lacks them (#32 ticket 02).
+  Layer.effectDiscard(SourceControlClis.provideOnJoinedMachine),
   ReplayMarkers.layer,
   Layer.effectDiscard(ProjectSettingsOverrideSweep.sweep),
   Layer.effectDiscard(RetiredSecrets.removeRetiredSecrets),

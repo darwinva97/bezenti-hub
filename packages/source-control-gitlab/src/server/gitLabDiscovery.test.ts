@@ -7,6 +7,7 @@ import {
   refineUnknownRemoteProvider,
 } from "@t3tools/source-control-core/server/discovery";
 import { processOutput } from "@t3tools/source-control-testing/TestSourceControlHost";
+import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -50,7 +51,13 @@ ${defaultHostOnly}`;
     assert.strictEqual(item.auth.status, "authenticated");
     assert.deepStrictEqual(item.auth.account, Option.some("gitlab-user"));
     assert.deepStrictEqual(item.auth.host, Option.some("gitlab.com"));
-  }),
+    assert.deepStrictEqual(item.version, Option.some("glab 1.124.0"));
+    assert.strictEqual(item.executablePath, "/t3/tools/source-control/glab/1.133.0/glab");
+  }).pipe(
+    Effect.provideService(SpawnExecutableResolution, (command) =>
+      command === "glab" ? "/t3/tools/source-control/glab/1.133.0/glab" : undefined,
+    ),
+  ),
 );
 
 it.effect("skips --all when the current glab host is signed in", () =>

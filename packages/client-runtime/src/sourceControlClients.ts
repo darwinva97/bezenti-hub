@@ -85,7 +85,7 @@ export function sourceControlCredentialSourceLabel(
   return source === undefined ? null : CREDENTIAL_SOURCE_LABELS[source];
 }
 
-/** One line for a provider's row: whether it is usable, where its credential comes from, and why not. */
+/** One line for a provider's row: whether it is usable, which CLI, its credential's source, and why not. */
 export function sourceControlProviderStatusLine(item: SourceControlProviderDiscoveryItem): string {
   if (item.status !== "available") return "Not installed";
   const { auth } = item;
@@ -96,7 +96,10 @@ export function sourceControlProviderStatusLine(item: SourceControlProviderDisco
         ? "Not authenticated"
         : "Status unknown";
   const source = sourceControlCredentialSourceLabel(auth.credentialSource);
-  return [status, source && `Credential: ${source}`, Option.getOrNull(auth.detail)]
+  const cli = [Option.getOrNull(item.version), item.executablePath && `at ${item.executablePath}`]
+    .filter(Boolean)
+    .join(" ");
+  return [status, source && `Credential: ${source}`, cli, Option.getOrNull(auth.detail)]
     .filter(Boolean)
     .join(" · ");
 }

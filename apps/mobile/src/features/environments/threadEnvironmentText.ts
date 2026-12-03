@@ -1,10 +1,13 @@
 import {
   type ActiveEnvironmentView,
   NEEDS_ENVIRONMENT_LABEL,
+  ONLY_YOU_REACH_LABEL,
   PAUSED_OFFLINE_LABEL,
   SANDBOX_FAILED_LABEL,
   SANDBOX_STARTING_LABEL,
   type ThreadEnvironmentState,
+  type ThreadFilesReach,
+  UNUSABLE_MACHINE_LABEL,
   activeEnvironmentLabel,
   activeEnvironmentStatusLabel,
   threadEnvironmentState,
@@ -33,9 +36,29 @@ export function threadEnvironmentPresentation(input: {
   readonly environment: ActiveEnvironmentView | null;
   readonly hasJoinedEnvironments: boolean;
   readonly turnUnderWay: boolean;
+  /** Whether others can't reach its files, or only the viewer can (`threadFilesReach`). */
+  readonly filesReach?: ThreadFilesReach | null;
 }): ThreadEnvironmentPresentation | null {
   const { environment } = input;
-  if (environment === null) return null;
+  const reachLabel =
+    input.filesReach === "unusable"
+      ? UNUSABLE_MACHINE_LABEL
+      : input.filesReach === "only-you"
+        ? ONLY_YOU_REACH_LABEL
+        : null;
+  if (environment === null) {
+    // A machine the viewer may not see: say so, never its name.
+    return input.filesReach === "unusable"
+      ? {
+          text: UNUSABLE_MACHINE_LABEL,
+          accessibilityText: UNUSABLE_MACHINE_LABEL.toLowerCase(),
+          status: "offline",
+          state: null,
+          environmentName: "",
+          startError: null,
+        }
+      : null;
+  }
   const state = threadEnvironmentState(environment, input.turnUnderWay);
   if (state === null && !input.hasJoinedEnvironments) return null;
   const stateLabel =
@@ -46,7 +69,7 @@ export function threadEnvironmentPresentation(input: {
         : state === "sandbox-failed"
           ? SANDBOX_FAILED_LABEL
           : undefined;
-  const text =
+  const runsOnText =
     state === "needs-environment"
       ? NEEDS_ENVIRONMENT_LABEL
       : stateLabel !== undefined
@@ -54,14 +77,19 @@ export function threadEnvironmentPresentation(input: {
         : environment.status === "online"
           ? environment.name
           : `${environment.name} · ${activeEnvironmentStatusLabel(environment)}`;
+  const text = reachLabel === null ? runsOnText : `${runsOnText} · ${reachLabel}`;
+  const runsOnAccessibilityText =
+    state === "needs-environment"
+      ? NEEDS_ENVIRONMENT_LABEL.toLowerCase()
+      : stateLabel !== undefined
+        ? `${stateLabel.toLowerCase()}, runs on ${environment.name}`
+        : `runs on ${activeEnvironmentLabel(environment)}`;
   return {
     text,
     accessibilityText:
-      state === "needs-environment"
-        ? NEEDS_ENVIRONMENT_LABEL.toLowerCase()
-        : stateLabel !== undefined
-          ? `${stateLabel.toLowerCase()}, runs on ${environment.name}`
-          : `runs on ${activeEnvironmentLabel(environment)}`,
+      reachLabel === null
+        ? runsOnAccessibilityText
+        : `${runsOnAccessibilityText}, ${reachLabel.toLowerCase()}`,
     status: environment.status,
     state,
     environmentName: environment.name,

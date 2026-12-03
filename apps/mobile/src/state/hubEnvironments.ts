@@ -1,9 +1,11 @@
 import {
   type ActiveEnvironmentView,
   type HubEnvironmentsStatus,
+  type ThreadFilesReach,
   activeEnvironmentOf,
   fetchRemoteHubEnvironments,
   makeHubEnvironmentsPoller,
+  threadFilesReach,
 } from "@t3tools/client-runtime/environment/hub-environments";
 import type { EnvironmentId, HubEnvironmentList, HubEnvironmentSummary } from "@t3tools/contracts";
 import { useSyncExternalStore } from "react";
@@ -85,6 +87,21 @@ export function useActiveEnvironment(
   environmentId: EnvironmentId | null | undefined,
 ): ActiveEnvironmentView | null {
   const read = () => activeEnvironmentView(environmentId);
+  return useSyncExternalStore(poller.subscribe, read, read);
+}
+
+/** Who reaches a Thread's files (`threadFilesReach`), live. */
+export function useThreadFilesReach(input: {
+  readonly environmentId: EnvironmentId | null | undefined;
+  readonly spaceId: string | null | undefined;
+  readonly viewerUserId: string | null | undefined;
+}): ThreadFilesReach | null {
+  const read = () =>
+    threadFilesReach({
+      environments: poller.snapshot(),
+      ready: poller.status() === "ready",
+      ...input,
+    });
   return useSyncExternalStore(poller.subscribe, read, read);
 }
 

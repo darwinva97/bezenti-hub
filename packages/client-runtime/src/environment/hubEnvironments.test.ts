@@ -30,9 +30,11 @@ import {
   placeableEnvironments,
   providersOnEnvironment,
   threadEnvironmentState,
+  threadFilesReach,
   uploadIssueOf,
   uploadIssueText,
 } from "./hubEnvironments.ts";
+import { destinationEnvironments } from "../spaces/spaceDirectory.ts";
 
 const laptopId = EnvironmentId.make("env-laptop");
 
@@ -210,6 +212,58 @@ describe("a Thread's Active environment", () => {
     expect(threadEnvironmentState(offline, true)).toBe("paused-offline");
     expect(threadEnvironmentState(offline, false)).toBeNull();
     expect(threadEnvironmentState(activeEnvironmentOf([hub], undefined), true)).toBeNull();
+  });
+});
+
+describe("who reaches a Thread's files (issue #31)", () => {
+  it("warns a viewer off a machine they can't use, and an owner whose files only they reach", () => {
+    const grace = UserId.make("user-grace");
+    const acme = SpaceId.make("space-acme");
+    const own = environment({ id: laptopId, name: "Laptop", ownerUserId: grace });
+    const reach = (
+      environments: ReadonlyArray<HubEnvironmentSummary>,
+      environmentId: EnvironmentId | null | undefined,
+      spaceId: SpaceId | null = acme,
+      ready = true,
+    ) => threadFilesReach({ environments, ready, environmentId, spaceId, viewerUserId: grace });
+    // Another User's laptop is not in Grace's list.
+    expect(reach([hub], laptopId)).toBe("unusable");
+    // Not read yet, or no machine at all: nothing to say.
+    expect(reach([], laptopId, acme, false)).toBeNull();
+    expect(reach([hub], null)).toBeNull();
+    // Her own laptop: in a shared Space only she reaches it; in her Personal space that is news to nobody.
+    expect(reach([hub, own], laptopId)).toBe("only-you");
+    expect(reach([hub, own], laptopId, SpaceId.make("personal:user-grace"))).toBeNull();
+    // The Hub machine, a Sandbox or a dedicated machine she sees: everyone in the Space reaches it.
+    expect(reach([hub, own], undefined)).toBeNull();
+    expect(reach([], HUB_MACHINE_ENVIRONMENT_ID)).toBeNull();
+    const vps = environment({ id: laptopId, name: "VPS", mode: "dedicated", spaceId: acme });
+    expect(reach([hub, vps], laptopId)).toBeNull();
+  });
+
+  it("offers a moved Project's Threads the destination's Sandbox, its dedicated machines and the Hub machine, never a laptop", () => {
+    const acme = SpaceId.make("space-acme");
+    const globex = SpaceId.make("space-globex");
+    const sandbox = (spaceId: SpaceId) =>
+      environment({
+        id: EnvironmentId.make(`sandbox:${spaceId}`),
+        name: `Sandbox ${spaceId}`,
+        kind: "sandbox",
+        mode: "sandbox",
+        spaceId,
+      });
+    const vps = environment({
+      id: EnvironmentId.make("env-vps"),
+      name: "VPS",
+      mode: "dedicated",
+      spaceId: globex,
+    });
+    const own = environment({ id: laptopId, name: "Laptop", ownerUserId: UserId.make("u") });
+    expect(
+      destinationEnvironments([hub, own, vps, sandbox(acme), sandbox(globex)], globex).map(
+        (entry) => entry.name,
+      ),
+    ).toEqual(["Sandbox space-globex", "VPS", "Hub machine"]);
   });
 });
 

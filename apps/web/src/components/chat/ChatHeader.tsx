@@ -9,7 +9,7 @@ import type { ThreadAiAccountLabel } from "@t3tools/client-runtime/ai-account-pi
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ThreadTab } from "@t3tools/client-runtime/thread-tabs";
 import { MakitaThreadBadge } from "./MakitaThreadBadge";
-import { ThreadMoveBadge } from "./MoveThreadDialog";
+import { openMoveThreadDialog, ThreadMoveBadge } from "./MoveThreadDialog";
 import { ThreadTabStrip } from "./ThreadTabStrip";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import {
@@ -27,6 +27,7 @@ import {
 } from "react";
 import { isTrailingDoubleClick } from "../Sidebar.logic";
 import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { toastManager } from "../ui/toast";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
@@ -53,8 +54,11 @@ import { EnvironmentStatusDot } from "../EnvironmentStatusDot";
 import {
   type ActiveEnvironmentView,
   type ThreadEnvironmentState,
+  type ThreadFilesReach,
   activeEnvironmentStatusLabel,
   NEEDS_ENVIRONMENT_LABEL,
+  ONLY_YOU_REACH_LABEL,
+  UNUSABLE_MACHINE_LABEL,
   PAUSED_OFFLINE_LABEL,
   activeEnvironmentLabel,
 } from "../../environments/primary/useHubEnvironments";
@@ -67,6 +71,8 @@ interface ChatHeaderProps {
   activeEnvironment?: ActiveEnvironmentView | null | undefined;
   /** «Needs an environment», or «paused, environment offline» while its turn waits. */
   environmentState?: ThreadEnvironmentState | null | undefined;
+  /** Whether others can't reach its files, or only the viewer can (`threadFilesReach`). */
+  filesReach?: ThreadFilesReach | null | undefined;
   /** The Thread's latest move to another Environment; shown while it runs. */
   activeThreadMove?: OrchestrationV2ThreadMove | null | undefined;
   /**
@@ -106,6 +112,7 @@ export const ChatHeader = memo(function ChatHeader({
   activeThreadTitle,
   activeEnvironment,
   environmentState,
+  filesReach,
   activeThreadMove,
   aiAccount,
   isServerThread,
@@ -434,6 +441,35 @@ export const ChatHeader = memo(function ChatHeader({
             Runs on {activeEnvironment.name} · {activeEnvironmentStatusLabel(activeEnvironment)}
           </TooltipPopup>
         </Tooltip>
+      ) : null}
+      {renamingTitle === null && filesReach === "unusable" ? (
+        <Tooltip>
+          <TooltipTrigger
+            render={<Badge variant="warning" size="sm" role="status" data-files-reach="unusable" />}
+          >
+            {UNUSABLE_MACHINE_LABEL}
+          </TooltipTrigger>
+          <TooltipPopup side="top">
+            You can read this Thread, but not its files. Ask whoever started it to move it to one of
+            this Space's environments.
+          </TooltipPopup>
+        </Tooltip>
+      ) : null}
+      {renamingTitle === null && filesReach === "only-you" ? (
+        <>
+          <Badge variant="outline" size="sm" role="status" data-files-reach="only-you">
+            {ONLY_YOU_REACH_LABEL}
+          </Badge>
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() =>
+              openMoveThreadDialog(scopeThreadRef(activeThreadEnvironmentId, activeThreadId))
+            }
+          >
+            Move…
+          </Button>
+        </>
       ) : null}
       {renamingTitle === null && aiAccount ? (
         <Tooltip>

@@ -810,6 +810,15 @@ Before you confirm, the dialog lists the vault groups its threads stop receiving
 each with whose vault it is, and the AI accounts they lose; the project's own
 group choices that do not reach the new Space are dropped, so allowing such a
 group there later does not bring it back by itself.
+Threads that ran on a machine the new Space does not use need an environment
+after the move. Threads on someone's personal machine stay there, and only that
+person reaches their files. The dialog lists both. You can bring your own
+along: pick one of the new Space's environments (its Sandbox, a machine
+dedicated to it, or the Hub machine) and they move after the project, with
+their last checkpoint. Someone else's are only listed, because only they can
+move them. A thread whose files you can't reach says **On a machine you can't
+use**. On your own machine, in a shared Space, it says **Only you can reach
+these files** and offers **Move…**.
 
 ### Join a machine to your Hub
 

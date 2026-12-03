@@ -1,5 +1,5 @@
 import {
-  destinationSandbox,
+  destinationEnvironments,
   moveProject,
   projectMovePlan,
 } from "@t3tools/client-runtime/spaces/space-directory";
@@ -26,6 +26,7 @@ import { randomUUID } from "../../lib/utils";
 import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
 import {
   Dialog,
   DialogDescription,
@@ -35,6 +36,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "../ui/dialog";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 
@@ -81,8 +83,9 @@ export const loadProjectMovePlan = (projectId: ProjectId, spaceId: SpaceId): Pro
   );
 
 /**
- * Moving a Project to another Space: before confirming, which Threads stop and which then need an
- * environment; after it, one action moves those to the destination's Sandbox (spec 2's move).
+ * Moving a Project to another Space: before confirming, which Threads stop, which then need an
+ * environment, and which stay on a personal machine (the mover's own can go along, issue #31);
+ * after it, one action moves those to the environment chosen among the destination's.
  */
 export function ProjectMoveDialog({
   projectId,
@@ -111,10 +114,20 @@ export function ProjectMoveDialog({
       : planned.status === "failed"
         ? { status: "failed", message: planned.message }
         : { status: "planning" });
-  const sandbox = destinationSandbox(environments, destination.id);
+  const targets = destinationEnvironments(environments, destination.id);
+  const [chosenTargetId, setTargetId] = useState<EnvironmentId | null>(null);
+  const target = targets.find((environment) => environment.id === chosenTargetId) ?? targets[0];
+  // The mover's own Threads on a personal machine go along unless unchecked.
+  const [leftBehind, setLeftBehind] = useState<ReadonlySet<string>>(new Set());
   const nameOf = (thread: ProjectMovePlanThread) =>
     environments.find((environment) => environment.id === thread.environmentId)?.name ??
     "a machine that does not serve it";
+  const goingAlong = (plan: ProjectMovePlan) =>
+    plan.personalMachine.filter((thread) => thread.mine && !leftBehind.has(thread.threadId));
+  const toMove = (plan: ProjectMovePlan): ReadonlyArray<ProjectMovePlanThread> => [
+    ...plan.needsEnvironment,
+    ...goingAlong(plan),
+  ];
 
   const confirm = async (plan: ProjectMovePlan) => {
     setStep({ status: "moving", plan });
@@ -147,22 +160,30 @@ export function ProjectMoveDialog({
       return;
     }
     toastManager.add({ type: "success", title: `Moved to ${destination.name}` });
-    if (released.length === 0) {
+    // What the move actually released, not what the plan expected, and the mover's own Threads
+    // they chose to bring along.
+    const moved: ProjectMovePlan = {
+      ...plan,
+      running: [],
+      needsEnvironment: released,
+      personalMachine: goingAlong(plan),
+    };
+    if (toMove(moved).length === 0) {
       onClose();
       return;
     }
-    // What the move actually released, not what the plan expected.
-    setStep({ status: "moved", plan: { ...plan, running: [], needsEnvironment: released } });
+    setStep({ status: "moved", plan: moved });
   };
 
   const moveAll = async (plan: ProjectMovePlan) => {
-    if (sandbox === undefined) return;
+    if (target === undefined) return;
     setStep({ status: "moving-threads", plan });
     const failures: Array<string> = [];
-    for (const thread of plan.needsEnvironment) {
+    for (const thread of toMove(plan)) {
+      // The Project's move already stopped its turns; a later one is waited for, never cut.
       const result = await moveThread({
         environmentId: primaryEnvironmentId,
-        input: { threadId: thread.threadId, targetEnvironmentId: sandbox.id, ifRunning: "stop" },
+        input: { threadId: thread.threadId, targetEnvironmentId: target.id, ifRunning: "wait" },
       });
       if (result._tag === "Success") continue;
       const error = squashAtomCommandFailure(result);
@@ -221,14 +242,60 @@ export function ProjectMoveDialog({
                         </li>
                       ))}
                     </ul>
-                    {sandbox === undefined ? null : (
+                    {target === undefined ? null : (
                       <p className="mt-1 text-muted-foreground">
-                        {`After the move you can move them all to ${sandbox.name}.`}
+                        After the move you can move them to one of its environments.
                       </p>
                     )}
                   </section>
                 ) : null}
-                {plan.running.length === 0 && plan.needsEnvironment.length === 0 ? (
+                {plan.personalMachine.length > 0 ? (
+                  <section aria-label="Threads on a personal machine">
+                    <p className="font-medium">
+                      {`These Threads stay on a personal machine; others in ${destination.name} won't reach their files:`}
+                    </p>
+                    <ul className="mt-1 flex flex-col gap-1">
+                      {plan.personalMachine.map((thread) =>
+                        thread.mine ? (
+                          <li key={thread.threadId}>
+                            <label className="flex items-center gap-2">
+                              <Checkbox
+                                aria-label={`Move ${thread.title} too`}
+                                checked={!leftBehind.has(thread.threadId)}
+                                disabled={busy || target === undefined}
+                                onCheckedChange={(checked) => {
+                                  const next = new Set(leftBehind);
+                                  if (checked === true) next.delete(thread.threadId);
+                                  else next.add(thread.threadId);
+                                  setLeftBehind(next);
+                                }}
+                              />
+                              {thread.title}{" "}
+                              <span className="text-muted-foreground">({nameOf(thread)})</span>
+                            </label>
+                          </li>
+                        ) : (
+                          <li key={thread.threadId} className="pl-6">
+                            {thread.title}{" "}
+                            <span className="text-muted-foreground">
+                              {`(only ${thread.ownerName ?? "its owner"} can move it)`}
+                            </span>
+                          </li>
+                        ),
+                      )}
+                    </ul>
+                    {plan.personalMachine.some((thread) => thread.mine) ? (
+                      <p className="mt-1 text-muted-foreground">
+                        {target === undefined
+                          ? `${destination.name} has no environment here to move them to.`
+                          : "The checked ones move after the Project, with their last checkpoint."}
+                      </p>
+                    ) : null}
+                  </section>
+                ) : null}
+                {plan.running.length === 0 &&
+                plan.needsEnvironment.length === 0 &&
+                plan.personalMachine.length === 0 ? (
                   <p>Every Thread keeps its Environment.</p>
                 ) : null}
                 {plan.vaultsLost.length > 0 ? (
@@ -270,17 +337,44 @@ export function ProjectMoveDialog({
             ) : null}
             {plan !== undefined && (step.status === "moved" || step.status === "moving-threads") ? (
               <p role="status">
-                {`Moved. ${plan.needsEnvironment.length === 1 ? "1 Thread needs" : `${plan.needsEnvironment.length} Threads need`} an environment.`}
-                {sandbox === undefined
-                  ? ` ${destination.name} has no Sandbox here; move each one from its Thread.`
+                {`Moved. ${toMove(plan).length === 1 ? "1 Thread goes" : `${toMove(plan).length} Threads go`} to an environment of ${destination.name}.`}
+                {target === undefined
+                  ? ` ${destination.name} has no environment here; move each one from its Thread.`
                   : ""}
               </p>
+            ) : null}
+            {targets.length > 0 &&
+            plan !== undefined &&
+            step.status !== "threads-moved" &&
+            step.status !== "failed" &&
+            toMove(plan).length > 0 ? (
+              <label className="flex items-center gap-2">
+                Move them to
+                <Select
+                  value={target?.id ?? ""}
+                  disabled={busy}
+                  onValueChange={(value) => {
+                    if (value !== null) setTargetId(value as EnvironmentId);
+                  }}
+                >
+                  <SelectTrigger aria-label="Environment to move them to" size="sm">
+                    <SelectValue>{target?.name}</SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup>
+                    {targets.map((environment) => (
+                      <SelectItem key={environment.id} value={environment.id}>
+                        {environment.name}
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
+              </label>
             ) : null}
             {step.status === "threads-moved" ? (
               <div role="status">
                 <p>
                   {step.failures.length === 0
-                    ? `Moving ${step.plan.needsEnvironment.length === 1 ? "the Thread" : "the Threads"} to ${sandbox?.name ?? destination.name}. Each Thread shows its move.`
+                    ? `Moving ${toMove(step.plan).length === 1 ? "the Thread" : "the Threads"} to ${target?.name ?? destination.name}. Each Thread shows its move.`
                     : "Some Threads could not be moved:"}
                 </p>
                 {step.failures.length > 0 ? (
@@ -315,10 +409,10 @@ export function ProjectMoveDialog({
               <Button variant="outline" onClick={onClose} disabled={busy}>
                 Later
               </Button>
-              {sandbox === undefined ? null : (
+              {target === undefined ? null : (
                 <Button onClick={() => void moveAll(step.plan)} disabled={busy}>
                   {busy ? <Spinner /> : null}
-                  {`Move all to ${sandbox.name}`}
+                  {`Move to ${target.name}`}
                 </Button>
               )}
             </>

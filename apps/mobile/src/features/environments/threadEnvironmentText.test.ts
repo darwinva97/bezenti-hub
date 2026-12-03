@@ -53,6 +53,32 @@ describe("threadEnvironmentPresentation", () => {
     });
   });
 
+  it("warns when others can't reach the files, never naming a machine the viewer can't see", () => {
+    expect(
+      threadEnvironmentPresentation({
+        environment: null,
+        hasJoinedEnvironments: true,
+        turnUnderWay: false,
+        filesReach: "unusable",
+      }),
+    ).toMatchObject({
+      text: "On a machine you can't use",
+      accessibilityText: "on a machine you can't use",
+      environmentName: "",
+    });
+    expect(
+      threadEnvironmentPresentation({
+        environment: laptop("online"),
+        hasJoinedEnvironments: true,
+        turnUnderWay: false,
+        filesReach: "only-you",
+      }),
+    ).toMatchObject({
+      text: "Laptop · Only you can reach these files",
+      accessibilityText: "runs on Laptop, only you can reach these files",
+    });
+  });
+
   it("pauses a turn whose machine is offline, and needs an environment once it was removed", () => {
     expect(
       threadEnvironmentPresentation({

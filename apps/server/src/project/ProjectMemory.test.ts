@@ -82,6 +82,10 @@ it.effect("a member saves the notes; an outsider finds no Project and a Guest on
     );
     const hidden = yield* Effect.flip(h.memory.get(h.projectId, h.outsider));
     assert.strictEqual(hidden.message, "Project not found.");
+    assert.deepEqual(
+      (yield* h.audited).map((row) => row.action),
+      ["project.memory.update"],
+    );
   }),
 );
 

@@ -3,7 +3,11 @@ import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { requestCustomSnooze } from "../components/CustomSnoozeDialog";
 import { openGuestShareDialog } from "../components/chat/guestShareDialogState";
 import { openMoveThreadDialog } from "../components/chat/MoveThreadDialog";
-import { canShareThreadFiles, openShareFilesDialog } from "../components/chat/ShareFilesDialog";
+import {
+  canShareThreadFiles,
+  openPullSharedFilesDialog,
+  openShareFilesDialog,
+} from "../components/chat/ShareFilesDialog";
 import { readHubEnvironments } from "../environments/primary/useHubEnvironments";
 import {
   type AtomCommandResult,
@@ -280,6 +284,9 @@ export function useThreadActionMenu(input: {
           return;
         case "share-files":
           openShareFilesDialog(threadRef);
+          return;
+        case "pull-shared-files":
+          openPullSharedFilesDialog(threadRef);
           return;
         case "turn-into-project": {
           const result = await turnThreadIntoProject(threadRef);

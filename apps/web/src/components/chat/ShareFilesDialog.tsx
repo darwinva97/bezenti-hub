@@ -4,7 +4,11 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { ScopedThreadRef, SharedFilesPrepared } from "@t3tools/contracts";
+import type {
+  ScopedThreadRef,
+  SharedFilesPrepared,
+  SharedFilesPullResult,
+} from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { useEffect, useState } from "react";
 
@@ -28,14 +32,18 @@ import {
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 
-/** Which Thread has the share dialog open. */
-const shareFilesDialogAtom = Atom.make<ScopedThreadRef | null>(null).pipe(
-  Atom.keepAlive,
-  Atom.withLabel("shared-files:dialog-thread"),
-);
+/** Which Thread has the share or the pull dialog open. */
+const shareFilesDialogAtom = Atom.make<{
+  readonly threadRef: ScopedThreadRef;
+  readonly mode: "share" | "pull";
+} | null>(null).pipe(Atom.keepAlive, Atom.withLabel("shared-files:dialog-thread"));
 
 export function openShareFilesDialog(threadRef: ScopedThreadRef): void {
-  appAtomRegistry.set(shareFilesDialogAtom, threadRef);
+  appAtomRegistry.set(shareFilesDialogAtom, { threadRef, mode: "share" });
+}
+
+export function openPullSharedFilesDialog(threadRef: ScopedThreadRef): void {
+  appAtomRegistry.set(shareFilesDialogAtom, { threadRef, mode: "pull" });
 }
 
 /** Its creator shares a Thread of a Project, on a Hub with Environments; the Hub checks the rest. */
@@ -52,11 +60,13 @@ export function canShareThreadFiles(threadRef: ScopedThreadRef): boolean {
 }
 
 export function ShareFilesDialogHost() {
-  const threadRef = useAtomValue(shareFilesDialogAtom);
-  if (threadRef === null) return null;
+  const open = useAtomValue(shareFilesDialogAtom);
+  if (open === null) return null;
+  const { threadRef, mode } = open;
+  const Dialog = mode === "share" ? ShareFilesDialog : PullSharedFilesDialog;
   return (
-    <ShareFilesDialog
-      key={`${threadRef.environmentId}:${threadRef.threadId}`}
+    <Dialog
+      key={`${mode}:${threadRef.environmentId}:${threadRef.threadId}`}
       threadRef={threadRef}
       onClose={() => appAtomRegistry.set(shareFilesDialogAtom, null)}
     />
@@ -206,6 +216,111 @@ function ShareFilesDialog({
             {state.status === "sharing" ? <Spinner /> : null}
             Share
           </Button>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
+type PullState =
+  | { readonly status: "confirm" }
+  | { readonly status: "pulling" }
+  | { readonly status: "conflict"; readonly result: SharedFilesPullResult }
+  | { readonly status: "failed"; readonly message: string };
+
+const countsLabel = (result: SharedFilesPullResult) =>
+  `${result.changes.added} added, ${result.changes.changed} changed, ${result.changes.removed} removed`;
+
+function PullSharedFilesDialog({
+  threadRef,
+  onClose,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly onClose: () => void;
+}) {
+  const pull = useAtomCommand(projectEnvironment.sharedFilesPull, { reportFailure: false });
+  const [state, setState] = useState<PullState>({ status: "confirm" });
+
+  const submit = async () => {
+    setState({ status: "pulling" });
+    const result = await pull({
+      environmentId: threadRef.environmentId,
+      input: { threadId: threadRef.threadId },
+    });
+    if (isAtomCommandInterrupted(result)) return;
+    if (result._tag !== "Success") {
+      setState({
+        status: "failed",
+        message: messageOf(
+          squashAtomCommandFailure(result),
+          "The shared files could not be pulled.",
+        ),
+      });
+      return;
+    }
+    if (result.value.status === "conflict") {
+      setState({ status: "conflict", result: result.value });
+      return;
+    }
+    toastManager.add(
+      result.value.status === "pulled"
+        ? { type: "success", title: "Pulled shared files", description: countsLabel(result.value) }
+        : { type: "info", title: "This Thread already has the shared files" },
+    );
+    onClose();
+  };
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && state.status !== "pulling") onClose();
+      }}
+    >
+      <DialogPopup className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Pull shared files</DialogTitle>
+          <DialogDescription>
+            Merges the files shared with this Project into this Thread's workspace, keeping its own
+            changes. Undoing this Thread's last turn restores the files from before the pull.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogPanel>
+          <div className="flex flex-col gap-3 text-sm">
+            {state.status === "failed" ? (
+              <p role="alert" className="text-destructive">
+                {state.message}
+              </p>
+            ) : null}
+            {state.status === "conflict" ? (
+              <>
+                <p role="alert" className="text-destructive">
+                  This Thread and the shared files both changed these files, so nothing was pulled.
+                  Resolve them here and pull again, or start a new Thread: it starts from the shared
+                  files.
+                </p>
+                <ul
+                  aria-label="Files in conflict"
+                  className="max-h-48 overflow-y-auto font-mono text-xs"
+                >
+                  {state.result.conflicts.map((path) => (
+                    <li key={path}>{path}</li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
+          </div>
+        </DialogPanel>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose} disabled={state.status === "pulling"}>
+            {state.status === "conflict" ? "Close" : "Cancel"}
+          </Button>
+          {state.status === "conflict" ? null : (
+            <Button onClick={() => void submit()} disabled={state.status === "pulling"}>
+              {state.status === "pulling" ? <Spinner /> : null}
+              Pull
+            </Button>
+          )}
         </DialogFooter>
       </DialogPopup>
     </Dialog>

@@ -977,6 +977,10 @@ function turnItemText(item: OrchestrationV2TurnItem): string | null {
       return item.outcome === "cancelled"
         ? `Move to ${item.targetEnvironmentName} cancelled.`
         : `Moved from ${item.sourceEnvironmentName} to ${item.targetEnvironmentName}.`;
+    case "shared_files":
+      return item.action === "shared"
+        ? `Shared this Thread's files with its Project (${item.added} added, ${item.changed} changed, ${item.removed} removed).`
+        : `Pulled the Project's shared files (${item.added} added, ${item.changed} changed, ${item.removed} removed).`;
     case "recovered_changes":
       return `Changes found on ${item.environmentName} after the Thread moved away were kept on ${item.ref} in the Hub repository.`;
     case "environment_handoff":

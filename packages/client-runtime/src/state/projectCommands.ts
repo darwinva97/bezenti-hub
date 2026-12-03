@@ -246,6 +246,12 @@ export function createProjectEnvironmentAtoms<R, E>(
       scheduler: projectScheduler,
       concurrency: { mode: "serial", key: ({ input }) => input.projectId },
     }),
+    sharedFilesPull: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:projects:shared-files-pull",
+      tag: WS_METHODS.sharedFilesPull,
+      scheduler: projectScheduler,
+      concurrency: { mode: "serial", key: ({ input }) => input.threadId },
+    }),
     writeFile: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:projects:write-file",
       tag: WS_METHODS.projectsWriteFile,

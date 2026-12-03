@@ -44,7 +44,11 @@ import {
   WORKTREE_BRANCH_PREFIX,
 } from "@t3tools/shared/git";
 
+import * as HubRepository from "../checkpointing/HubRepository.ts";
+import * as SharedFilesStart from "../checkpointing/SharedFilesStart.ts";
+import * as EnvironmentExecutor from "../environment/EnvironmentExecutor.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
+import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
@@ -237,6 +241,12 @@ const make = Effect.gen(function* () {
   const threads = yield* ThreadManagement.ThreadManagementService;
   const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
   const fileSystem = yield* Effect.serviceOption(FileSystem.FileSystem);
+  // Issue #31: a Project's shared files, where the Hub keeps Project repositories.
+  const sharedStart = Option.all({
+    registry: yield* Effect.serviceOption(EnvironmentExecutor.EnvironmentExecutorRegistry),
+    repositories: yield* Effect.serviceOption(HubRepository.HubRepositories),
+    vcs: yield* Effect.serviceOption(VcsProcess.VcsProcess),
+  });
   const preparationScope = yield* Scope.make("sequential");
   const scheduledLaunches = yield* Ref.make<ReadonlySet<CommandId>>(new Set());
   yield* Effect.addFinalizer(() => Scope.close(preparationScope, Exit.void));
@@ -489,6 +499,31 @@ const make = Effect.gen(function* () {
         createdBranch = branch;
         yield* setupTracker.update(threadId, (snapshot) => ({ ...snapshot, worktreePath, branch }));
         yield* setupTracker.stageStatus(threadId, "checkout", "done");
+      }
+
+      // A Project with shared files: the Thread starts in its own worktree made from them, and
+      // the machine's checkout stays as it is (issue #31, decision 4).
+      if (
+        input.workspaceStrategy.type === "root" &&
+        reused === undefined &&
+        input.placement !== "space-work" &&
+        Option.isSome(sharedStart)
+      ) {
+        const started = yield* SharedFilesStart.startFromShared(sharedStart.value, {
+          threadId,
+          projectId: input.projectId,
+        }).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("A new Thread did not start from the shared files", {
+              threadId,
+              cause,
+            }).pipe(Effect.as(null)),
+          ),
+        );
+        if (started !== null) {
+          worktreePath = started;
+          branch = null;
+        }
       }
 
       // Do not rewrite reused worktrees; that could undo the original branch rename.

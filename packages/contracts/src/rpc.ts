@@ -92,6 +92,7 @@ import {
   SharedFilesHistory,
   SharedFilesPrepared,
   SharedFilesProjectInput,
+  SharedFilesPullResult,
   SharedFilesShareInput,
   SharedFilesShareResult,
   SharedFilesThreadInput,
@@ -578,6 +579,7 @@ export const WS_METHODS = {
   sharedFilesHistory: "sharedFiles.history",
   sharedFilesUndo: "sharedFiles.undo",
   sharedFilesDisable: "sharedFiles.disable",
+  sharedFilesPull: "sharedFiles.pull",
 
   shellOpenInEditor: "shell.openInEditor",
 
@@ -1683,6 +1685,11 @@ const WsSharedFilesUndoRpc = Rpc.make(WS_METHODS.sharedFilesUndo, {
 });
 const WsSharedFilesDisableRpc = Rpc.make(WS_METHODS.sharedFilesDisable, {
   payload: SharedFilesProjectInput,
+  error: SharedFilesErrors,
+});
+const WsSharedFilesPullRpc = Rpc.make(WS_METHODS.sharedFilesPull, {
+  payload: SharedFilesThreadInput,
+  success: SharedFilesPullResult,
   error: SharedFilesErrors,
 });
 const WsMakitaReposAddRpc = Rpc.make(WS_METHODS.makitaReposAdd, {
@@ -2917,6 +2924,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsSharedFilesHistoryRpc,
   WsSharedFilesUndoRpc,
   WsSharedFilesDisableRpc,
+  WsSharedFilesPullRpc,
   WsMakitaAccountSetTaskLimitRpc,
   WsMakitaActivityRpc,
   WsMakitaThreadsRpc,

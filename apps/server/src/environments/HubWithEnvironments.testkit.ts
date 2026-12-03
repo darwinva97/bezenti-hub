@@ -367,7 +367,13 @@ const withOrchestration =
               Layer.provide(Layer.mergeAll(ProjectionStore.layer, ProjectCheckouts.layer)),
             ),
             SharedFiles.layer.pipe(
-              Layer.provide(Layer.mergeAll(ProjectionStore.layer, ProjectCheckouts.layer)),
+              Layer.provide(
+                Layer.mergeAll(
+                  ProjectionStore.layer,
+                  ProjectCheckouts.layer,
+                  RuntimeLayer.layerTimelineWriters,
+                ),
+              ),
             ),
           ).pipe(Layer.provide(Layer.succeedContext(withRuntime))),
         ),

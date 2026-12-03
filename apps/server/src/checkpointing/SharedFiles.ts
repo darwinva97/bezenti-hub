@@ -6,6 +6,7 @@
  */
 import {
   CheckpointRef,
+  type OrchestrationV2TurnItem,
   type ProjectId,
   SHARED_FILES_MAX_BYTES,
   SHARED_FILES_MAX_FILES,
@@ -14,14 +15,18 @@ import {
   SharedFilesError,
   type SharedFilesHistory,
   type SharedFilesPrepared,
+  type SharedFilesPullResult,
   type SharedFilesRefusal,
   type SharedFilesShareResult,
   type ThreadId,
+  TurnItemId,
   UserId,
 } from "@t3tools/contracts";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as NodeCrypto from "node:crypto";
 
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -31,12 +36,15 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as AuditLog from "../audit/AuditLog.ts";
 import * as EnvironmentExecutor from "../environment/EnvironmentExecutor.ts";
 import * as ProjectCheckouts from "../environment/ProjectCheckouts.ts";
+import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as TurnItemPositionStore from "../orchestration-v2/TurnItemPositionStore.ts";
 import * as SpaceDirectory from "../spaces/SpaceDirectory.ts";
 import * as SpaceVisibility from "../spaces/SpaceVisibility.ts";
 import * as SecretMasker from "../vaults/SecretMasker.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as HubRepository from "./HubRepository.ts";
+import { HUB_IDENTITY } from "./SharedFilesStart.ts";
 
 /** Names that are secrets wherever they are, unless ignored: never shared (decision 3). */
 const SECRET_NAME =
@@ -44,12 +52,8 @@ const SECRET_NAME =
 const SHARED_BY = "T3-Shared-By";
 const FROM_THREAD = "T3-Thread";
 const UNDOES = "T3-Undoes";
-const HUB_IDENTITY = {
-  GIT_AUTHOR_NAME: "T3 Hub",
-  GIT_AUTHOR_EMAIL: "",
-  GIT_COMMITTER_NAME: "T3 Hub",
-  GIT_COMMITTER_EMAIL: "",
-};
+const SHARED_TIP = "T3-Shared-Tip";
+const BUSY_RUN = new Set(["preparing", "queued", "starting", "running", "waiting"]);
 const PATHS_SHOWN = 200;
 const HISTORY_SHOWN = 50;
 const PREPARED_ID = /^[0-9a-f-]{36}$/u;
@@ -111,6 +115,11 @@ export class SharedFiles extends Context.Service<
       projectId: ProjectId,
       viewer: UserId,
     ) => Effect.Effect<SharedFilesHistory, SharedFilesError>;
+    /** Merges the line into the Thread's workspace; with conflicts it writes nothing. */
+    readonly pull: (
+      threadId: ThreadId,
+      actor: UserId,
+    ) => Effect.Effect<SharedFilesPullResult, SharedFilesError>;
   }
 >()("t3/checkpointing/SharedFiles") {}
 
@@ -123,6 +132,9 @@ export const make = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const spaces = yield* SpaceDirectory.SpaceDirectory;
   const visibility = yield* SpaceVisibility.SpaceVisibility;
+  const eventSink = yield* EventSink.EventSinkV2;
+  const ids = yield* IdAllocator.IdAllocatorV2;
+  const positions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
   const audit = yield* Effect.serviceOption(AuditLog.AuditLog);
   const masker = yield* Effect.serviceOption(SecretMasker.SecretMasker);
 
@@ -132,6 +144,7 @@ export const make = Effect.gen(function* () {
       Effect.map((repository) => {
         const args = (rest: ReadonlyArray<string>) => ["--git-dir", repository, ...rest];
         return {
+          path: repository,
           run: (rest: ReadonlyArray<string>, options?: { readonly stdin?: string }) =>
             HubRepository.gitIn(vcs, {
               operation,
@@ -185,21 +198,30 @@ export const make = Effect.gen(function* () {
     return value === null || value.length === 0 ? null : value;
   });
 
+  /** The Thread's owner, who continues it, in a Project. */
+  const authorizeOwner = Effect.fn("SharedFiles.authorizeOwner")(function* (
+    threadId: ThreadId,
+    actor: UserId,
+  ) {
+    yield* spaces.authorizeItem(actor, "thread.continue", { kind: "thread", id: threadId });
+    const thread = yield* projections.getThread(threadId);
+    const scratch = yield* repositories.threads.scratchWorkspaceOf(threadId);
+    if (scratch !== undefined) {
+      return yield* fail("A Thread without a Project has no shared files.", "no-project");
+    }
+    return thread;
+  });
+
   /** A Thread's owner, in a Space where they are no Guest, may share its files (decision 8). */
   const authorizeShare = Effect.fn("SharedFiles.authorizeShare")(function* (
     threadId: ThreadId,
     actor: UserId,
   ) {
-    yield* spaces.authorizeItem(actor, "thread.continue", { kind: "thread", id: threadId });
+    const thread = yield* authorizeOwner(threadId, actor);
     const space = yield* spaces.spaceOf({ kind: "thread", id: threadId });
     const principal = yield* spaces.principalOf(actor);
     if (Option.isSome(space) && principal.roles.get(space.value.id) === "guest") {
       return yield* fail("Guests cannot share files with the Project.");
-    }
-    const thread = yield* projections.getThread(threadId);
-    const scratch = yield* repositories.threads.scratchWorkspaceOf(threadId);
-    if (scratch !== undefined) {
-      return yield* fail("A Thread without a Project has nothing to share with.", "no-project");
     }
     return thread;
   });
@@ -322,7 +344,7 @@ export const make = Effect.gen(function* () {
         const who = (yield* nameOf(yield* trailerOf(repository, tip, SHARED_BY))) ?? "Someone";
         return refused(
           "stale",
-          `${who} shared files since this Thread last shared or started from them. Start a new Thread from the shared files, or wait for «Pull shared files».`,
+          `${who} shared files since this Thread last shared, pulled or started from them. Pull shared files first.`,
         );
       }
     }
@@ -402,17 +424,17 @@ export const make = Effect.gen(function* () {
           ...countsOf(checked.changes),
         });
 
-  const prepare: SharedFiles["Service"]["prepare"] = Effect.fn("SharedFiles.prepare")(function* (
-    threadId,
-    actor,
+  /** The Thread's machine and its workspace there, online. */
+  const workspaceOf = Effect.fn("SharedFiles.workspaceOf")(function* (
+    thread: Effect.Success<ReturnType<typeof authorizeOwner>>,
+    verb: string,
   ) {
-    const thread = yield* authorizeShare(threadId, actor);
     const environmentId = thread.activeEnvironmentId;
     const executor =
       environmentId == null ? undefined : yield* Effect.option(registry.get(environmentId));
     if (executor === undefined || Option.isNone(executor)) {
       return yield* fail(
-        "The machine this Thread runs on is offline. Share when it is back.",
+        `The machine this Thread runs on is offline. ${verb} when it is back.`,
         "offline",
       );
     }
@@ -423,6 +445,15 @@ export const make = Effect.gen(function* () {
     if (cwd === undefined) {
       return yield* fail("This Thread has no files on its machine yet.", "nothing-to-share");
     }
+    return { source, cwd };
+  });
+
+  const prepare: SharedFiles["Service"]["prepare"] = Effect.fn("SharedFiles.prepare")(function* (
+    threadId,
+    actor,
+  ) {
+    const thread = yield* authorizeShare(threadId, actor);
+    const { source, cwd } = yield* workspaceOf(thread, "Share");
     const id = NodeCrypto.randomUUID();
     const ref = preparedRef(threadId, id);
     const skipped = yield* source.workspace.checkpoints.captureCheckpoint({
@@ -447,6 +478,75 @@ export const make = Effect.gen(function* () {
       refusal: checked.refusal,
     } satisfies SharedFilesPrepared;
   }, Effect.mapError(asSharedFilesError));
+
+  /** «Shared files with the Project» or «Pulled shared files», in the Thread's timeline. */
+  const mark = Effect.fn("SharedFiles.mark")(function* (
+    threadId: ThreadId,
+    action: "shared" | "pulled",
+    commit: string,
+    changes: SharedFilesChanges,
+  ) {
+    const now = yield* DateTime.now;
+    const id = TurnItemId.make(`turn-item:shared-files:${action}:${commit}:${threadId}`);
+    const { runs } = yield* projections.getThreadRecords(threadId, ["runs"], {
+      turnItemTypes: [],
+    });
+    const latestRun = runs.toSorted((a, b) => b.ordinal - a.ordinal)[0];
+    const ordinal = yield* positions.allocate({
+      threadId,
+      turnItemId: id,
+      runId: null,
+      runOrdinal: latestRun?.ordinal ?? 0,
+    });
+    const thread = yield* projections.getThread(threadId);
+    const item: OrchestrationV2TurnItem = {
+      id,
+      threadId,
+      runId: null,
+      nodeId: null,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal,
+      status: "completed",
+      title: action === "shared" ? "Shared files with the Project" : "Pulled shared files",
+      startedAt: now,
+      completedAt: now,
+      updatedAt: now,
+      type: "shared_files",
+      action,
+      commit,
+      added: changes.added,
+      changed: changes.changed,
+      removed: changes.removed,
+    };
+    yield* eventSink.write({
+      events: [
+        {
+          id: yield* ids.allocate.event({ threadId }),
+          type: "turn-item.updated",
+          threadId,
+          providerInstanceId: thread.providerInstanceId,
+          occurredAt: now,
+          payload: item,
+        },
+      ],
+    });
+  });
+
+  /** A timeline mark that fails leaves what was shared or pulled as it is. */
+  const markLogged = (
+    threadId: ThreadId,
+    action: "shared" | "pulled",
+    commit: string,
+    changes: SharedFilesChanges,
+  ) =>
+    mark(threadId, action, commit, changes).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("A shared files mark was not written", { threadId, action, cause }),
+      ),
+    );
 
   /** Moves the line from `tip` to `next` in one step, or says someone moved it first. */
   const advance = Effect.fn("SharedFiles.advance")(function* (
@@ -502,6 +602,7 @@ export const make = Effect.gen(function* () {
       commit: next,
       ...countsOf(checked.changes),
     });
+    yield* markLogged(input.threadId, "shared", next, checked.changes);
     return { commit: next, changes: checked.changes };
   }, Effect.mapError(asSharedFilesError));
 
@@ -613,7 +714,130 @@ export const make = Effect.gen(function* () {
     };
   }, Effect.mapError(asSharedFilesError));
 
-  return SharedFiles.of({ prepare, share, undo, disable, history });
+  const noChanges: SharedFilesChanges = { added: 0, changed: 0, removed: 0, bytes: 0, paths: [] };
+
+  const pull: SharedFiles["Service"]["pull"] = Effect.fn("SharedFiles.pull")(function* (
+    threadId,
+    actor,
+  ) {
+    const thread = yield* authorizeOwner(threadId, actor);
+    const repository = yield* repositoryOf(thread.projectId);
+    const tip = yield* commitOf(repository, HubRepository.SHARED_LINE_REF);
+    if (tip === null) {
+      return yield* fail("The Project shares no files yet.", "nothing-to-share");
+    }
+    // The pull lays the merge over the workspace: a turn writing there meanwhile would be lost.
+    const { runs } = yield* projections.getThreadRecords(threadId, ["runs"], {
+      turnItemTypes: [],
+    });
+    if (runs.some((run) => BUSY_RUN.has(run.status))) {
+      return yield* fail("Wait for this Thread's turn to end, then pull.", "running");
+    }
+    const { source, cwd } = yield* workspaceOf(thread, "Pull");
+    const id = NodeCrypto.randomUUID();
+    const prefix = `${HubRepository.threadRefPrefixes(threadId)[0]}pulls/${id}/`;
+    // What the workspace held before: kept, so the pull can be undone by restoring it.
+    const beforeRef = CheckpointRef.make(`${prefix}before`);
+    yield* source.workspace.checkpoints.captureCheckpoint({ cwd, checkpointRef: beforeRef });
+    yield* source.workspace.hubRepository.push({
+      cwd,
+      projectId: thread.projectId,
+      checkpointRefs: [beforeRef],
+    });
+    const ours = yield* commitOf(repository, beforeRef);
+    if (ours === null) return yield* fail("The Thread's files did not reach the Hub.");
+    const upToDate = Effect.gen(function* () {
+      yield* repository.run(["update-ref", HubRepository.sharedBaseRef(threadId), tip]);
+      return { status: "up-to-date" as const, changes: noChanges, conflicts: [] };
+    });
+    // The base is the tip the Thread last shared, pulled or started from; else their history's.
+    const recorded = yield* commitOf(repository, HubRepository.sharedBaseRef(threadId));
+    const base =
+      recorded !== null && (yield* repository.ask(["merge-base", "--is-ancestor", recorded, tip]))
+        ? recorded
+        : yield* repository.read(["merge-base", ours, tip]);
+    if (base === tip || (yield* repository.ask(["merge-base", "--is-ancestor", tip, ours]))) {
+      return yield* upToDate;
+    }
+    // The Thread's files on top of the base, so git merges from it (git 2.39 has no --merge-base).
+    const side =
+      base === null
+        ? ours
+        : (yield* repository.run([
+            "commit-tree",
+            `${ours}^{tree}`,
+            "-p",
+            base,
+            "-m",
+            "Thread",
+          ])).trim();
+    const merged = yield* vcs.run({
+      operation: "SharedFiles.git",
+      command: "git",
+      cwd: repositories.root,
+      args: [
+        "--git-dir",
+        repository.path,
+        "merge-tree",
+        "--write-tree",
+        "--name-only",
+        "--no-messages",
+        "--allow-unrelated-histories",
+        side,
+        tip,
+      ],
+      allowNonZeroExit: true,
+      maxOutputBytes: SHARED_FILES_MAX_BYTES,
+    });
+    if (merged.exitCode !== 0 && merged.exitCode !== 1) {
+      return yield* fail(`The shared files could not be merged: ${merged.stderr.trim()}`);
+    }
+    const [tree = "", ...rest] = merged.stdout.split("\n");
+    if (merged.exitCode === 1) {
+      const conflicts = rest.filter((line) => line.length > 0);
+      yield* repository.run(["update-ref", "-d", beforeRef]);
+      return {
+        status: "conflict" as const,
+        changes: noChanges,
+        conflicts: [...new Set(conflicts)].slice(0, PATHS_SHOWN),
+      };
+    }
+    if (tree === (yield* repository.run(["rev-parse", `${ours}^{tree}`])).trim()) {
+      return yield* upToDate;
+    }
+    const next = (yield* repository.run([
+      "commit-tree",
+      tree,
+      "-p",
+      ours,
+      "-m",
+      `Pulled shared files\n\n${SHARED_TIP}: ${tip}`,
+    ])).trim();
+    const { entries, changes } = yield* changesBetween(repository, ours, next);
+    if (entries.length > SHARED_FILES_MAX_FILES || changes.bytes > SHARED_FILES_MAX_BYTES) {
+      return yield* fail(
+        `A pull changes at most ${SHARED_FILES_MAX_FILES.toLocaleString("en")} files and 256 MiB. This one changes ${entries.length.toLocaleString("en")} files, ${Math.ceil(changes.bytes / 1024 / 1024)} MiB. Start a new Thread instead: it starts from the shared files.`,
+        "too-large",
+      );
+    }
+    const afterRef = CheckpointRef.make(`${prefix}after`);
+    yield* repository.run(["update-ref", afterRef, next]);
+    yield* source.workspace.hubRepository.fetch({
+      cwd,
+      projectId: thread.projectId,
+      checkpointRefs: [afterRef],
+    });
+    const restored = yield* source.workspace.checkpoints.restoreCheckpoint({
+      cwd,
+      checkpointRef: afterRef,
+    });
+    if (!restored) return yield* fail("The shared files did not reach the Thread's machine.");
+    yield* repository.run(["update-ref", HubRepository.sharedBaseRef(threadId), tip]);
+    yield* markLogged(threadId, "pulled", tip, changes);
+    return { status: "pulled" as const, changes, conflicts: [] };
+  }, Effect.mapError(asSharedFilesError));
+
+  return SharedFiles.of({ prepare, share, undo, disable, history, pull });
 });
 
 export const layer = Layer.effect(SharedFiles, make);

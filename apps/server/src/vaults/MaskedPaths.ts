@@ -263,6 +263,7 @@ export const WS_DOOR_RULES: Record<string, DoorRule> = {
   "sharedFiles.history": none("who shared, when, from which Thread"),
   "sharedFiles.undo": none("file names and counts"),
   "sharedFiles.disable": none("nothing"),
+  "sharedFiles.pull": none("file names in conflict and counts"),
   "projects.writeFile": masked("vaults/maskWorkspace.ts"),
   "projects.mutate": none("Projects and file names"),
   "shell.openInEditor": none("nothing"),

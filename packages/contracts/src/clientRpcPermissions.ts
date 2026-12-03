@@ -41,6 +41,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.sharedFilesShare]: AuthOrchestrationOperateScope,
   [WS_METHODS.sharedFilesUndo]: AuthOrchestrationOperateScope,
   [WS_METHODS.sharedFilesDisable]: AuthOrchestrationOperateScope,
+  [WS_METHODS.sharedFilesPull]: AuthOrchestrationOperateScope,
   [WS_METHODS.sourceControlCloneRepository]: AuthSourceControlWriteScope,
   [WS_METHODS.sourceControlPublishRepository]: AuthSourceControlWriteScope,
   [WS_METHODS.sourceControlStar]: AuthSourceControlWriteScope,

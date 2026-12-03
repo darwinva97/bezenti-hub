@@ -23,6 +23,7 @@ export type ThreadActionMenuId =
   | "share-guest"
   | "move-environment"
   | "share-files"
+  | "pull-shared-files"
   | "copy"
   | "copy-path"
   | "copy-branch"
@@ -97,7 +98,7 @@ export interface ThreadActionMenuState {
   readonly canShareWithGuest?: boolean;
   /** The Hub has another Environment the User may see, so the Thread can move there. */
   readonly canMoveEnvironment?: boolean;
-  /** Its creator shares the Thread's files with its Project (issue #31). */
+  /** Its creator shares the Thread's files with its Project, and pulls them (issue #31). */
   readonly canShareFiles?: boolean;
   /** A No project thread with its own folder, on a server that can promote it. */
   readonly canTurnIntoProject?: boolean;
@@ -245,7 +246,10 @@ export function buildThreadActionMenuItems(
         ]
       : []),
     ...(state.canShareFiles
-      ? [{ id: "share-files" as const, label: "Share files with Project…", icon: "upload" }]
+      ? [
+          { id: "share-files" as const, label: "Share files with Project…", icon: "upload" },
+          { id: "pull-shared-files" as const, label: "Pull shared files…", icon: "download" },
+        ]
       : []),
     ...(state.projectFilter
       ? [

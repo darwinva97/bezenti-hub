@@ -165,7 +165,11 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
 import { openMoveThreadDialog } from "./chat/MoveThreadDialog";
-import { canShareThreadFiles, openShareFilesDialog } from "./chat/ShareFilesDialog";
+import {
+  canShareThreadFiles,
+  openPullSharedFilesDialog,
+  openShareFilesDialog,
+} from "./chat/ShareFilesDialog";
 import { readHubEnvironments } from "../environments/primary/useHubEnvironments";
 import { canMoveThread } from "@t3tools/client-runtime/environment/hub-environments";
 import {
@@ -2823,6 +2827,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             return;
           case "share-files":
             openShareFilesDialog(threadRef);
+            return;
+          case "pull-shared-files":
+            openPullSharedFilesDialog(threadRef);
             return;
           case "regenerate-title": {
             if (isRegeneratingTitle) return;

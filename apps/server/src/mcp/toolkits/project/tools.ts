@@ -70,6 +70,25 @@ const ProjectReadTool = Tool.make("t3_project_read", {
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);
+const ProjectMemoryReadTool = Tool.make("t3_project_memory_read", {
+  ...shared,
+  description:
+    "Read a Project's memory: rules and facts kept for every Thread and agent. No `projectId`: yours.",
+  parameters: Schema.Struct({ projectId: Schema.optional(ProjectId) }),
+  success: Schema.Struct({ projectId: ProjectId, text: Schema.String, revision: NonNegativeInt }),
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false);
+const ProjectMemoryAppendTool = Tool.make("t3_project_memory_append", {
+  ...shared,
+  description:
+    "Add one durable rule or fact to a Project's memory, for every later Thread and agent: when the user states one or a review reveals one. Never a secret.",
+  parameters: Schema.Struct({
+    projectId: Schema.optional(ProjectId),
+    note: Schema.String.check(Schema.isMaxLength(2000)),
+  }),
+  success: Schema.Struct({ projectId: ProjectId, text: Schema.String, revision: NonNegativeInt }),
+}).annotate(Tool.Destructive, false);
 const ProjectCreateTool = Tool.make("t3_project_create", {
   ...shared,
   description:
@@ -171,6 +190,8 @@ export const ProjectToolkit = Toolkit.make(
   ThreadLaunchTool,
   ProjectListTool,
   ProjectReadTool,
+  ProjectMemoryReadTool,
+  ProjectMemoryAppendTool,
   ProjectCreateTool,
   ProjectUpdateTool,
   ProjectDeleteTool,

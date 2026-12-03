@@ -4,6 +4,7 @@ import {
   MakitaError,
   OrchestrationDispatchCommandError,
   SharedFilesError,
+  ProjectMemoryError,
   type ThreadSetAiAccountInput,
   type UserId,
 } from "@t3tools/contracts";
@@ -232,6 +233,7 @@ import { projectCloneHooks } from "./project/projectCloneHooks.ts";
 import * as DeviceAccess from "./device/deviceAccess.ts";
 import * as ScratchThreadPromotion from "./project/ScratchThreadPromotion.ts";
 import * as SharedFiles from "./checkpointing/SharedFiles.ts";
+import * as ProjectMemory from "./project/ProjectMemory.ts";
 import { mutateProjectWithClone } from "./project/ProjectMutation.ts";
 import * as ProjectCloneTracker from "./project/ProjectCloneTracker.ts";
 import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolver.ts";
@@ -1376,6 +1378,16 @@ export const layerWsRpc = (
         Option.isNone(sharedFiles) || principal.userId === undefined
           ? Effect.fail(new SharedFilesError({ message: "This server has no shared files." }))
           : run(sharedFiles.value, principal.userId);
+      const projectMemory = yield* Effect.serviceOption(ProjectMemory.ProjectMemory);
+      const withProjectMemory = <A>(
+        run: (
+          service: ProjectMemory.ProjectMemory["Service"],
+          userId: UserId,
+        ) => Effect.Effect<A, ProjectMemoryError>,
+      ) =>
+        Option.isNone(projectMemory) || principal.userId === undefined
+          ? Effect.fail(new ProjectMemoryError({ message: "This server keeps no Project memory." }))
+          : run(projectMemory.value, principal.userId);
       const hubPreviews = yield* Effect.serviceOption(HubPreviews.HubPreviews);
       const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
       const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
@@ -3134,6 +3146,10 @@ export const layerWsRpc = (
           withSharedFiles((service, userId) => service.disable(input.projectId, userId)),
         [WS_METHODS.sharedFilesPull]: (input) =>
           withSharedFiles((service, userId) => service.pull(input.threadId, userId)),
+        [WS_METHODS.projectMemoryGet]: (input) =>
+          withProjectMemory((service, userId) => service.get(input.projectId, userId)),
+        [WS_METHODS.projectMemoryPut]: (input) =>
+          withProjectMemory((service, userId) => service.put(input, userId)),
         [WS_METHODS.projectsCreateFromThread]: (input) =>
           scratchThreadPromotion
             .promote(input)

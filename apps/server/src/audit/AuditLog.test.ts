@@ -585,6 +585,9 @@ it.effect(
         "project.files.share.refused",
         "project.files.undo",
         "project.files.disable",
+        // project/ProjectMemory.test.ts: a person saves a Project's memory, an agent adds a note.
+        "project.memory.update",
+        "project.memory.append",
         "sandbox.create",
         "sandbox.start",
         "sandbox.stop",

@@ -69,6 +69,9 @@ export const AuditAction = Schema.Literals([
   "project.files.share.refused",
   "project.files.undo",
   "project.files.disable",
+  // A Project's memory: a person saved it, or an agent added a note.
+  "project.memory.update",
+  "project.memory.append",
   "sandbox.create",
   "sandbox.start",
   "sandbox.stop",
@@ -374,6 +377,9 @@ export const AUDIT_DETAIL_KEYS = {
   "project.files.share.refused": ["threadId", "reason", "added", "changed", "removed", "bytes"],
   "project.files.undo": ["commit", "revertedCommit"],
   "project.files.disable": ["commit"],
+  /** Sizes only: never the notes themselves. */
+  "project.memory.update": ["bytes", "revision"],
+  "project.memory.append": ["bytes", "revision"],
   "thread.move": [
     "from",
     "to",

@@ -99,6 +99,12 @@ import {
   SharedFilesUndoInput,
 } from "./sharedFiles.ts";
 import {
+  ProjectMemory,
+  ProjectMemoryError,
+  ProjectMemoryInput,
+  ProjectMemoryPutInput,
+} from "./projectMemory.ts";
+import {
   GitHubIdentityUnlinkInput,
   GitHubIdentityView,
   GitHubLinkCode,
@@ -580,6 +586,9 @@ export const WS_METHODS = {
   sharedFilesUndo: "sharedFiles.undo",
   sharedFilesDisable: "sharedFiles.disable",
   sharedFilesPull: "sharedFiles.pull",
+  // A Project's memory: notes the Hub gives every agent session of its Threads.
+  projectMemoryGet: "projectMemory.get",
+  projectMemoryPut: "projectMemory.put",
 
   shellOpenInEditor: "shell.openInEditor",
 
@@ -1691,6 +1700,17 @@ const WsSharedFilesPullRpc = Rpc.make(WS_METHODS.sharedFilesPull, {
   payload: SharedFilesThreadInput,
   success: SharedFilesPullResult,
   error: SharedFilesErrors,
+});
+const ProjectMemoryErrors = Schema.Union([ProjectMemoryError, EnvironmentAuthorizationError]);
+const WsProjectMemoryGetRpc = Rpc.make(WS_METHODS.projectMemoryGet, {
+  payload: ProjectMemoryInput,
+  success: ProjectMemory,
+  error: ProjectMemoryErrors,
+});
+const WsProjectMemoryPutRpc = Rpc.make(WS_METHODS.projectMemoryPut, {
+  payload: ProjectMemoryPutInput,
+  success: ProjectMemory,
+  error: ProjectMemoryErrors,
 });
 const WsMakitaReposAddRpc = Rpc.make(WS_METHODS.makitaReposAdd, {
   payload: MakitaRepoAddInput,
@@ -2925,6 +2945,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsSharedFilesUndoRpc,
   WsSharedFilesDisableRpc,
   WsSharedFilesPullRpc,
+  WsProjectMemoryGetRpc,
+  WsProjectMemoryPutRpc,
   WsMakitaAccountSetTaskLimitRpc,
   WsMakitaActivityRpc,
   WsMakitaThreadsRpc,

@@ -65,6 +65,25 @@ keeps them.
   change, or an Admin, can **Undo latest**; an Admin can **Turn off** shared files, and new Threads
   start from the Hub's checkout again.
 
+## Give a Project a memory
+
+On a Hub, **Project settings › General › Memory** holds notes for the Project: its rules, its
+conventions, what a reviewer asked for last time. Each new agent session of the Project's Threads
+reads them before its first prompt, on any machine of the Space, with any agent and any AI
+account. Write there what must not be forgotten; an agent's own memory stays on one machine and
+one account.
+
+- Anyone in the Project's Space edits the notes, except Guests, who read them. If two people edit
+  at once, the second save is refused: reload and make the change again.
+- An agent adds a note with `t3_project_memory_append` when you state a lasting rule or a review
+  reveals one, and reads them again with `t3_project_memory_read`. It adds at the end and never
+  rewrites what is there.
+- A Thread already running got the notes when its session started. It sees a later change in its
+  next session, or when its agent reads them again.
+- The notes hold at most 16,000 bytes, and a value shaped like a credential is refused. Put
+  secrets in a Vault and name them in the notes.
+- The audit log records who changed the notes and their size, never their text.
+
 ## Pin and archive projects
 
 Pinned projects come first in the project pickers: the project picker on a new thread, the

@@ -4,6 +4,7 @@ import {
   ThreadId,
   OrchestratorMcpFailure,
   ProjectId,
+  type ProjectMemoryError,
   WS_METHODS,
 } from "@t3tools/contracts";
 import * as Digest from "effect/crypto/Digest";
@@ -17,6 +18,7 @@ import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts"
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
 import * as Claims from "../../../orchestration-v2/AttachmentClaims.ts";
 import * as Project from "../../../project/ProjectService.ts";
+import * as ProjectMemory from "../../../project/ProjectMemory.ts";
 import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
 import { mutateProjectWithClone } from "../../../project/ProjectMutation.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
@@ -106,6 +108,30 @@ const access = Effect.gen(function* () {
   yield* readCaller();
   return yield* Project.ProjectService;
 });
+/** The Project a memory tool acts on (the caller Thread's by default) and the User it acts as. */
+const memoryFor = Effect.fn("mcp.projectMemoryFor")(function* (projectId: ProjectId | undefined) {
+  const context = yield* readCaller();
+  const scope = yield* McpInvocationContext.McpInvocationContext;
+  const memory = yield* Effect.serviceOption(ProjectMemory.ProjectMemory);
+  if (Option.isNone(memory) || scope.userId === undefined)
+    return yield* new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message: "This server keeps no Project memory.",
+    });
+  return {
+    service: memory.value,
+    userId: scope.userId,
+    projectId: yield* resolveProjectId(context, projectId),
+  };
+});
+const memoryFailure = (error: ProjectMemoryError) =>
+  new OrchestratorMcpFailure({ code: "invalid_request", message: error.message });
+const memoryResult = (memory: {
+  readonly projectId: ProjectId;
+  readonly text: string;
+  readonly revision: number;
+}) => ({ projectId: memory.projectId, text: memory.text, revision: memory.revision });
+
 export const layer = McpToolAccess.toLayer(ProjectToolkit, {
   t3_thread_launch: McpToolAccess.startsThreads(
     (input) => input,
@@ -335,6 +361,26 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           message: "The project was not found.",
         });
       return result.value;
+    }),
+  ),
+  t3_project_memory_read: McpToolAccess.reads((input) =>
+    Effect.gen(function* () {
+      const target = yield* memoryFor(input.projectId);
+      return memoryResult(
+        yield* target.service
+          .get(target.projectId, target.userId)
+          .pipe(Effect.mapError(memoryFailure)),
+      );
+    }),
+  ),
+  t3_project_memory_append: McpToolAccess.writes((input) =>
+    Effect.gen(function* () {
+      const target = yield* memoryFor(input.projectId);
+      return memoryResult(
+        yield* target.service
+          .append({ projectId: target.projectId, note: input.note }, target.userId)
+          .pipe(Effect.mapError(memoryFailure)),
+      );
     }),
   ),
   t3_project_create: McpToolAccess.writesEnvironment(({ workspaceRoot, ...input }) =>

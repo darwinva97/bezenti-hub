@@ -103,6 +103,7 @@ vi.mock(import("~/state/projects"), async (original) => {
 });
 // Shared files read the Hub repository; their own commands are not under test here.
 vi.mock(import("./ProjectSharedFiles"), () => ({ ProjectSharedFilesSettings: () => null }));
+vi.mock(import("./ProjectMemorySettings"), () => ({ ProjectMemorySettings: () => null }));
 vi.mock(import("~/state/use-atom-command"), async (original) => ({
   ...(await original()),
   useAtomCommand: ((command: "update" | "delete") => state[command]) as never,

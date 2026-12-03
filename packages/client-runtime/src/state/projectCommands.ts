@@ -215,6 +215,37 @@ export function createProjectEnvironmentAtoms<R, E>(
       scheduler: projectScheduler,
       concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
     }),
+    // Issue #31: a Project's shared files. One change to a Project's line at a time.
+    sharedFilesPrepare: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:projects:shared-files-prepare",
+      tag: WS_METHODS.sharedFilesPrepare,
+      scheduler: projectScheduler,
+      concurrency: { mode: "serial", key: ({ input }) => input.threadId },
+    }),
+    sharedFilesShare: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:projects:shared-files-share",
+      tag: WS_METHODS.sharedFilesShare,
+      scheduler: projectScheduler,
+      concurrency: { mode: "serial", key: ({ input }) => input.threadId },
+    }),
+    sharedFilesHistory: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:projects:shared-files-history",
+      tag: WS_METHODS.sharedFilesHistory,
+      scheduler: projectScheduler,
+      concurrency: { mode: "serial", key: ({ input }) => input.projectId },
+    }),
+    sharedFilesUndo: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:projects:shared-files-undo",
+      tag: WS_METHODS.sharedFilesUndo,
+      scheduler: projectScheduler,
+      concurrency: { mode: "serial", key: ({ input }) => input.projectId },
+    }),
+    sharedFilesDisable: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:projects:shared-files-disable",
+      tag: WS_METHODS.sharedFilesDisable,
+      scheduler: projectScheduler,
+      concurrency: { mode: "serial", key: ({ input }) => input.projectId },
+    }),
     writeFile: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:projects:write-file",
       tag: WS_METHODS.projectsWriteFile,

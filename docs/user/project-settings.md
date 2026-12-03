@@ -41,6 +41,25 @@ Settings that are environment-wide stay read-only while a project is selected. W
 targets disagree, a control shows **Mixed** until you choose one value. Appearance, keyboard,
 and other phone-only settings ignore the filter.
 
+## Share a Thread's files with its Project
+
+On a Hub, a Thread's files live on the machine it runs on. To give everyone in the Project's Space
+those files, open the Thread's menu and choose **Share files with Project…**. The dialog lists what
+changes; **Share** makes them the Project's shared files. No GitHub repository is needed: the Hub
+keeps them.
+
+- New Threads of the Project start from the latest shared files, on any machine of its Space that
+  does not have the Project yet.
+- Only the person who started the Thread shares it. Guests do not share.
+- Ignored files never travel. A file that looks like a secret (`.env`, `*.pem`, `*.key` and
+  similar) or that holds a value of one of the Thread's Secrets is refused: add it to `.gitignore`
+  or remove it, then share again.
+- If someone shared since your Thread started, sharing is refused rather than overwriting their
+  files. A share changes at most 20,000 files and 256 MiB.
+- **Project settings › General › Shared files** lists who shared and when. Whoever made the latest
+  change, or an Admin, can **Undo latest**; an Admin can **Turn off** shared files, and new Threads
+  start from the Hub's checkout again.
+
 ## Pin and archive projects
 
 Pinned projects come first in the project pickers: the project picker on a new thread, the

@@ -124,6 +124,11 @@ const ICON_PATHS: Record<string, ReadonlyArray<{ tag: string; attrs: Record<stri
     { tag: "path", attrs: { d: "m8 21-4-4 4-4" } },
     { tag: "path", attrs: { d: "M4 17h16" } },
   ],
+  upload: [
+    { tag: "path", attrs: { d: "M12 3v12" } },
+    { tag: "path", attrs: { d: "m17 8-5-5-5 5" } },
+    { tag: "path", attrs: { d: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" } },
+  ],
   "user-plus": [
     { tag: "path", attrs: { d: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" } },
     { tag: "circle", attrs: { cx: "9", cy: "7", r: "4" } },

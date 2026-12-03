@@ -165,6 +165,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
 import { openMoveThreadDialog } from "./chat/MoveThreadDialog";
+import { canShareThreadFiles, openShareFilesDialog } from "./chat/ShareFilesDialog";
 import { readHubEnvironments } from "../environments/primary/useHubEnvironments";
 import { canMoveThread } from "@t3tools/client-runtime/environment/hub-environments";
 import {
@@ -2685,6 +2686,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 canShareWithGuestAtom(threadRef.environmentId),
               ),
               canTurnIntoProject: canTurnThreadIntoProject(threadRef),
+              canShareFiles: canShareThreadFiles(threadRef),
               canMoveEnvironment: canMoveThread({
                 canContinue: readThreadRolePermissions(thread.environmentId, thread.source)
                   .canContinue,
@@ -2818,6 +2820,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             return;
           case "move-environment":
             openMoveThreadDialog(threadRef);
+            return;
+          case "share-files":
+            openShareFilesDialog(threadRef);
             return;
           case "regenerate-title": {
             if (isRegeneratingTitle) return;

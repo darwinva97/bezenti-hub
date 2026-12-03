@@ -19,7 +19,7 @@ import {
 
 import * as ServerConfig from "../config.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
-import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
+import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import type * as SourceControlProvider from "@t3tools/source-control-core/server/SourceControlProvider";
 import * as SourceControlProviderRegistry from "./SourceControlProviderRegistry.ts";
 import * as SourceControlRepositoryService from "./SourceControlRepositoryService.ts";
@@ -70,19 +70,10 @@ function layer(input: {
   readonly fileSystem?: FileSystem.FileSystem;
   readonly sourceControlHosts?: Record<string, unknown>;
 }) {
-  const settings = Effect.succeed(
-    decodeServerSettings({
-      sourceControlHosts: input.sourceControlHosts ?? {},
-    }),
-  );
   const layerService = SourceControlRepositoryService.layer.pipe(
     Layer.provide(
-      Layer.mock(SourceControlHost.SourceControlHost)({
-        settings: {
-          get: settings,
-          getWithSecrets: () => settings,
-          update: () => Effect.die("unexpected settings update"),
-        },
+      TestSourceControlHost.layer({
+        settings: decodeServerSettings({ sourceControlHosts: input.sourceControlHosts ?? {} }),
       }),
     ),
     Layer.provide(

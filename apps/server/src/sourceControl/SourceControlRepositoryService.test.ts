@@ -267,6 +267,93 @@ it.effect("answers git's HTTPS credential request with the host token saved in S
   ),
 );
 
+it.effect("sends Forgejo's Cloudflare Access headers saved in Settings to its host only", () =>
+  Effect.gen(function* () {
+    const secret = "saved-access-secret";
+    const clones: Array<NodeJS.ProcessEnv> = [];
+    const clone = (url: string) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const parent = yield* fs.makeTempDirectoryScoped({ prefix: "t3-clone-access-" });
+        const service = yield* SourceControlRepositoryService.SourceControlRepositoryService;
+        yield* service.cloneRepository({
+          provider: SourceControlProviderKind.make("forgejo"),
+          repository: "maria/project",
+          destinationPath: path.join(parent, "project"),
+          protocol: "https",
+        });
+      }).pipe(
+        Effect.provide(
+          layer({
+            provider: makeProvider({
+              kind: SourceControlProviderKind.make("forgejo"),
+              getRepositoryCloneUrls: () =>
+                Effect.succeed({ nameWithOwner: "maria/project", url, sshUrl: "" }),
+            }),
+            git: {
+              execute: (input) =>
+                Effect.sync(() => {
+                  clones.push(input.env ?? {});
+                  return processOutput();
+                }),
+            },
+            sourceControlHosts: {
+              forgejo: {
+                accessClientIds: { "forgejo.example.com": "saved-access-id.access" },
+                accessClientSecrets: { "forgejo.example.com": secret },
+              },
+            },
+          }),
+        ),
+      );
+    yield* clone("https://forgejo.example.com/maria/project.git");
+    yield* clone("https://elsewhere.example.com/maria/project.git");
+
+    const git = yield* GitVcsDriver.GitVcsDriver;
+    const cwd = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
+      prefix: "t3-access-urlmatch-",
+    });
+    const config = (env: NodeJS.ProcessEnv, ...args: ReadonlyArray<string>) =>
+      git
+        .execute({
+          operation: "test.config",
+          cwd,
+          args: ["config", ...args],
+          allowNonZeroExit: true,
+          env: { ...env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
+        })
+        .pipe(Effect.map((output) => output.stdout));
+    const urlmatch = (env: NodeJS.ProcessEnv, key: string, url: string) =>
+      config(env, "--get-urlmatch", key, url);
+    const [own, elsewhere] = clones;
+    assert.strictEqual(
+      yield* config(own!, "--get-all", "http.https://forgejo.example.com/.extraheader"),
+      `CF-Access-Client-Id: saved-access-id.access\nCF-Access-Client-Secret: ${secret}\n`,
+    );
+    assert.strictEqual(
+      yield* urlmatch(
+        own!,
+        "http.followredirects",
+        "https://forgejo.example.com/maria/project.git",
+      ),
+      "false\n",
+    );
+    assert.strictEqual(
+      yield* urlmatch(own!, "http.extraheader", "https://elsewhere.example.com/x.git"),
+      "",
+    );
+    assert.isFalse(Object.values(elsewhere!).some((value) => value?.includes(secret)));
+  }).pipe(
+    Effect.provide(
+      GitVcsDriver.layer.pipe(
+        Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-access-config-" })),
+        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      ),
+    ),
+  ),
+);
+
 it.effect.each(["--bare", "source.git"])(
   "clones a local repository named %s as a working tree",
   (repositoryName) =>

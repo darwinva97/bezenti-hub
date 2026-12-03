@@ -1,4 +1,12 @@
-import { makeProviderSettingsSchema, SourceControlProviderKind } from "@t3tools/contracts";
+import {
+  makeProviderSettingsSchema,
+  secretSetting,
+  SettingsSecretValue,
+  SourceControlProviderKind,
+  TrimmedNonEmptyString,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import {
   buildCommitUrl,
   changeRequestUrlBelow,
@@ -12,7 +20,9 @@ import {
   parseChangeRequestPath,
   parseCommitPath,
   projectChangeRequestHost,
+  readSourceControlHostSettings,
   remoteWebOrigin,
+  SourceControlHostName,
 } from "@t3tools/source-control-core/shared/definition";
 import { icon } from "./icon.ts";
 
@@ -26,7 +36,29 @@ const COMMIT_PATH = /^\/([^/]+(?:\/[^/]+)+)\/commit\/([0-9a-f]+)\/?$/iu;
 
 const KIND = SourceControlProviderKind.make("forgejo");
 
-export const settings = makeProviderSettingsSchema(hostCredentialSettingsFields);
+/** A Cloudflare Access service token per host, for a server behind Access (#32 ticket 06). */
+const accessSettingsFields = {
+  accessClientIds: Schema.Record(SourceControlHostName, TrimmedNonEmptyString).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+    Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
+  ),
+  accessClientSecrets: Schema.Record(SourceControlHostName, SettingsSecretValue).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+    secretSetting,
+    Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
+  ),
+};
+
+export const settings = makeProviderSettingsSchema({
+  ...hostCredentialSettingsFields,
+  ...accessSettingsFields,
+});
+
+const AccessSettings = Schema.Struct(accessSettingsFields);
+
+/** The saved Forgejo settings' Access fields; clients see only redaction markers for secrets. */
+export const readForgejoAccessSettings = (saved: unknown): typeof AccessSettings.Type =>
+  readSourceControlHostSettings(AccessSettings, saved);
 
 const changeRequestHeadRef = (number: number) => `refs/pull/${number}/head`;
 

@@ -64,6 +64,27 @@ account. Settings shows the detected CLI. Forgejo and Gitea share one integratio
 Servers hosted under a URL subpath, such as `https://example.com/forgejo`, use `tea` because
 fj 0.6 does not preserve the subpath when checking its account.
 
+#### Forgejo behind Cloudflare Access
+
+If your Forgejo server is behind Cloudflare Access, give T3 Code a service token for it:
+
+1. In Cloudflare Zero Trust, open **Access → Service credentials → Service Tokens** and choose
+   **Create Service Token**. Copy the **Client ID** and **Client Secret**; the secret is shown only
+   once.
+2. In the Access application that protects your Forgejo server, add a policy with the action
+   **Service Auth** that includes that service token.
+3. In **User settings → Machines → ‹machine› → Source control → Forgejo**, save a Forgejo token
+   for the server's host. Below it, enter the same host with the service token's **Client ID** and
+   **Client secret**. The secret can also come from a secret provider.
+
+T3 Code sends the service token only to that host, for its API calls and for clones over HTTPS,
+and never follows a redirect elsewhere with it. The `fj` and `tea` logins are not used for a host
+behind Access, because they cannot send the token.
+
+For agents in a Thread, add `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` to the Space's or
+Project's Vault, next to the `FORGEJO_URL` Variable. `git` over HTTPS in the agent's processes then
+sends them to that host only. `tea` and `fj` in those processes cannot pass Access.
+
 When cloning or publishing, use a full repository URL to select a specific server.
 You can use `owner/repo` when only one fj server is configured, or with your default `tea`
 login when fj is unavailable or unconfigured. With multiple fj servers, use the full URL.

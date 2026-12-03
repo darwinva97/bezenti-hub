@@ -17,6 +17,7 @@ import { readSavedHostTokens } from "@t3tools/source-control-core/server/hostTok
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import { collectUint8StreamText } from "@t3tools/provider-core/server/collectStreamText";
 import type { SourceControlProviderContext } from "@t3tools/source-control-core/server/SourceControlProvider";
+import { readAccessServiceTokens } from "./accessServiceTokens.ts";
 
 const encodeApiBody = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -224,6 +225,10 @@ export function matchForgejoLogin(
 
 const SAVED_TOKEN_REFUSED =
   "Forgejo refused the token saved in Settings → Source Control. Replace or remove it there.";
+const ACCESS_TOKEN_REFUSED =
+  "Cloudflare Access did not accept the service token saved in Settings → Source Control for this server. Replace it there.";
+const ACCESS_NEEDS_SAVED_TOKEN =
+  "This server is behind Cloudflare Access, which the fj and tea logins cannot pass. Save a Forgejo token for it in Settings → Source Control.";
 
 export const make = Effect.gen(function* () {
   const sourceControlHost = yield* SourceControlHost.SourceControlHost;
@@ -373,9 +378,26 @@ export const make = Effect.gen(function* () {
           cwd: input.cwd,
           detail: "Invalid Forgejo API path.",
         });
+      // Keyed by the host this request goes to; redirects are never followed below.
+      const access = (yield* readAccessServiceTokens(sourceControlHost)).get(base.host);
+      if (access !== undefined && access.clientSecret === undefined)
+        return yield* new ForgejoCliError({
+          command: "fj",
+          cwd: input.cwd,
+          reason: "authentication",
+          detail:
+            "The Cloudflare Access client secret saved in Settings → Source Control for this server is missing or could not be read.",
+        });
       let request = HttpClientRequest.make(input.method ?? "GET")(url.toString()).pipe(
         HttpClientRequest.setHeader("Authorization", `token ${input.token}`),
       );
+      if (access?.clientSecret !== undefined)
+        request = request.pipe(
+          HttpClientRequest.setHeaders({
+            "CF-Access-Client-Id": access.clientId,
+            "CF-Access-Client-Secret": Redacted.value(access.clientSecret),
+          }),
+        );
       if (input.body !== undefined)
         request = request.pipe(HttpClientRequest.bodyText(input.body, "application/json"));
       const response = yield* httpClient
@@ -398,7 +420,9 @@ export const make = Effect.gen(function* () {
         });
       if (status < 200 || status >= 300) {
         const detail = isRedirect(status)
-          ? redirectedDetail(response.headers.location, input.baseUrl)
+          ? access !== undefined
+            ? ACCESS_TOKEN_REFUSED
+            : redirectedDetail(response.headers.location, input.baseUrl)
           : status === 404
             ? "Forgejo repository or pull request was not found."
             : input.savedToken && (status === 401 || status === 403)
@@ -660,6 +684,18 @@ export const make = Effect.gen(function* () {
         baseUrl,
       };
     }
+    const access = yield* readAccessServiceTokens(sourceControlHost);
+    if (
+      [input.host, remote?.ssh ? requestedHost : undefined, remote?.host, remote?.hostname].some(
+        (host) => host !== undefined && access.has(host.toLowerCase()),
+      )
+    )
+      return yield* new ForgejoCliError({
+        command: "fj",
+        cwd: input.cwd,
+        reason: "authentication",
+        detail: ACCESS_NEEDS_SAVED_TOKEN,
+      });
     const fjLogins = yield* listLogins({
       cwd: input.cwd,
       command: "fj",

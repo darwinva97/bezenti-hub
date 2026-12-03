@@ -1,3 +1,7 @@
+// @effect-diagnostics nodeBuiltinImport:off -- runs a real `git` against local HTTP servers.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeHttp from "node:http";
+import * as NodeNet from "node:net";
 import { SourceControlProviderKind } from "@t3tools/contracts";
 import type { VcsStatusRemoteResult, VcsStatusResult } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
@@ -5,6 +9,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   applyGitStatusStreamEvent,
   formatGeneratedBranchName,
+  gitExtraHeadersEnv,
   buildTemporaryWorktreeBranchName,
   flattenTemporaryWorktreeBranchName,
   isBareGitConfig,
@@ -324,5 +329,61 @@ describe("formatGeneratedBranchName", () => {
         instructions: "",
       }),
     ).toBe("feat/add-search");
+  });
+});
+
+describe("gitExtraHeadersEnv", () => {
+  const listen = (handler: NodeHttp.RequestListener) =>
+    new Promise<NodeHttp.Server & AsyncDisposable>((resolve) => {
+      const server = NodeHttp.createServer(handler);
+      server.listen(0, "127.0.0.1", () =>
+        resolve(
+          Object.assign(server, {
+            [Symbol.asyncDispose]: () =>
+              new Promise<void>((done) => {
+                server.closeAllConnections();
+                server.close(() => done());
+              }),
+          }),
+        ),
+      );
+    });
+  const portOf = (server: NodeHttp.Server) => (server.address() as NodeNet.AddressInfo).port;
+
+  it("sends the headers to their origin only, never through a redirect to another host", async () => {
+    const seen: Array<{ readonly server: string; readonly header: unknown }> = [];
+    await using elsewhere = await listen((request, response) => {
+      seen.push({ server: "elsewhere", header: request.headers["x-access"] });
+      response.writeHead(404).end();
+    });
+    await using origin = await listen((request, response) => {
+      seen.push({ server: "origin", header: request.headers["x-access"] });
+      response
+        .writeHead(302, { location: `http://localhost:${portOf(elsewhere)}${request.url}` })
+        .end();
+    });
+    const env = gitExtraHeadersEnv(
+      process.env,
+      `http://127.0.0.1:${portOf(origin)}`,
+      ["X-Access: test-secret"],
+      "linux",
+    );
+    await new Promise((resolve) =>
+      NodeChildProcess.execFile(
+        "git",
+        ["ls-remote", `http://127.0.0.1:${portOf(origin)}/maria/project.git`],
+        {
+          env: {
+            ...process.env,
+            ...env,
+            GIT_CONFIG_GLOBAL: "/dev/null",
+            GIT_CONFIG_NOSYSTEM: "1",
+            GIT_TERMINAL_PROMPT: "0",
+          },
+        },
+        resolve,
+      ),
+    );
+    expect(seen).toEqual([{ server: "origin", header: "test-secret" }]);
   });
 });

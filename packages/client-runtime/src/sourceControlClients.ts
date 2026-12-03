@@ -1,4 +1,7 @@
-import { builtInSourceControlDefinitions } from "@t3tools/source-control-definitions/registry";
+import {
+  builtInSourceControlDefinitions,
+  readForgejoAccessSettings,
+} from "@t3tools/source-control-definitions/registry";
 import {
   HostCredentialSettings,
   readSourceControlHostSettings,
@@ -37,6 +40,13 @@ export function readHostCredentialSettings(
   kind: string,
 ): HostCredentialSettings {
   return readSourceControlHostSettings(HostCredentialSettings, settings.sourceControlHosts[kind]);
+}
+
+/** Forgejo's Cloudflare Access service tokens saved per hostname (#32 ticket 06). */
+export function readForgejoAccessServiceTokens(
+  settings: Pick<ServerSettings, "sourceControlHosts">,
+) {
+  return readForgejoAccessSettings(settings.sourceControlHosts.forgejo);
 }
 
 /** A host's change request term where it opens a sentence: "Merge request merged". */

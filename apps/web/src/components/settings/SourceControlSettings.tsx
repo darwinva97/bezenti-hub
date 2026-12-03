@@ -33,6 +33,7 @@ import { GitIcon, JujutsuIcon, type Icon } from "../Icons";
 import { SourceControlHostSettings } from "./SourceControlHostSettings";
 import { SourceControlAccountSettings } from "./SourceControlAccountSettings";
 import { SourceControlAppSignInSettings } from "./SourceControlAppSignInSettings";
+import { ForgejoAccessSettings } from "./ForgejoAccessSettings";
 import { SourceControlTokenSettings } from "./SourceControlTokenSettings";
 import { RedactedSensitiveText } from "./RedactedSensitiveText";
 import { SourceControlWritingSettingsSection } from "./SourceControlWritingSettings";
@@ -439,6 +440,13 @@ export function SourceControlSettingsPanel() {
               credentials={credentials}
               onSaved={handleScan}
             />
+            {definition.kind === "forgejo" ? (
+              <ForgejoAccessSettings
+                key={`access-${environmentId}`}
+                environmentId={environmentId}
+                onSaved={handleScan}
+              />
+            ) : null}
             {item.status === "available" ? (
               <SourceControlAccountSettings
                 key={environmentId}

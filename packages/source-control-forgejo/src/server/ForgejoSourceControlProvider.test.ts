@@ -246,6 +246,156 @@ it.effect("discovers the Forgejo account of the token saved in Settings without 
   );
 });
 
+const ACCESS_CLIENT_ID = "access-client-id.access";
+const ACCESS_CLIENT_SECRET = "access-client-secret-saved-in-settings";
+const accessSettings = (forgejo: Record<string, unknown>) => ({
+  ...DEFAULT_SERVER_SETTINGS,
+  sourceControlHosts: {
+    forgejo: {
+      accessClientIds: { "forgejo.test": ACCESS_CLIENT_ID },
+      accessClientSecrets: { "forgejo.test": ACCESS_CLIENT_SECRET },
+      ...forgejo,
+    },
+  },
+});
+
+it.effect("sends the Cloudflare Access service token to its own host and no other", () => {
+  const requests: Array<{
+    readonly url: string;
+    readonly id: string | undefined;
+    readonly secret: string | undefined;
+  }> = [];
+  const client = HttpClient.make((request) => {
+    requests.push({
+      url: request.url,
+      id: request.headers["cf-access-client-id"],
+      secret: request.headers["cf-access-client-secret"],
+    });
+    return Effect.succeed(
+      HttpClientResponse.fromWeb(
+        request,
+        new Response(
+          encodeJson({
+            full_name: "maria/project",
+            clone_url: `${new URL(request.url).origin}/maria/project.git`,
+            ssh_url: "git@forgejo.test:maria/project.git",
+          }),
+        ),
+      ),
+    );
+  });
+  return Effect.gen(function* () {
+    const provider = yield* ForgejoSourceControlProvider.make.pipe(
+      Effect.provideServiceEffect(ForgejoCli.ForgejoCli, ForgejoCli.make),
+    );
+    for (const host of ["forgejo.test", "code.example"]) {
+      yield* provider.getRepositoryCloneUrls({ cwd: "/repo", repository: "maria/project", host });
+    }
+    assert.deepStrictEqual(requests, [
+      {
+        url: "https://forgejo.test/api/v1/repos/maria/project",
+        id: ACCESS_CLIENT_ID,
+        secret: ACCESS_CLIENT_SECRET,
+      },
+      {
+        url: "https://code.example/api/v1/repos/maria/project",
+        id: undefined,
+        secret: undefined,
+      },
+    ]);
+  }).pipe(
+    Effect.provideService(HttpClient.HttpClient, client),
+    Effect.provideService(HostProcess.HomeDirectory, "/home/maria"),
+    Effect.provideService(
+      FileSystem.FileSystem,
+      FileSystem.makeNoop({
+        exists: () => Effect.succeed(true),
+        readFileString: () =>
+          Effect.succeed(
+            encodeJson({ hosts: { "code.example": { type: "Application", token: "fj-token" } } }),
+          ),
+      }),
+    ),
+    Effect.provide(
+      TestSourceControlHost.layer({
+        settings: accessSettings({ tokens: { "forgejo.test": SAVED_TOKEN } }),
+        process: {
+          run: (input) =>
+            Effect.succeed(
+              processOutput(
+                input.command === "git"
+                  ? "origin\thttps://forgejo.test/maria/project.git (fetch)"
+                  : "",
+              ),
+            ),
+        },
+      }),
+    ),
+  );
+});
+
+it.effect("does not use a CLI login for a server behind Cloudflare Access", () => {
+  const commands: Array<ReadonlyArray<string>> = [];
+  return Effect.gen(function* () {
+    const provider = yield* ForgejoSourceControlProvider.make.pipe(
+      Effect.provideServiceEffect(ForgejoCli.ForgejoCli, ForgejoCli.make),
+    );
+    const refused = yield* provider
+      .getRepositoryCloneUrls({ cwd: "/repo", repository: "maria/project", host: "forgejo.test" })
+      .pipe(Effect.flip);
+    assert.include(refused.detail, "Cloudflare Access");
+    assert.include(refused.detail, "Settings");
+    assert.notInclude(JSON.stringify(refused), ACCESS_CLIENT_SECRET);
+    assert.deepStrictEqual(
+      commands.filter((args) => args[0] !== "remote"),
+      [],
+    );
+  }).pipe(
+    Effect.provideService(
+      HttpClient.HttpClient,
+      HttpClient.make(() => {
+        throw new Error("No API call without a saved token");
+      }),
+    ),
+    Effect.provideService(
+      FileSystem.FileSystem,
+      FileSystem.makeNoop({
+        exists: () => Effect.succeed(true),
+        readFileString: () =>
+          Effect.succeed(
+            encodeJson({ hosts: { "forgejo.test": { type: "Application", token: "fj-token" } } }),
+          ),
+      }),
+    ),
+    Effect.provide(
+      TestSourceControlHost.layer({
+        settings: accessSettings({}),
+        process: {
+          run: (input) => {
+            commands.push(input.args);
+            return Effect.succeed(
+              processOutput(
+                input.command === "git"
+                  ? "origin\thttps://forgejo.test/maria/project.git (fetch)"
+                  : input.args[0] === "login"
+                    ? encodeJson([
+                        {
+                          name: "work",
+                          url: "https://forgejo.test",
+                          user: "maria",
+                          default: "true",
+                        },
+                      ])
+                    : "",
+              ),
+            );
+          },
+        },
+      }),
+    ),
+  );
+});
+
 const requiredChecksPullRequest = {
   number: 7,
   title: "Required checks",

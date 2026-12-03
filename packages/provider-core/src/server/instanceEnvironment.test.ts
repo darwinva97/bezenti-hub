@@ -327,3 +327,58 @@ describe("a forge token from the Vault for git over HTTPS (#32 ticket 05)", () =
     expect(Object.keys(env).filter((name) => name.startsWith("GIT_CONFIG_"))).toEqual([]);
   });
 });
+
+describe("a Cloudflare Access service token from the Vault for git over HTTPS (#32 ticket 06)", () => {
+  const access = (url: string) => ({
+    fingerprint: "f",
+    variables: [
+      { name: "FORGEJO_URL", value: url, plain: true as const },
+      { name: "CF_ACCESS_CLIENT_ID", value: "vault-access-id.access" },
+      { name: "CF_ACCESS_CLIENT_SECRET", value: "vault-access-secret" },
+    ],
+  });
+  const config = (env: NodeJS.ProcessEnv, ...args: ReadonlyArray<string>) =>
+    NodeChildProcess.spawnSync("git", ["config", ...args], {
+      cwd: NodeOS.tmpdir(),
+      encoding: "utf8",
+      env: { ...env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
+    }).stdout;
+  const urlmatch = (env: NodeJS.ProcessEnv, key: string, url: string) =>
+    config(env, "--get-urlmatch", key, url);
+
+  it("sends both headers to the Forgejo URL's host only, and never follows it elsewhere", () => {
+    const env = applySecretEnv(
+      { PATH: process.env.PATH },
+      access("https://forgejo.example.com/"),
+      "linux",
+    );
+    const repository = "https://forgejo.example.com/maria/project.git";
+    expect(config(env, "--get-all", "http.https://forgejo.example.com/.extraheader")).toBe(
+      "CF-Access-Client-Id: vault-access-id.access\nCF-Access-Client-Secret: vault-access-secret\n",
+    );
+    expect(urlmatch(env, "http.extraheader", repository)).toBe(
+      "CF-Access-Client-Secret: vault-access-secret\n",
+    );
+    // curl keeps custom headers across a redirect to another host.
+    expect(urlmatch(env, "http.followredirects", repository)).toBe("false\n");
+    for (const elsewhere of [
+      "https://elsewhere.example.com/maria/project.git",
+      "https://forgejo.example.com.evil.test/maria/project.git",
+      "http://forgejo.example.com/maria/project.git",
+    ]) {
+      expect(urlmatch(env, "http.extraheader", elsewhere)).toBe("");
+    }
+  });
+
+  it("needs an HTTPS Forgejo URL and both values", () => {
+    const https = access("https://forgejo.example.com");
+    for (const secretEnv of [
+      access("http://forgejo.example.com"),
+      { ...https, variables: https.variables.slice(0, 2) },
+      { ...https, variables: https.variables.slice(1) },
+    ]) {
+      const env = applySecretEnv({ PATH: "/bin" }, secretEnv, "linux");
+      expect(Object.keys(env).filter((name) => name.startsWith("GIT_CONFIG_"))).toEqual([]);
+    }
+  });
+});

@@ -1,6 +1,4 @@
-import * as NodeChildProcess from "node:child_process";
-
-import { DEFAULT_SERVER_SETTINGS, SourceControlProviderKind } from "@t3tools/contracts";
+import { ServerSettings, SourceControlProviderKind } from "@t3tools/contracts";
 import * as NodePath from "@effect/platform-node/NodePath";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -10,6 +8,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Layer from "effect/Layer";
 import * as PlatformError from "effect/PlatformError";
+import * as Schema from "effect/Schema";
 import { ChildProcessSpawner } from "effect/process";
 
 import {
@@ -24,6 +23,8 @@ import * as SourceControlHost from "@t3tools/source-control-core/server/SourceCo
 import type * as SourceControlProvider from "@t3tools/source-control-core/server/SourceControlProvider";
 import * as SourceControlProviderRegistry from "./SourceControlProviderRegistry.ts";
 import * as SourceControlRepositoryService from "./SourceControlRepositoryService.ts";
+
+const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
 
 const CLONE_URLS = {
   nameWithOwner: "octocat/t3code",
@@ -69,10 +70,11 @@ function layer(input: {
   readonly fileSystem?: FileSystem.FileSystem;
   readonly sourceControlHosts?: Record<string, unknown>;
 }) {
-  const settings = Effect.succeed({
-    ...DEFAULT_SERVER_SETTINGS,
-    sourceControlHosts: input.sourceControlHosts ?? {},
-  });
+  const settings = Effect.succeed(
+    decodeServerSettings({
+      sourceControlHosts: input.sourceControlHosts ?? {},
+    }),
+  );
   const layerService = SourceControlRepositoryService.layer.pipe(
     Layer.provide(
       Layer.mock(SourceControlHost.SourceControlHost)({
@@ -247,22 +249,31 @@ it.effect("answers git's HTTPS credential request with the host token saved in S
     const [https, ssh] = clones;
     assert.isFalse(https!.args.some((arg) => arg.includes(token)));
     // A machine with no config or helper of its own: only this run's environment answers.
-    const fill = (env: NodeJS.ProcessEnv) =>
-      NodeChildProcess.execFileSync("git", ["credential", "fill"], {
-        input: "protocol=https\nhost=github.com\n\n",
-        env: {
-          ...process.env,
-          ...env,
-          GIT_CONFIG_GLOBAL: "/dev/null",
-          GIT_CONFIG_NOSYSTEM: "1",
-          GIT_TERMINAL_PROMPT: "0",
-        },
-        encoding: "utf8",
-        stdio: ["pipe", "pipe", "ignore"],
-      });
-    assert.include(fill(https!.env), `username=x-access-token\npassword=${token}\n`);
+    const git = yield* GitVcsDriver.GitVcsDriver;
+    const fill = yield* git.execute({
+      operation: "test.credentialFill",
+      cwd: yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
+        prefix: "t3-credential-fill-",
+      }),
+      args: ["credential", "fill"],
+      stdin: "protocol=https\nhost=github.com\n\n",
+      env: {
+        ...https!.env,
+        GIT_CONFIG_GLOBAL: "/dev/null",
+        GIT_CONFIG_NOSYSTEM: "1",
+        GIT_TERMINAL_PROMPT: "0",
+      },
+    });
+    assert.include(fill.stdout, `username=x-access-token\npassword=${token}\n`);
     assert.isFalse(Object.values(ssh!.env).some((value) => value?.includes(token)));
-  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  }).pipe(
+    Effect.provide(
+      GitVcsDriver.layer.pipe(
+        Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-credential-config-" })),
+        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      ),
+    ),
+  ),
 );
 
 it.effect.each(["--bare", "source.git"])(

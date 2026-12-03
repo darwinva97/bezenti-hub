@@ -1,4 +1,6 @@
-import { SourceControlProviderKind } from "@t3tools/contracts";
+import * as NodeChildProcess from "node:child_process";
+
+import { DEFAULT_SERVER_SETTINGS, SourceControlProviderKind } from "@t3tools/contracts";
 import * as NodePath from "@effect/platform-node/NodePath";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -18,6 +20,7 @@ import {
 
 import * as ServerConfig from "../config.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import type * as SourceControlProvider from "@t3tools/source-control-core/server/SourceControlProvider";
 import * as SourceControlProviderRegistry from "./SourceControlProviderRegistry.ts";
 import * as SourceControlRepositoryService from "./SourceControlRepositoryService.ts";
@@ -64,8 +67,22 @@ function layer(input: {
   readonly provider?: SourceControlProvider.SourceControlProvider["Service"];
   readonly git?: Partial<GitVcsDriver.GitVcsDriver["Service"]>;
   readonly fileSystem?: FileSystem.FileSystem;
+  readonly sourceControlHosts?: Record<string, unknown>;
 }) {
+  const settings = Effect.succeed({
+    ...DEFAULT_SERVER_SETTINGS,
+    sourceControlHosts: input.sourceControlHosts ?? {},
+  });
   const layerService = SourceControlRepositoryService.layer.pipe(
+    Layer.provide(
+      Layer.mock(SourceControlHost.SourceControlHost)({
+        settings: {
+          get: settings,
+          getWithSecrets: () => settings,
+          update: () => Effect.die("unexpected settings update"),
+        },
+      }),
+    ),
     Layer.provide(
       Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
         resolveLink: () => undefined,
@@ -192,6 +209,59 @@ it.effect("clones a looked-up repository after creating missing parent directori
         }),
       ),
     );
+  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect("answers git's HTTPS credential request with the host token saved in Settings", () =>
+  Effect.gen(function* () {
+    const token = "saved-settings-token";
+    const clones: Array<{ args: ReadonlyArray<string>; env: NodeJS.ProcessEnv }> = [];
+    const execute = (input: GitVcsDriver.ExecuteGitInput) =>
+      Effect.sync(() => {
+        clones.push({ args: input.args, env: input.env ?? {} });
+        return processOutput();
+      });
+    const clone = (protocol: "https" | "ssh") =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const parent = yield* fs.makeTempDirectoryScoped({ prefix: "t3-clone-token-" });
+        const service = yield* SourceControlRepositoryService.SourceControlRepositoryService;
+        yield* service.cloneRepository({
+          provider: SourceControlProviderKind.make("github"),
+          repository: "octocat/t3code",
+          destinationPath: path.join(parent, "t3code"),
+          protocol,
+        });
+      }).pipe(
+        Effect.provide(
+          layer({
+            git: { execute },
+            sourceControlHosts: { github: { tokens: { "github.com": token } } },
+          }),
+        ),
+      );
+    yield* clone("https");
+    yield* clone("ssh");
+
+    const [https, ssh] = clones;
+    assert.isFalse(https!.args.some((arg) => arg.includes(token)));
+    // A machine with no config or helper of its own: only this run's environment answers.
+    const fill = (env: NodeJS.ProcessEnv) =>
+      NodeChildProcess.execFileSync("git", ["credential", "fill"], {
+        input: "protocol=https\nhost=github.com\n\n",
+        env: {
+          ...process.env,
+          ...env,
+          GIT_CONFIG_GLOBAL: "/dev/null",
+          GIT_CONFIG_NOSYSTEM: "1",
+          GIT_TERMINAL_PROMPT: "0",
+        },
+        encoding: "utf8",
+        stdio: ["pipe", "pipe", "ignore"],
+      });
+    assert.include(fill(https!.env), `username=x-access-token\npassword=${token}\n`);
+    assert.isFalse(Object.values(ssh!.env).some((value) => value?.includes(token)));
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 

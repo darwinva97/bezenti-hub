@@ -410,6 +410,16 @@ export interface UnknownRemoteVerdict {
   readonly settled: boolean;
 }
 
+/** What a CLI's own logins say about a remote no host recognised. */
+export function refineUnknownRemoteWithCli(input: {
+  readonly spec: SourceControlCliDiscoverySpec;
+  readonly process: SourceControlHost.SourceControlHost["Service"]["process"];
+  readonly cwd: string;
+  readonly context: SourceControlProvider.SourceControlProviderContext;
+}): Effect.Effect<SourceControlProviderInfo | null, Cause.YieldableError> {
+  return refineWithSpec(input);
+}
+
 function refineWithSpec(input: {
   readonly spec: SourceControlProviderDiscoverySpec;
   readonly process: SourceControlHost.SourceControlHost["Service"]["process"];

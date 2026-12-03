@@ -10,7 +10,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
-import { VcsProcessSpawnError } from "@t3tools/contracts";
+import { DEFAULT_SERVER_SETTINGS, VcsProcessSpawnError } from "@t3tools/contracts";
 import { firstNonEmptyLine } from "@t3tools/source-control-core/server/discovery";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
@@ -94,6 +94,152 @@ it.effect("reads clone URLs on the given host rather than the checkout's", () =>
             assert.deepStrictEqual(input.args, ["--host", "https://forgejo.test", "whoami"]);
             return Effect.succeed(processOutput(""));
           },
+        },
+      }),
+    ),
+  );
+});
+
+const SAVED_TOKEN = "forgejo-saved-in-settings";
+const savedTokenSettings = (token = SAVED_TOKEN) => ({
+  ...DEFAULT_SERVER_SETTINGS,
+  sourceControlHosts: { forgejo: { tokens: { "forgejo.test": token } } },
+});
+
+it.effect("calls the Forgejo API with the token saved in Settings, before any CLI login", () => {
+  const requests: Array<{ readonly url: string; readonly authorization: string | undefined }> = [];
+  const commands: string[] = [];
+  const client = HttpClient.make((request) => {
+    requests.push({ url: request.url, authorization: request.headers.authorization });
+    return Effect.succeed(
+      HttpClientResponse.fromWeb(
+        request,
+        request.headers.authorization === "token forgejo-rotated"
+          ? new Response(
+              encodeJson({
+                full_name: "maria/project",
+                clone_url: "https://forgejo.test/maria/project.git",
+                ssh_url: "git@forgejo.test:maria/project.git",
+              }),
+            )
+          : new Response("", { status: 401 }),
+      ),
+    );
+  });
+  return Effect.gen(function* () {
+    const provider = yield* ForgejoSourceControlProvider.make.pipe(
+      Effect.provideServiceEffect(ForgejoCli.ForgejoCli, ForgejoCli.make),
+    );
+    const refused = yield* provider
+      .getRepositoryCloneUrls({ cwd: "/repo", repository: "maria/project", host: "forgejo.test" })
+      .pipe(Effect.flip);
+    assert.include(refused.detail, "Settings");
+    assert.notInclude(`${refused.message} ${JSON.stringify(refused)}`, SAVED_TOKEN);
+
+    // A replaced token counts on the next call, without a restart.
+    const settings = yield* TestSourceControlHost.TestSourceControlHostSettings;
+    yield* settings.update({
+      sourceControlHosts: { forgejo: { tokens: { "forgejo.test": "forgejo-rotated" } } },
+    });
+    const cloneUrls = yield* provider.getRepositoryCloneUrls({
+      cwd: "/repo",
+      repository: "maria/project",
+      host: "forgejo.test",
+    });
+    assert.strictEqual(cloneUrls.url, "https://forgejo.test/maria/project.git");
+    assert.deepStrictEqual(requests, [
+      {
+        url: "https://forgejo.test/api/v1/repos/maria/project",
+        authorization: `token ${SAVED_TOKEN}`,
+      },
+      {
+        url: "https://forgejo.test/api/v1/repos/maria/project",
+        authorization: "token forgejo-rotated",
+      },
+    ]);
+    assert.deepStrictEqual(
+      commands.filter((command) => command !== "git"),
+      [],
+    );
+  }).pipe(
+    Effect.provideService(HttpClient.HttpClient, client),
+    Effect.provideService(
+      FileSystem.FileSystem,
+      FileSystem.makeNoop({
+        exists: () => Effect.succeed(true),
+        readFileString: () =>
+          Effect.succeed(
+            encodeJson({ hosts: { "forgejo.test": { type: "Application", token: "fj-token" } } }),
+          ),
+      }),
+    ),
+    Effect.provide(
+      TestSourceControlHost.layer({
+        settings: savedTokenSettings(),
+        process: {
+          run: (input) => {
+            commands.push(input.command);
+            return Effect.succeed(
+              processOutput(
+                input.command === "git"
+                  ? "origin\thttps://forgejo.test/maria/project.git (fetch)"
+                  : "",
+              ),
+            );
+          },
+        },
+      }),
+    ),
+  );
+});
+
+it.effect("discovers the Forgejo account of the token saved in Settings without showing it", () => {
+  const client = HttpClient.make((request) =>
+    Effect.succeed(
+      HttpClientResponse.fromWeb(
+        request,
+        request.url === "https://forgejo.test/api/v1/user" &&
+          request.headers.authorization === `token ${SAVED_TOKEN}`
+          ? new Response(encodeJson({ login: "maria" }))
+          : new Response("", { status: 401 }),
+      ),
+    ),
+  );
+  return Effect.gen(function* () {
+    const discovery = yield* ForgejoSourceControlProvider.makeDiscovery.pipe(
+      Effect.provideServiceEffect(ForgejoCli.ForgejoCli, ForgejoCli.make),
+    );
+    assert.strictEqual(discovery.type, "managed-cli");
+    if (discovery.type !== "managed-cli") return;
+    const item = yield* discovery.probe("/repo");
+    assert.strictEqual(item.status, "available");
+    assert.strictEqual(item.auth.status, "authenticated");
+    assert.deepStrictEqual(item.auth.account, Option.some("maria"));
+    assert.deepStrictEqual(item.auth.host, Option.some("forgejo.test"));
+    assert.strictEqual(item.auth.credentialSource, "settings");
+    assert.notInclude(JSON.stringify(item), SAVED_TOKEN);
+  }).pipe(
+    Effect.provideService(HttpClient.HttpClient, client),
+    Effect.provideService(HostProcess.HomeDirectory, "/home/maria"),
+    Effect.provideService(
+      FileSystem.FileSystem,
+      FileSystem.makeNoop({ exists: () => Effect.succeed(false) }),
+    ),
+    Effect.provide(
+      TestSourceControlHost.layer({
+        settings: savedTokenSettings(),
+        process: {
+          run: (input) =>
+            input.command === "git"
+              ? Effect.succeed(processOutput("https://forgejo.test/maria/project.git\n"))
+              : Effect.fail(
+                  new VcsProcessSpawnError({
+                    operation: input.operation,
+                    command: input.command,
+                    cwd: input.cwd,
+                    cause: new Error("missing"),
+                  }),
+                ),
         },
       }),
     ),

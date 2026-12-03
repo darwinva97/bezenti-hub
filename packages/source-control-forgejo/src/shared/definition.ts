@@ -1,10 +1,11 @@
-import { SourceControlProviderKind } from "@t3tools/contracts";
+import { makeProviderSettingsSchema, SourceControlProviderKind } from "@t3tools/contracts";
 import {
   buildCommitUrl,
   changeRequestUrlBelow,
   type ChangeRequestHostIdentity,
   type ChangeRequestProjectIdentity,
   defineSourceControl,
+  hostCredentialSettingsFields,
   isChangeRequestAuthorityOfProject,
   isChangeRequestInProjectRepository,
   isChangeRequestOnProjectHost,
@@ -24,6 +25,8 @@ const CHANGE_REQUEST_PATH = /^\/([^/]+(?:\/[^/]+)+)\/pulls\/(\d+)(?:\/|$)/u;
 const COMMIT_PATH = /^\/([^/]+(?:\/[^/]+)+)\/commit\/([0-9a-f]+)\/?$/iu;
 
 const KIND = SourceControlProviderKind.make("forgejo");
+
+export const settings = makeProviderSettingsSchema(hostCredentialSettingsFields);
 
 const changeRequestHeadRef = (number: number) => `refs/pull/${number}/head`;
 
@@ -60,6 +63,14 @@ export const definition = defineSourceControl({
   pickerLabel: "Forgejo / Gitea",
   icon,
   searchKeywords: ["gitea", "tea", "codeberg"],
+  // The server calls the API itself with a saved token; no environment variable is read.
+  credentials: {
+    cliName: "tea",
+    cliLabel: "Gitea CLI",
+    loginCommand: "tea login add",
+    tokenAccess: "the read:user, write:repository and write:issue scopes",
+    newTokenUrl: (host) => `https://${host}/user/settings/applications`,
+  },
   changeRequest: {
     shortLabel: "PR",
     shortLabelWithArticle: "a PR",
@@ -137,4 +148,5 @@ export const definition = defineSourceControl({
       (!mount || link.repository.toLowerCase().startsWith(`${mount.toLowerCase()}/`))
     );
   },
+  settings,
 });

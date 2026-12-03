@@ -1,8 +1,9 @@
-import { SourceControlProviderKind } from "@t3tools/contracts";
+import { makeProviderSettingsSchema, SourceControlProviderKind } from "@t3tools/contracts";
 import {
   buildCommitUrl,
   changeRequestUrlBelow,
   defineSourceControl,
+  hostCredentialSettingsFields,
   isChangeRequestInProjectRepository,
   isChangeRequestOnProjectHost,
   parseChangeRequestPath,
@@ -22,11 +23,21 @@ const COMMIT_PATH = /^\/([^/]+(?:\/[^/]+)+)\/-\/commit\/([0-9a-f]+)\/?$/iu;
 
 const KIND = SourceControlProviderKind.make("gitlab");
 
+export const settings = makeProviderSettingsSchema(hostCredentialSettingsFields);
+
 export const definition = defineSourceControl({
   kind: KIND,
   label: "GitLab",
   pickerLabel: "GitLab",
   icon,
+  credentials: {
+    cliName: "glab",
+    cliLabel: "GitLab CLI",
+    loginCommand: "glab auth login",
+    tokenEnvVar: "GITLAB_TOKEN",
+    tokenAccess: "the api scope",
+    newTokenUrl: (host) => `https://${host}/-/user_settings/personal_access_tokens`,
+  },
   changeRequest: {
     shortLabel: "MR",
     shortLabelWithArticle: "an MR",
@@ -78,4 +89,5 @@ export const definition = defineSourceControl({
     isChangeRequestInProjectRepository(projectChangeRequestHost(identity, KIND), identity, link),
   canReadChangeRequestOnHost: (identity, link) =>
     isChangeRequestOnProjectHost(projectChangeRequestHost(identity, KIND), identity, link),
+  settings,
 });

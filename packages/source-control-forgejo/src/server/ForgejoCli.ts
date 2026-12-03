@@ -5,6 +5,7 @@ import * as Schema from "effect/Schema";
 import * as Result from "effect/Result";
 import * as Clock from "effect/Clock";
 import * as FileSystem from "effect/FileSystem";
+import * as Redacted from "effect/Redacted";
 import * as Semaphore from "effect/Semaphore";
 // @effect-diagnostics-next-line nodeBuiltinImport:off - fj storage paths use explicit Windows and POSIX layouts, independently of this process's platform.
 import * as NodePath from "node:path";
@@ -12,6 +13,7 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 import { decodeJsonResult } from "@t3tools/shared/schemaJson";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { readSavedHostTokens } from "@t3tools/source-control-core/server/hostTokens";
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import { collectUint8StreamText } from "@t3tools/provider-core/server/collectStreamText";
 import type { SourceControlProviderContext } from "@t3tools/source-control-core/server/SourceControlProvider";
@@ -119,6 +121,8 @@ export interface ForgejoRepositoryInput {
 
 export interface ForgejoRepository {
   readonly command?: "fj" | "tea";
+  /** Set when the server calls the API with the token saved in Settings for `login`, its host. */
+  readonly credential?: "settings";
   readonly login: string;
   readonly repository: string;
   readonly baseUrl: string;
@@ -218,8 +222,12 @@ export function matchForgejoLogin(
       : undefined;
 }
 
+const SAVED_TOKEN_REFUSED =
+  "Forgejo refused the token saved in Settings → Source Control. Replace or remove it there.";
+
 export const make = Effect.gen(function* () {
-  const { process } = yield* SourceControlHost.SourceControlHost;
+  const sourceControlHost = yield* SourceControlHost.SourceControlHost;
+  const { process } = sourceControlHost;
   const fileSystem = yield* FileSystem.FileSystem;
   const httpClient = yield* HttpClient.HttpClient;
   const authLock = yield* Semaphore.make(1);
@@ -350,6 +358,7 @@ export const make = Effect.gen(function* () {
       readonly path: string;
       readonly method?: ForgejoApiInput["method"];
       readonly body?: string;
+      readonly savedToken?: boolean;
     }) {
       const base = new URL(`${input.baseUrl}/api/v1/`);
       const url = new URL(input.path, base);
@@ -392,9 +401,11 @@ export const make = Effect.gen(function* () {
           ? redirectedDetail(response.headers.location, input.baseUrl)
           : status === 404
             ? "Forgejo repository or pull request was not found."
-            : body.text
-              ? `Forgejo API request failed (HTTP ${status}): ${body.text}`
-              : `Forgejo API request failed (HTTP ${status}). Check this server's fj credentials and permissions.`;
+            : input.savedToken && (status === 401 || status === 403)
+              ? SAVED_TOKEN_REFUSED
+              : body.text
+                ? `Forgejo API request failed (HTTP ${status}): ${body.text}`
+                : `Forgejo API request failed (HTTP ${status}). Check this server's fj credentials and permissions.`;
         return yield* new ForgejoCliError({
           command: "fj",
           cwd: input.cwd,
@@ -496,6 +507,41 @@ export const make = Effect.gen(function* () {
     return user.success.login;
   });
 
+  const savedToken = Effect.fn("ForgejoCli.savedToken")(function* (cwd: string, host: string) {
+    const saved = (yield* readSavedHostTokens(sourceControlHost, "forgejo")).get(host);
+    if (saved === undefined)
+      return yield* new ForgejoCliError({
+        command: "fj",
+        cwd,
+        reason: "authentication",
+        detail: "The token saved in Settings for this server was removed.",
+      });
+    return Redacted.value(saved.token);
+  });
+
+  const savedTokenAccount = Effect.fn("ForgejoCli.savedTokenAccount")(function* (
+    cwd: string,
+    host: string,
+    baseUrl: string,
+  ) {
+    const currentUser = yield* requestFj({
+      cwd,
+      baseUrl,
+      token: yield* savedToken(cwd, host),
+      path: "user",
+      savedToken: true,
+    });
+    const user = decodeJsonResult(Schema.Struct({ login: Schema.String }))(currentUser.stdout);
+    if (Result.isFailure(user) || !user.success.login.trim())
+      return yield* new ForgejoCliError({
+        command: "fj",
+        cwd,
+        reason: "invalid-response",
+        detail: "Forgejo returned an invalid account response.",
+      });
+    return user.success.login;
+  });
+
   const resolveTarget = Effect.fn("ForgejoCli.resolveTarget")(function* (
     input: ForgejoRepositoryInput,
     hostOnly = false,
@@ -567,12 +613,58 @@ export const make = Effect.gen(function* () {
         path: remote?.path ?? "",
       };
     const schemeRemoteUrl = remote?.ssh ? input.context?.provider.baseUrl : remoteUrl;
+    const requestedHost = input.host ?? input.context?.requestedHost;
+    const tokens = yield* readSavedHostTokens(sourceControlHost, "forgejo");
+    const savedHost = [
+      input.host,
+      remote?.ssh ? requestedHost : undefined,
+      remote?.host,
+      remote?.hostname,
+    ].find((host) => host !== undefined && tokens.has(host.toLowerCase()));
+    if (savedHost !== undefined) {
+      const host = savedHost.toLowerCase();
+      const scheme =
+        !remote?.ssh && remote?.host === host && /^http:\/\//i.test(schemeRemoteUrl ?? "")
+          ? "http"
+          : "https";
+      const baseUrl = `${scheme}://${host}`;
+      if (hostOnly)
+        return {
+          command: "fj" as const,
+          credential: "settings" as const,
+          login: host,
+          repository: "",
+          baseUrl,
+        };
+      const path =
+        referenceRemote?.path ??
+        (input.repository && !parseForgejoRemote(input.repository)
+          ? input.repository
+          : remote?.path) ??
+        "";
+      const repositoryPath = path.replace(/\/pulls\/\d+.*$/, "").replace(/\.git$/, "");
+      const repository = repositoryPath.includes("/")
+        ? repositoryPath
+        : `${yield* savedTokenAccount(input.cwd, host, baseUrl)}/${repositoryPath}`;
+      if (!/^[^/\s]+\/[^/\s]+$/.test(repository))
+        return yield* new ForgejoCliError({
+          command: "fj",
+          cwd: input.cwd,
+          detail: "Specify a Forgejo repository as owner/repository or its full server URL.",
+        });
+      return {
+        command: "fj" as const,
+        credential: "settings" as const,
+        login: host,
+        repository,
+        baseUrl,
+      };
+    }
     const fjLogins = yield* listLogins({
       cwd: input.cwd,
       command: "fj",
       ...(schemeRemoteUrl ? { remoteUrl: schemeRemoteUrl } : {}),
     });
-    const requestedHost = input.host ?? input.context?.requestedHost;
     const matchHostOnly = hostOnly || (!!input.host && !remote?.path);
     const selectLogin = (logins: ReturnType<typeof parseForgejoLogins>) =>
       remote
@@ -676,6 +768,16 @@ export const make = Effect.gen(function* () {
         path = `repos/${repository.repository.split("/").map(encodeURIComponent).join("/")}${path.slice(prefix.length)}`;
       }
     }
+    if (repository.credential === "settings")
+      return yield* requestFj({
+        cwd: input.cwd,
+        baseUrl: repository.baseUrl,
+        token: yield* savedToken(input.cwd, repository.login),
+        path,
+        savedToken: true,
+        ...(input.method === undefined ? {} : { method: input.method }),
+        ...(stdin === undefined ? {} : { body: stdin }),
+      });
     if (repository.command === "fj") {
       const token = (yield* readKeys(input.cwd)).hosts[repository.login]?.token;
       if (!token)

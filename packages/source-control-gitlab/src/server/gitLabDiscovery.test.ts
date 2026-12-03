@@ -6,6 +6,8 @@ import {
   probeSourceControlProvider,
   refineUnknownRemoteProvider,
 } from "@t3tools/source-control-core/server/discovery";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
+import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import { processOutput } from "@t3tools/source-control-testing/TestSourceControlHost";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import { assert, it } from "@effect/vitest";
@@ -167,3 +169,50 @@ self-hosted.example.test
     assert.strictEqual(verdict.settled, true);
   }),
 );
+
+it.effect("reports the GitLab token saved in Settings without showing it", () => {
+  const token = "glpat-saved-in-settings";
+  const runs: Array<{ readonly args: ReadonlyArray<string>; readonly env: unknown }> = [];
+  return Effect.gen(function* () {
+    const discovery = yield* GitLabSourceControlProvider.makeDiscovery;
+    const item = yield* probeSourceControlProvider({
+      spec: discovery,
+      cwd: "/repo",
+      process: { run: () => Effect.die("discovery runs through the host") },
+    });
+    assert.strictEqual(item.status, "available");
+    assert.strictEqual(item.auth.status, "authenticated");
+    assert.deepStrictEqual(item.auth.account, Option.some("saved-user"));
+    assert.deepStrictEqual(item.auth.host, Option.some("gitlab.example.test"));
+    assert.strictEqual(item.auth.credentialSource, "settings");
+    assert.notInclude(JSON.stringify(item), token);
+    assert.deepStrictEqual(runs.find((run) => run.args.join(" ") === "api user")?.env, {
+      GITLAB_HOST: "gitlab.example.test",
+      GITLAB_TOKEN: token,
+    });
+  }).pipe(
+    Effect.provide(
+      TestSourceControlHost.layer({
+        settings: {
+          ...DEFAULT_SERVER_SETTINGS,
+          sourceControlHosts: { gitlab: { tokens: { "gitlab.example.test": token } } },
+        },
+        process: {
+          run: (input) => {
+            runs.push({ args: input.args, env: input.env });
+            if (input.command === "git") return Effect.succeed(processOutput(""));
+            if (input.args[0] === "--version")
+              return Effect.succeed(processOutput("glab 1.133.0\n"));
+            if (input.args[0] === "api")
+              return Effect.succeed(processOutput('{"username":"saved-user"}'));
+            return Effect.succeed(
+              processOutput("No GitLab instances have been authenticated with glab.", {
+                exitCode: ChildProcessSpawner.ExitCode(1),
+              }),
+            );
+          },
+        },
+      }),
+    ),
+  );
+});

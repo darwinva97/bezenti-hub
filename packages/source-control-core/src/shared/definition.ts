@@ -177,7 +177,7 @@ export interface SourceControlHostCredentials {
   readonly cliLabel: string;
   readonly loginCommand: string;
   /** The variable the server reads a token from, which a saved token takes precedence over. */
-  readonly tokenEnvVar: string;
+  readonly tokenEnvVar?: string;
   /** What a token must be granted, completing "Give it …". */
   readonly tokenAccess: string;
   readonly newTokenUrl: (host: string) => string;

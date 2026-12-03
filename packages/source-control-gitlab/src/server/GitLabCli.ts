@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type * as DateTime from "effect/DateTime";
@@ -14,7 +15,9 @@ import {
   type VcsProcessExitFailureKind,
 } from "@t3tools/contracts";
 
+import { readSavedHostTokens } from "@t3tools/source-control-core/server/hostTokens";
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
+import { parseGitRemoteHost } from "@t3tools/source-control-core/shared/definition";
 import {
   decodeGitLabMergeRequestJson,
   decodeGitLabMergeRequestListJson,
@@ -51,10 +54,12 @@ export class GitLabCliUnavailableError extends Schema.TaggedError<GitLabCliUnava
 
 export class GitLabCliAuthenticationError extends Schema.TaggedError<GitLabCliAuthenticationError>()(
   "GitLabCliAuthenticationError",
-  gitLabCliExecutionErrorContext,
+  { ...gitLabCliExecutionErrorContext, savedToken: Schema.optional(Schema.Boolean) },
 ) {
   get detail(): string {
-    return "GitLab CLI is not authenticated. Run `glab auth login` and retry.";
+    return this.savedToken
+      ? "GitLab refused the token saved in Settings → Source Control. Replace or remove it there."
+      : "GitLab CLI is not authenticated. Run `glab auth login` and retry.";
   }
 
   override get message(): string {
@@ -428,27 +433,77 @@ const classifyGlabFailure = (stderr: string): VcsProcessExitFailureKind | null =
 
 /** @public */
 export const make = Effect.gen(function* () {
-  const { process } = yield* SourceControlHost.SourceControlHost;
+  const sourceControlHost = yield* SourceControlHost.SourceControlHost;
+  const { process } = sourceControlHost;
+
+  const checkoutHost = (cwd: string) =>
+    process
+      .run({
+        operation: "GitLabCli.checkoutHost",
+        command: "git",
+        args: ["remote", "get-url", "origin"],
+        cwd,
+        allowNonZeroExit: true,
+        timeoutMs: 5_000,
+        maxOutputBytes: 8_000,
+      })
+      .pipe(
+        Effect.map((result) => parseGitRemoteHost(result.stdout)?.host),
+        Effect.orElseSucceed(() => undefined),
+      );
+
+  /**
+   * A token saved in Settings for the host glab talks to goes only into that run's environment,
+   * paired with `GITLAB_HOST` so glab cannot send it to another host.
+   */
+  const environment = Effect.fn("GitLabCli.environment")(function* (
+    input: Parameters<GitLabCli["Service"]["execute"]>[0],
+  ) {
+    const tokens = yield* readSavedHostTokens(sourceControlHost, "gitlab");
+    const host = input.host ?? (tokens.size === 0 ? undefined : yield* checkoutHost(input.cwd));
+    const saved = host === undefined ? undefined : tokens.get(host.toLowerCase());
+    if (host === undefined || (saved === undefined && input.host === undefined)) return undefined;
+    // glab may otherwise prefer a different checkout remote.
+    return saved === undefined
+      ? { GITLAB_HOST: host }
+      : { GITLAB_HOST: host, GITLAB_TOKEN: Redacted.value(saved.token) };
+  });
 
   const run = (
     input: Parameters<GitLabCli["Service"]["execute"]>[0],
     mapError: (error: VcsError) => GitLabCliError,
   ) =>
-    process
-      .run({
-        operation: "GitLabCli.execute",
-        command: "glab",
-        args: input.args,
-        cwd: input.cwd,
-        // glab may otherwise prefer a different checkout remote.
-        ...(input.host === undefined ? {} : { env: { GITLAB_HOST: input.host } }),
-        classifyFailure: classifyGlabFailure,
-        notFoundDetail: "Merge request not found.",
-        timeoutMs: input.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-        ...(input.stdin === undefined ? {} : { stdin: input.stdin }),
-        ...(input.maxOutputBytes === undefined ? {} : { maxOutputBytes: input.maxOutputBytes }),
-      })
-      .pipe(Effect.mapError(mapError));
+    environment(input).pipe(
+      Effect.flatMap((env) =>
+        process
+          .run({
+            operation: "GitLabCli.execute",
+            command: "glab",
+            args: input.args,
+            cwd: input.cwd,
+            ...(env === undefined ? {} : { env }),
+            classifyFailure: classifyGlabFailure,
+            notFoundDetail: "Merge request not found.",
+            timeoutMs: input.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+            ...(input.stdin === undefined ? {} : { stdin: input.stdin }),
+            ...(input.maxOutputBytes === undefined ? {} : { maxOutputBytes: input.maxOutputBytes }),
+          })
+          .pipe(
+            Effect.mapError(mapError),
+            Effect.mapError((error) =>
+              env?.GITLAB_TOKEN !== undefined && error._tag === "GitLabCliAuthenticationError"
+                ? new GitLabCliAuthenticationError({
+                    operation: error.operation,
+                    command: error.command,
+                    cwd: error.cwd,
+                    cause: error.cause,
+                    savedToken: true,
+                  })
+                : error,
+            ),
+          ),
+      ),
+    );
 
   const execute: GitLabCli["Service"]["execute"] = (input) =>
     run(input, (error) =>

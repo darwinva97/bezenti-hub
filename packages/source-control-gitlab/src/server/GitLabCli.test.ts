@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { ChildProcessSpawner } from "effect/process";
 
-import { VcsProcessExitError } from "@t3tools/contracts";
+import { DEFAULT_SERVER_SETTINGS, VcsProcessExitError } from "@t3tools/contracts";
 
 import type * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
@@ -239,6 +239,101 @@ layer("GitLabCli.layer", (it) => {
 
       assert.strictEqual(error._tag, "GitLabCliRateLimitError");
       assert.strictEqual(error.cause, cause);
+    }),
+  );
+});
+
+const SAVED_TOKEN = "glpat-saved-in-settings";
+const savedTokenRun = vi.fn<SourceControlHost.SourceControlHost["Service"]["process"]["run"]>();
+const savedTokenLayer = it.layer(
+  GitLabCli.layer.pipe(
+    Layer.provideMerge(
+      TestSourceControlHost.layer({
+        settings: {
+          ...DEFAULT_SERVER_SETTINGS,
+          sourceControlHosts: { gitlab: { tokens: { "gitlab.example.test": SAVED_TOKEN } } },
+        },
+        process: { run: savedTokenRun },
+      }),
+    ),
+  ),
+);
+
+afterEach(() => {
+  savedTokenRun.mockReset();
+});
+
+savedTokenLayer("GitLabCli with a token saved in Settings", (it) => {
+  it.effect("hands glab the saved token only for its host, through its environment", () =>
+    Effect.gen(function* () {
+      savedTokenRun.mockImplementation((input) =>
+        Effect.succeed(
+          input.command === "git"
+            ? processOutput("https://gitlab.example.test/group/project.git\n")
+            : processOutput("{}"),
+        ),
+      );
+      const glab = yield* GitLabCli.GitLabCli;
+      yield* glab.execute({ cwd: "/repo", host: "gitlab.example.test", args: ["api", "user"] });
+      yield* glab.execute({ cwd: "/repo", host: "gitlab.com", args: ["api", "user"] });
+      // Without a host, glab answers for the checkout's remote, so the token follows it.
+      yield* glab.execute({ cwd: "/repo", args: ["api", "user"] });
+
+      const glabRuns = savedTokenRun.mock.calls
+        .map(([input]) => input)
+        .filter((input) => input.command === "glab");
+      assert.deepStrictEqual(
+        glabRuns.map((input) => input.env),
+        [
+          { GITLAB_HOST: "gitlab.example.test", GITLAB_TOKEN: SAVED_TOKEN },
+          { GITLAB_HOST: "gitlab.com" },
+          { GITLAB_HOST: "gitlab.example.test", GITLAB_TOKEN: SAVED_TOKEN },
+        ],
+      );
+      for (const input of glabRuns) assert.notInclude(input.args.join(" "), SAVED_TOKEN);
+    }),
+  );
+
+  it.effect("reads the saved token again on each run, so a replaced one counts at once", () =>
+    Effect.gen(function* () {
+      savedTokenRun.mockReturnValue(Effect.succeed(processOutput("{}")));
+      const glab = yield* GitLabCli.GitLabCli;
+      const settings = yield* TestSourceControlHost.TestSourceControlHostSettings;
+      yield* settings.update({
+        sourceControlHosts: { gitlab: { tokens: { "gitlab.example.test": "glpat-rotated" } } },
+      });
+      yield* glab.execute({ cwd: "/repo", host: "gitlab.example.test", args: ["api", "user"] });
+      assert.deepStrictEqual(savedTokenRun.mock.calls.at(-1)?.[0].env, {
+        GITLAB_HOST: "gitlab.example.test",
+        GITLAB_TOKEN: "glpat-rotated",
+      });
+      yield* settings.update({
+        sourceControlHosts: { gitlab: { tokens: { "gitlab.example.test": SAVED_TOKEN } } },
+      });
+    }),
+  );
+
+  it.effect("keeps the saved token out of a refused run's error", () =>
+    Effect.gen(function* () {
+      savedTokenRun.mockReturnValueOnce(
+        Effect.fail(
+          new VcsProcessExitError({
+            operation: "GitLabCli.execute",
+            command: "glab",
+            cwd: "/repo",
+            exitCode: 1,
+            detail: "401 Unauthorized",
+            failureKind: "authentication",
+          }),
+        ),
+      );
+      const glab = yield* GitLabCli.GitLabCli;
+      const error = yield* glab
+        .execute({ cwd: "/repo", host: "gitlab.example.test", args: ["api", "user"] })
+        .pipe(Effect.flip);
+      assert.strictEqual(error._tag, "GitLabCliAuthenticationError");
+      assert.include(error.detail, "Settings");
+      assert.notInclude(`${error.message} ${JSON.stringify(error)}`, SAVED_TOKEN);
     }),
   );
 });

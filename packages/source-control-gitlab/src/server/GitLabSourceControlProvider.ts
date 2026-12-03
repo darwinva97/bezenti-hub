@@ -2,6 +2,7 @@ import { SourceControlProviderKind } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
 import { SourceControlProviderError, type ChangeRequest } from "@t3tools/contracts";
 import {
   parseGitRemoteHost,
@@ -17,11 +18,15 @@ import {
   firstSafeAuthLine,
   matchFirst,
   parseCliHost,
+  probeSourceControlProvider,
   providerAuth,
+  refineUnknownRemoteWithCli,
   type SourceControlAuthProbeInput,
   type SourceControlCliDiscoverySpec,
+  type SourceControlManagedCliDiscoverySpec,
   type SourceControlUnknownRemoteRefinementInput,
 } from "@t3tools/source-control-core/server/discovery";
+import { readSavedHostTokens } from "@t3tools/source-control-core/server/hostTokens";
 import { findAuthenticatedGitLabHost, parseGitLabAuthStatusHosts } from "./gitLabAuthStatus.ts";
 
 const decodeLinkSubject = Schema.decodeUnknownEffect(
@@ -166,6 +171,94 @@ export const discovery = {
   installHint:
     "Install the GitLab command-line tool (`glab`) from https://gitlab.com/gitlab-org/cli or your package manager (for example `brew install glab`).",
 } satisfies SourceControlCliDiscoverySpec;
+
+const decodeViewer = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ username: Schema.String })),
+);
+
+/** A token saved in Settings outranks the glab login, so discovery reports what it signs in as. */
+export const makeDiscovery = Effect.gen(function* () {
+  const sourceControlHost = yield* SourceControlHost.SourceControlHost;
+  const { process } = sourceControlHost;
+  return {
+    type: "managed-cli",
+    kind: discovery.kind,
+    label: discovery.label,
+    installHint: discovery.installHint,
+    probe: Effect.fn("GitLabSourceControlProvider.discovery")(function* (cwd: string) {
+      const cli = yield* probeSourceControlProvider({ cwd, process, spec: discovery });
+      const tokens = yield* readSavedHostTokens(sourceControlHost, "gitlab");
+      if (cli.status !== "available" || tokens.size === 0) return cli;
+      const remoteHost = yield* process
+        .run({
+          operation: "source-control.discovery.remote",
+          command: "git",
+          args: ["remote", "get-url", "origin"],
+          cwd,
+          allowNonZeroExit: true,
+          timeoutMs: 5_000,
+          maxOutputBytes: 8_000,
+        })
+        .pipe(
+          Effect.map((result) => parseGitRemoteHost(result.stdout)?.host),
+          Effect.orElseSucceed(() => undefined),
+        );
+      const host =
+        remoteHost !== undefined && tokens.has(remoteHost)
+          ? remoteHost
+          : tokens.has("gitlab.com")
+            ? "gitlab.com"
+            : [...tokens.keys()][0]!;
+      const saved = tokens.get(host)!;
+      const viewer = yield* process
+        .run({
+          operation: "source-control.discovery.saved-token",
+          command: "glab",
+          args: ["api", "user"],
+          cwd,
+          env: { GITLAB_HOST: host, GITLAB_TOKEN: Redacted.value(saved.token) },
+          timeoutMs: 5_000,
+          maxOutputBytes: 32_000,
+        })
+        .pipe(
+          Effect.map((result) => Option.getOrUndefined(decodeViewer(result.stdout))?.username),
+          Effect.orElseSucceed(() => undefined),
+        );
+      return {
+        ...cli,
+        auth: providerAuth({
+          ...(viewer === undefined
+            ? {
+                status: "unauthenticated" as const,
+                detail:
+                  "GitLab refused the token saved in Settings, or could not be reached. Replace or remove it in Settings → Source Control.",
+              }
+            : {
+                status: "authenticated" as const,
+                account: viewer,
+                detail:
+                  "Using the token saved in Settings; it overrides GITLAB_TOKEN and the glab login.",
+              }),
+          host,
+          credentialSource: saved.credentialSource,
+        }),
+      };
+    }),
+    refineUnknownRemote: Effect.fn("GitLabSourceControlProvider.refineUnknownRemote")(
+      function* (input) {
+        const host = parseGitRemoteHost(input.context.remoteUrl)?.host;
+        const tokens = yield* readSavedHostTokens(sourceControlHost, "gitlab");
+        if (host !== undefined && tokens.has(host))
+          return {
+            kind: SourceControlProviderKind.make("gitlab"),
+            name: "GitLab Self-Hosted",
+            baseUrl: input.context.provider.baseUrl,
+          };
+        return yield* refineUnknownRemoteWithCli({ ...input, spec: discovery, process });
+      },
+    ),
+  } satisfies SourceControlManagedCliDiscoverySpec;
+});
 
 export const make = Effect.gen(function* () {
   const gitlab = yield* GitLabCli.GitLabCli;

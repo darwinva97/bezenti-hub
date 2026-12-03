@@ -75,7 +75,7 @@ import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { formatRelativeTimeLabel, parseTimestampDate } from "../../timestampFormat";
 import type { SidebarThreadSummary } from "../../types";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { useThreadRolePermissions } from "../../state/currentSpace";
+import { useCurrentSpace, useThreadRolePermissions } from "../../state/currentSpace";
 import { openThreadTabInBackground } from "../../state/threadTabs";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
@@ -124,11 +124,14 @@ import { EnvironmentStatusDot } from "../EnvironmentStatusDot";
 import {
   ENVIRONMENT_STATUS_LABELS,
   NEEDS_ENVIRONMENT_LABEL,
+  ONLY_YOU_REACH_LABEL,
   PAUSED_OFFLINE_LABEL,
+  UNUSABLE_MACHINE_LABEL,
   activeEnvironmentLabel,
   threadEnvironmentState,
   useActiveEnvironment,
   useHasJoinedEnvironments,
+  useThreadFilesReach,
 } from "../../environments/primary/useHubEnvironments";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";
 
@@ -669,6 +672,12 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   const threadKey = scopedThreadKey(threadRef);
   const activeEnvironment = useActiveEnvironment(thread.activeEnvironmentId);
+  const viewerUserId = useCurrentSpace((state) => state.view?.userId ?? null);
+  const filesReach = useThreadFilesReach({
+    environmentId: thread.activeEnvironmentId,
+    spaceId: thread.spaceId,
+    viewerUserId,
+  });
   const hasJoinedEnvironments = useHasJoinedEnvironments();
   const canOperateThread = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
   // Pins, settling and snoozes are stored on the Thread for everyone: its creator's or an Admin's.
@@ -1039,15 +1048,25 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     activeEnvironment,
     threadRuntimeIsActive(thread.runtime),
   );
+  const reachLabel =
+    filesReach === "unusable"
+      ? UNUSABLE_MACHINE_LABEL
+      : filesReach === "only-you"
+        ? ONLY_YOU_REACH_LABEL
+        : null;
   const accessibility = resolveSidebarRowAccessibility({
     title:
       environmentState === "needs-environment"
         ? `${thread.title}, ${NEEDS_ENVIRONMENT_LABEL.toLowerCase()}`
         : shownEnvironment === null
-          ? thread.title
+          ? reachLabel === null
+            ? thread.title
+            : `${thread.title}, ${reachLabel.toLowerCase()}`
           : `${thread.title}, ${
               environmentState === "paused-offline" ? `${PAUSED_OFFLINE_LABEL.toLowerCase()}, ` : ""
-            }runs on ${activeEnvironmentLabel(shownEnvironment)}`,
+            }runs on ${activeEnvironmentLabel(shownEnvironment)}${
+              reachLabel === null ? "" : `, ${reachLabel.toLowerCase()}`
+            }`,
     statusLabel: topStatus?.label ?? null,
     projectDisplayName: props.projectDisplayName,
     isActive: props.isActive,
@@ -1092,25 +1111,40 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       {thread.title}
     </span>
   );
-  const title =
-    shownEnvironment === null || isRenaming ? (
+  const title = isRenaming ? (
+    titleText
+  ) : shownEnvironment === null ? (
+    reachLabel === null ? (
       titleText
     ) : (
       <>
         {titleText}
         <span
           aria-hidden
-          data-environment-status={shownEnvironment.status}
+          data-files-reach={filesReach}
           className="inline-flex shrink-0 items-center gap-1 truncate text-muted-foreground text-xs"
         >
-          <EnvironmentStatusDot status={shownEnvironment.status} />
-          {shownEnvironment.needsEnvironment ? NEEDS_ENVIRONMENT_LABEL : shownEnvironment.name}
-          {shownEnvironment.status === "online" || shownEnvironment.needsEnvironment
-            ? null
-            : ` · ${environmentState === "paused-offline" ? PAUSED_OFFLINE_LABEL : ENVIRONMENT_STATUS_LABELS[shownEnvironment.status]}`}
+          {reachLabel}
         </span>
       </>
-    );
+    )
+  ) : (
+    <>
+      {titleText}
+      <span
+        aria-hidden
+        data-environment-status={shownEnvironment.status}
+        className="inline-flex shrink-0 items-center gap-1 truncate text-muted-foreground text-xs"
+      >
+        <EnvironmentStatusDot status={shownEnvironment.status} />
+        {shownEnvironment.needsEnvironment ? NEEDS_ENVIRONMENT_LABEL : shownEnvironment.name}
+        {shownEnvironment.status === "online" || shownEnvironment.needsEnvironment
+          ? null
+          : ` · ${environmentState === "paused-offline" ? PAUSED_OFFLINE_LABEL : ENVIRONMENT_STATUS_LABELS[shownEnvironment.status]}`}
+        {reachLabel === null ? null : ` · ${reachLabel}`}
+      </span>
+    </>
+  );
   const accessibleTitle = isRenaming ? null : <span className="sr-only">{thread.title}</span>;
 
   const prBadgeShape = supportsMultiplePullRequests

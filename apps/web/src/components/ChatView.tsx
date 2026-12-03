@@ -260,7 +260,7 @@ import {
 } from "../state/entities";
 import { useEnvironmentShellHasSnapshot } from "../state/shell";
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
-import { useThreadRolePermissions } from "../state/currentSpace";
+import { useCurrentSpace, useThreadRolePermissions } from "../state/currentSpace";
 import { DraftHeroHeadline } from "./chat/DraftHeroHeadline";
 import { ExpandedImageDialogHost, openExpandedImagePreview } from "./chat/ExpandedImageDialog";
 import {
@@ -392,6 +392,7 @@ import {
   refreshHubEnvironments,
   threadEnvironmentState,
   useActiveEnvironment,
+  useThreadFilesReach,
   useEnvironmentOffer,
 } from "../environments/primary/useHubEnvironments";
 import { startHubEnvironment } from "../environments/primary/hubEnvironments";
@@ -979,6 +980,12 @@ export default function ChatView(props: ChatViewProps) {
   const browserAvailable = isPreviewSupportedInRuntime() || activeEnvironmentServerBrowser;
   const activeThreadShell = serverThread;
   const threadActiveEnvironment = useActiveEnvironment(activeThreadShell?.activeEnvironmentId);
+  const viewerUserId = useCurrentSpace((state) => state.view?.userId ?? null);
+  const threadFilesReach = useThreadFilesReach({
+    environmentId: activeThreadShell?.activeEnvironmentId,
+    spaceId: activeThreadShell?.spaceId,
+    viewerUserId,
+  });
   const threadEnvState = isServerThread
     ? threadEnvironmentState(threadActiveEnvironment, threadRuntimeIsActive(activeRuntime))
     : null;
@@ -3514,6 +3521,7 @@ export default function ChatView(props: ChatViewProps) {
               activeThreadTitle={activeThread.title}
               activeEnvironment={isServerThread ? threadActiveEnvironment : null}
               environmentState={threadEnvState}
+              filesReach={isServerThread ? threadFilesReach : null}
               activeThreadMove={isServerThread ? (activeThreadShell?.move ?? null) : null}
               aiAccount={headerAiAccount}
               activeProject={activeProject ?? null}

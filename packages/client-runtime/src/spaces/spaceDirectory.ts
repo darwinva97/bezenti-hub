@@ -55,13 +55,34 @@ export const projectMovePlan = (
   input: { readonly projectId: ProjectId; readonly spaceId: SpaceId },
 ) => client.projects.movePlan({ headers: {}, payload: input });
 
-/** The destination Space's Sandbox in the Hub's Environments list, when it offers one. */
-export function destinationSandbox<
-  E extends { readonly id: string; readonly kind: string; readonly spaceId?: string | null },
->(environments: ReadonlyArray<E>, spaceId: SpaceId): E | undefined {
-  return environments.find(
-    (environment) => environment.kind === "sandbox" && environment.spaceId === spaceId,
-  );
+/**
+ * Where Threads can go once their Project is in `spaceId`, from the Hub's Environments list: its
+ * Sandbox first, then the machines dedicated to it, then the Hub machine (listed only while it
+ * runs Threads). Never a personal machine: only its owner could reach the files there.
+ */
+export function destinationEnvironments<
+  E extends {
+    readonly id: string;
+    readonly kind: string;
+    readonly mode: string;
+    readonly spaceId?: string | null;
+  },
+>(environments: ReadonlyArray<E>, spaceId: SpaceId): ReadonlyArray<E> {
+  const rank = (environment: E) =>
+    environment.kind === "sandbox" && environment.spaceId === spaceId
+      ? 0
+      : environment.kind !== "hub" &&
+          environment.mode === "dedicated" &&
+          environment.spaceId === spaceId
+        ? 1
+        : environment.kind === "hub"
+          ? 2
+          : undefined;
+  const ranked = environments.flatMap((environment) => {
+    const order = rank(environment);
+    return order === undefined ? [] : [{ environment, order }];
+  });
+  return ranked.sort((a, b) => a.order - b.order).map(({ environment }) => environment);
 }
 
 /**

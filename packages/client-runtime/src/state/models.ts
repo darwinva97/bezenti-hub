@@ -150,6 +150,8 @@ export interface EnvironmentThreadShell {
   /** The thread in a linked environment that delegated this one, if one did. */
   /** The Hub Environment it runs on; absent means the Hub machine, null that it needs one. */
   readonly activeEnvironmentId?: OrchestrationV2ThreadShell["activeEnvironmentId"];
+  /** Its Project's Space; absent from a Hub before Spaces. */
+  readonly spaceId?: OrchestrationV2ThreadShell["spaceId"];
   /** Its latest move to another Environment, running or finished. */
   readonly move?: OrchestrationV2ThreadShell["move"];
   readonly activeProviderThreadId: OrchestrationV2ThreadShell["activeProviderThreadId"];
@@ -301,6 +303,7 @@ export function presentThreadShell(
     ...(thread.activeEnvironmentId === undefined
       ? {}
       : { activeEnvironmentId: thread.activeEnvironmentId }),
+    ...(thread.spaceId === undefined ? {} : { spaceId: thread.spaceId }),
     ...(thread.move == null ? {} : { move: thread.move }),
     activeProviderThreadId: thread.activeProviderThreadId,
     latestRun,

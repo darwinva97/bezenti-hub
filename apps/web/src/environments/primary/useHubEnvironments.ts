@@ -1,7 +1,9 @@
 import {
   type ActiveEnvironmentView,
+  type ThreadFilesReach,
   activeEnvironmentOf,
   makeHubEnvironmentsPoller,
+  threadFilesReach,
   uploadIssueOf,
 } from "@t3tools/client-runtime/environment/hub-environments";
 import {
@@ -20,8 +22,11 @@ import { fetchHubEnvironments } from "./hubEnvironments";
 export {
   type ActiveEnvironmentView,
   type ThreadEnvironmentState,
+  type ThreadFilesReach,
   ENVIRONMENT_STATUS_LABELS,
   NEEDS_ENVIRONMENT_LABEL,
+  ONLY_YOU_REACH_LABEL,
+  UNUSABLE_MACHINE_LABEL,
   PAUSED_OFFLINE_LABEL,
   SANDBOX_FAILED_LABEL,
   SANDBOX_RETRY_LABEL,
@@ -57,6 +62,21 @@ export function useActiveEnvironment(
   const read = () => JSON.stringify(activeEnvironmentOf(poller.snapshot(), environmentId));
   const key = useSyncExternalStore(poller.subscribe, read, read);
   return JSON.parse(key) as ActiveEnvironmentView | null;
+}
+
+/** Who reaches a Thread's files (`threadFilesReach`), kept live like `useActiveEnvironment`. */
+export function useThreadFilesReach(input: {
+  readonly environmentId: EnvironmentId | null | undefined;
+  readonly spaceId: string | null | undefined;
+  readonly viewerUserId: string | null | undefined;
+}): ThreadFilesReach | null {
+  const read = () =>
+    threadFilesReach({
+      environments: poller.snapshot(),
+      ready: poller.status() === "ready",
+      ...input,
+    });
+  return useSyncExternalStore(poller.subscribe, read, read);
 }
 
 /**

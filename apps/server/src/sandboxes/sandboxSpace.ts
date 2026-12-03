@@ -256,6 +256,23 @@ export const lentSandboxRefusalOf = Effect.fn("lentSandboxRefusalOf")(function* 
   return undefined;
 });
 
+/**
+ * A User's own machine (not the Hub, a Sandbox, a dedicated or lent one): its owner and their
+ * name. None for any other machine.
+ */
+export const personalMachineOwnerOf = Effect.fn("personalMachineOwnerOf")(function* (
+  environmentId: EnvironmentId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ readonly userId: string; readonly name: string | null }>`
+    SELECT e.owner_user_id AS "userId", u.display_name AS name
+    FROM environments e LEFT JOIN users u ON u.user_id = e.owner_user_id
+    WHERE e.environment_id = ${environmentId} AND e.kind = 'external' AND e.mode = 'personal'
+      AND e.owner_user_id IS NOT NULL
+  `.pipe(Effect.mapError((cause) => new SpaceCheckUnavailableError({ environmentId, cause })));
+  return Option.fromNullishOr(row);
+});
+
 /** Whether the Environment runs the Thread in `spaceId` (`spaceRefusalOf` says why not). */
 export const servesSpace = (
   environmentId: EnvironmentId,

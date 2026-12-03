@@ -469,6 +469,7 @@ describe("Hub con Environments: a Project moves to another Space", () => {
             ) VALUES (${id}, ${id}, 'external', ${mode}, ${ownerUserId}, ${spaceId},
               ${`hash-${id}`}, ${at}, ${at})
           `;
+        yield* machine("env-owner", "personal", owner, null);
         yield* machine("env-grace", "personal", grace, null);
         yield* machine("env-linus", "personal", linus, null);
         yield* machine("env-gus", "personal", gus, null);
@@ -493,6 +494,7 @@ describe("Hub con Environments: a Project moves to another Space", () => {
         const threads: Record<string, EnvironmentId | undefined> = {
           hub: undefined,
           sandbox: sandboxEnvironmentIdOf(acme),
+          owner: "env-owner" as EnvironmentId,
           grace: "env-grace" as EnvironmentId,
           linus: "env-linus" as EnvironmentId,
           gus: "env-gus" as EnvironmentId,
@@ -518,10 +520,10 @@ describe("Hub con Environments: a Project moves to another Space", () => {
               branch: null,
               worktreePath: null,
               ...(environmentId === undefined ? {} : { activeEnvironmentId: environmentId }),
-              // Gus's Thread is his; the one on Dana's laptop is Grace's.
+              // Gus's and Grace's Threads are theirs; the one on Dana's laptop is Grace's.
               ...(name === "gus"
                 ? { ownerUserId: gus }
-                : name === "demoted"
+                : name === "demoted" || name === "grace"
                   ? { ownerUserId: grace }
                   : {}),
             })
@@ -538,6 +540,21 @@ describe("Hub con Environments: a Project moves to another Space", () => {
             ["demoted", "env-dana"],
             ["dedicated", "env-acme-vps"],
             ["removed", "env-removed-vps"],
+          ],
+        );
+        // Personal laptops still serve Globex, but only their owners reach those files. The
+        // mover may move only its own Thread.
+        assert.deepEqual(
+          plan.body.personalMachine.map((thread) => [
+            thread.title,
+            thread.environmentId,
+            thread.mine,
+            thread.mine ? "yours" : thread.ownerName,
+          ]),
+          [
+            ["owner", "env-owner", true, "yours"],
+            ["grace", "env-grace", false, "Grace"],
+            ["gus", "env-gus", false, "Gus"],
           ],
         );
         // The move answers the Threads it actually released.
@@ -571,6 +588,7 @@ describe("Hub con Environments: a Project moves to another Space", () => {
         assert.deepEqual(yield* where, [
           ["hub", globex, undefined],
           ["sandbox", globex, null],
+          ["owner", globex, "env-owner"],
           ["grace", globex, "env-grace"],
           ["linus", globex, null],
           ["gus", globex, "env-gus"],
@@ -591,6 +609,7 @@ describe("Hub con Environments: a Project moves to another Space", () => {
         assert.deepEqual(yield* where, [
           ["hub", acme, undefined],
           ["sandbox", acme, null],
+          ["owner", acme, "env-owner"],
           ["grace", acme, "env-grace"],
           ["linus", acme, null],
           ["gus", acme, "env-gus"],
@@ -612,7 +631,6 @@ describe("Hub con Environments: a Project moves to another Space", () => {
           [200, [], []],
         );
         assert.equal((yield* moveProject(hub, empty, globex)).status, 200);
-        assert.isDefined(owner);
       }).pipe(Effect.scoped),
   );
 

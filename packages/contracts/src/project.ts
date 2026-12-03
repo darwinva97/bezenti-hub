@@ -277,6 +277,19 @@ export const ProjectMovePlanThread = Schema.Struct({
 });
 export type ProjectMovePlanThread = typeof ProjectMovePlanThread.Type;
 
+/**
+ * A Thread that stays on a personal machine, which serves the destination only because its owner
+ * is there: nobody else in that Space reaches its files (issue #31, point 2).
+ */
+export const ProjectMovePlanPersonalThread = Schema.Struct({
+  ...ProjectMovePlanThread.fields,
+  /** Whether the mover may move it (only its owner may: `thread.continue`). */
+  mine: Schema.Boolean,
+  /** Its owner by name, for «only <name> can move it». */
+  ownerName: Schema.NullOr(Schema.String),
+});
+export type ProjectMovePlanPersonalThread = typeof ProjectMovePlanPersonalThread.Type;
+
 /** A Vault the Project's Threads stop receiving when it moves (spec 5 ticket 07). */
 export const ProjectMovePlanVault = Schema.Struct({
   vaultId: VaultGroupId,
@@ -310,6 +323,10 @@ export const ProjectMovePlan = Schema.Struct({
   running: Schema.Array(ProjectMovePlanThread),
   /** On a machine that does not serve `spaceId`: they need an environment after the move. */
   needsEnvironment: Schema.Array(ProjectMovePlanThread),
+  /** On a personal machine that stays: only its owner reaches their files. Older Hub: none. */
+  personalMachine: Schema.Array(ProjectMovePlanPersonalThread).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed([])),
+  ),
   /**
    * The Vaults its Threads receive from the Space they leave and would not from `spaceId`'s
    * (defaults and the Project's own choices; a User's own Vaults follow the User). Missing from

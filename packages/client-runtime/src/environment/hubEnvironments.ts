@@ -444,6 +444,44 @@ export function activeEnvironmentOf(
   };
 }
 
+/**
+ * Who reaches a Thread's files, as its row and header warn (issue #31): `unusable` when its machine
+ * is not one the viewer may use (not in their list), `only-you` when it is the viewer's own
+ * personal machine and the Thread is in a shared Space. Null otherwise, and while the list is
+ * not read yet.
+ */
+export type ThreadFilesReach = "unusable" | "only-you";
+
+export const UNUSABLE_MACHINE_LABEL = "On a machine you can't use";
+export const ONLY_YOU_REACH_LABEL = "Only you can reach these files";
+
+export function threadFilesReach(input: {
+  readonly environments: ReadonlyArray<
+    Pick<HubEnvironmentSummary, "id" | "kind" | "mode" | "ownerUserId">
+  >;
+  /** Whether the list was read: an unread list knows no machine. */
+  readonly ready: boolean;
+  readonly environmentId: EnvironmentId | null | undefined;
+  readonly spaceId: string | null | undefined;
+  readonly viewerUserId: string | null | undefined;
+}): ThreadFilesReach | null {
+  // The Hub machine is listed only while it runs Threads, yet every Space reaches it.
+  const id = input.environmentId;
+  if (!input.ready || id == null || id === HUB_MACHINE_ENVIRONMENT_ID) return null;
+  const environment = input.environments.find((entry) => entry.id === id);
+  if (environment === undefined) return "unusable";
+  if (
+    input.viewerUserId != null &&
+    input.spaceId != null &&
+    environmentUseOf(environment) === "personal" &&
+    environment.ownerUserId === input.viewerUserId &&
+    input.spaceId !== `personal:${input.viewerUserId}`
+  ) {
+    return "only-you";
+  }
+  return null;
+}
+
 /** A Thread's machine's status in words, as Settings says it for that machine. */
 export function activeEnvironmentStatusLabel(environment: ActiveEnvironmentView): string {
   return environmentStatusLabel(

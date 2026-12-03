@@ -39,7 +39,11 @@ const userId = UserId.make("grace");
 const storageKey = threadTabsStorageKey(userId, hub);
 const view = { userId, spaces: [] } as unknown as SpaceDirectoryView;
 
-const thread = (id: string): ThreadTab => ({ kind: "thread", environmentId: hub, threadId: id });
+const thread = (id: string): Extract<ThreadTab, { kind: "thread" }> => ({
+  kind: "thread",
+  environmentId: hub,
+  threadId: id,
+});
 const shells = [
   ...["alpha", "beta", "gamma", "delta"].map((id) =>
     makeThreadFixture({ environmentId: hub, id: ThreadId.make(id), title: `Title ${id}` }),

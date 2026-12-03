@@ -58,7 +58,7 @@ import * as SpaceVisibility from "../spaces/SpaceVisibility.ts";
 import * as CommandActor from "../auth/CommandActor.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import type * as AuditLog from "../audit/AuditLog.ts";
-import { servesSpace } from "../sandboxes/sandboxSpace.ts";
+import { personalMachineOwnerOf, servesSpace } from "../sandboxes/sandboxSpace.ts";
 import * as AiAccountReach from "../ai/AiAccountReach.ts";
 import * as EffectiveVaults from "../vaults/EffectiveVaults.ts";
 import * as VaultReachLoss from "../vaults/VaultReachLoss.ts";
@@ -110,6 +110,13 @@ export interface ProjectMovePlanThread {
   readonly environmentId: EnvironmentId | null;
 }
 
+/** A Thread that stays on a personal machine: only its owner reaches its files (issue #31). */
+export interface ProjectMovePlanPersonalThread extends ProjectMovePlanThread {
+  /** Whether the mover may move it (`thread.continue`: only its owner). */
+  readonly mine: boolean;
+  readonly ownerName: string | null;
+}
+
 /** What moving the Project to `spaceId` would do to its Threads, for the mover to confirm. */
 export interface ProjectMovePlan {
   readonly projectId: ProjectId;
@@ -118,6 +125,8 @@ export interface ProjectMovePlan {
   readonly running: ReadonlyArray<ProjectMovePlanThread>;
   /** On a machine that does not serve `spaceId`: they need an environment after the move. */
   readonly needsEnvironment: ReadonlyArray<ProjectMovePlanThread>;
+  /** On a personal machine that still serves `spaceId`: nobody else there reaches their files. */
+  readonly personalMachine: ReadonlyArray<ProjectMovePlanPersonalThread>;
   /** The Vaults its Threads stop receiving (`EffectiveVaults.projectMove`). */
   readonly vaultsLost: ReadonlyArray<ProjectMovePlanVault>;
   /** The AI accounts its Threads lose (`AiAccountReach.projectMoveLoss`, spec 4 ticket 11). */
@@ -1146,6 +1155,33 @@ export const make = Effect.gen(function* () {
       ),
     );
 
+  /**
+   * A Thread kept on its owner's personal machine, unless the destination is that owner's own
+   * Personal space (nobody else is there to miss its files).
+   */
+  const personalThread = Effect.fn("ProjectService.personalThread")(function* (
+    projectId: ProjectId,
+    entry: ProjectMovePlanThread,
+    environmentId: EnvironmentId,
+    spaceId: SpaceId,
+    actor: UserId | undefined,
+  ) {
+    const machineOwner = yield* personalMachineOwnerOf(environmentId).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.mapError(
+        (cause) => new ProjectOperationError({ operation: "check-environment", projectId, cause }),
+      ),
+    );
+    if (Option.isNone(machineOwner)) return undefined;
+    if (spaceId === `personal:${machineOwner.value.userId}`) return undefined;
+    const mine =
+      actor !== undefined &&
+      (yield* spaces
+        .authorizeItem(actor, "thread.continue", { kind: "thread", id: entry.threadId })
+        .pipe(Effect.isSuccess));
+    return { ...entry, mine, ownerName: machineOwner.value.name };
+  });
+
   const movePlan: ProjectService["Service"]["movePlan"] = Effect.fn("ProjectService.movePlan")(
     function* (input) {
       const { projectId } = input;
@@ -1169,11 +1205,22 @@ export const make = Effect.gen(function* () {
       );
       const running: Array<ProjectMovePlanThread> = [];
       const needsEnvironment: Array<ProjectMovePlanThread> = [];
+      const personalMachine: Array<ProjectMovePlanPersonalThread> = [];
       for (const { threadId, plan } of plans) {
         if (plan === undefined || !plan.changes) continue;
         const entry = planEntry(threadId, plan.thread);
         if (plan.running) running.push(entry);
         if (plan.releasedFrom !== undefined) needsEnvironment.push(entry);
+        else if (entry.environmentId !== null) {
+          const stays = yield* personalThread(
+            projectId,
+            entry,
+            entry.environmentId,
+            route.to,
+            actor,
+          );
+          if (stays !== undefined) personalMachine.push(stays);
+        }
       }
       const vaultsLost = yield* vaultsLostOnMove(projectId, route);
       const aiAccountsLost = yield* aiReach
@@ -1189,6 +1236,7 @@ export const make = Effect.gen(function* () {
         spaceId: route.to,
         running,
         needsEnvironment,
+        personalMachine,
         vaultsLost,
         aiAccountsLost,
       };

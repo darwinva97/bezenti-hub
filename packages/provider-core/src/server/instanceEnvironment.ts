@@ -5,6 +5,7 @@ import {
   SecretDeliveryError,
   type SecretEnv,
 } from "@t3tools/contracts";
+import { gitCredentialHelperEnv } from "@t3tools/shared/git";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 
@@ -80,7 +81,49 @@ export const applySecretEnv = (
     }
     next[name] = variable.value;
   }
-  return next;
+  return withForgeCredentials(next, secretEnv.variables, platform);
+};
+
+/** #32 ticket 05: a Vault's forge token and the host it serves (decision 2's fixed names). */
+const FORGE_TOKENS: ReadonlyArray<{
+  readonly token: string;
+  readonly host?: string;
+  readonly defaultHost?: string;
+}> = [
+  { token: "GH_TOKEN", defaultHost: "github.com" },
+  { token: "GITLAB_TOKEN", host: "GITLAB_HOST", defaultHost: "gitlab.com" },
+  { token: "FORGEJO_TOKEN", host: "FORGEJO_URL" },
+];
+
+/**
+ * `git` over HTTPS answers each delivered forge token's host with it, read by name when git asks.
+ * Counted over the machine's environment too, whose entries are carried along: `env` may be an
+ * overlay spread over it, or the whole environment of a spawn that does not merge it back.
+ */
+const withForgeCredentials = (
+  env: NodeJS.ProcessEnv,
+  delivered: SecretEnv["variables"],
+  platform: string,
+): NodeJS.ProcessEnv => {
+  const valueOf = (name: string) => delivered?.find((variable) => variable.name === name)?.value;
+  const base = { ...process.env, ...env };
+  const added: NodeJS.ProcessEnv = {};
+  for (const forge of FORGE_TOKENS) {
+    if (!valueOf(forge.token)) continue;
+    const host = (forge.host === undefined ? undefined : valueOf(forge.host)) || forge.defaultHost;
+    if (host === undefined) continue;
+    const url = URL.parse(host.includes("://") ? host : `https://${host}`);
+    // Never over plain HTTP: git would send the token in the clear.
+    if (url?.protocol !== "https:") continue;
+    const config = gitCredentialHelperEnv(base, `https://${url.host}`, forge.token, platform);
+    Object.assign(added, config);
+    Object.assign(base, config);
+  }
+  if (Object.keys(added).length === 0) return env;
+  const inherited = Object.entries(base).filter(
+    ([name]) => /^GIT_CONFIG_(KEY|VALUE)_\d+$/i.test(name) && !(name in env),
+  );
+  return { ...env, ...Object.fromEntries(inherited), ...added };
 };
 
 /**

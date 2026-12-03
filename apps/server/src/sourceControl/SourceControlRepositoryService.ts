@@ -24,6 +24,8 @@ import {
 
 import * as ServerConfig from "../config.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
+import { readSavedHostTokens } from "@t3tools/source-control-core/server/hostTokens";
+import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import {
   parseGitCloneProgressLine,
@@ -34,6 +36,7 @@ import * as SourceControlProvider from "@t3tools/source-control-core/server/Sour
 import * as SourceControlProviderRegistry from "./SourceControlProviderRegistry.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { cloneUrlForProtocol, cloneUrlProtocol } from "@t3tools/shared/cloneUrl";
+import { gitHttpsCredentialEnv } from "./gitHttpsCredentials.ts";
 const isSourceControlRepositoryError = Schema.is(SourceControlRepositoryError);
 const isSourceControlProviderError = Schema.is(SourceControlProviderError);
 const isGitCommandError = Schema.is(GitCommandError);
@@ -201,6 +204,7 @@ export const make = Effect.gen(function* () {
   const git = yield* GitVcsDriver.GitVcsDriver;
   const path = yield* Path.Path;
   const providers = yield* SourceControlProviderRegistry.SourceControlProviderRegistry;
+  const sourceControlHost = yield* SourceControlHost.SourceControlHost;
 
   const ensureConcreteProvider = (input: {
     readonly operation: string;
@@ -349,6 +353,17 @@ export const make = Effect.gen(function* () {
     };
     // Git misreads @ in a pathless URL's query as userinfo and echoes its suffix as the host.
     const normalizedCloneUrl = cloneUrl.replace(/^([a-z][a-z0-9+.-]*:\/\/[^/?#]+)\?/i, "$1/?");
+    const env = {
+      ...CLONE_ENV,
+      ...(input.provider === undefined || input.provider === "unknown"
+        ? {}
+        : gitHttpsCredentialEnv({
+            url: normalizedCloneUrl,
+            tokens: yield* readSavedHostTokens(sourceControlHost, input.provider),
+            env: { ...process.env, ...CLONE_ENV },
+            platform: yield* HostProcess.Platform,
+          })),
+    };
     yield* git
       .execute({
         operation: "SourceControlRepositoryService.cloneRepository",
@@ -359,7 +374,7 @@ export const make = Effect.gen(function* () {
         maxOutputBytes: 256 * 1024,
         appendTruncationMarker: true,
         keepLineCallbacksAfterTruncation: true,
-        env: CLONE_ENV,
+        env,
         progress: { onStderrLine },
       })
       .pipe(

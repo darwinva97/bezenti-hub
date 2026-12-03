@@ -1,4 +1,4 @@
-import { SourceControlProviderKind } from "@t3tools/contracts";
+import { ServerSettings, SourceControlProviderKind } from "@t3tools/contracts";
 import * as NodePath from "@effect/platform-node/NodePath";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -8,6 +8,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Layer from "effect/Layer";
 import * as PlatformError from "effect/PlatformError";
+import * as Schema from "effect/Schema";
 import { ChildProcessSpawner } from "effect/process";
 
 import {
@@ -18,9 +19,12 @@ import {
 
 import * as ServerConfig from "../config.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import type * as SourceControlProvider from "@t3tools/source-control-core/server/SourceControlProvider";
 import * as SourceControlProviderRegistry from "./SourceControlProviderRegistry.ts";
 import * as SourceControlRepositoryService from "./SourceControlRepositoryService.ts";
+
+const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
 
 const CLONE_URLS = {
   nameWithOwner: "octocat/t3code",
@@ -64,8 +68,14 @@ function layer(input: {
   readonly provider?: SourceControlProvider.SourceControlProvider["Service"];
   readonly git?: Partial<GitVcsDriver.GitVcsDriver["Service"]>;
   readonly fileSystem?: FileSystem.FileSystem;
+  readonly sourceControlHosts?: Record<string, unknown>;
 }) {
   const layerService = SourceControlRepositoryService.layer.pipe(
+    Layer.provide(
+      TestSourceControlHost.layer({
+        settings: decodeServerSettings({ sourceControlHosts: input.sourceControlHosts ?? {} }),
+      }),
+    ),
     Layer.provide(
       Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
         resolveLink: () => undefined,
@@ -193,6 +203,68 @@ it.effect("clones a looked-up repository after creating missing parent directori
       ),
     );
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect("answers git's HTTPS credential request with the host token saved in Settings", () =>
+  Effect.gen(function* () {
+    const token = "saved-settings-token";
+    const clones: Array<{ args: ReadonlyArray<string>; env: NodeJS.ProcessEnv }> = [];
+    const execute = (input: GitVcsDriver.ExecuteGitInput) =>
+      Effect.sync(() => {
+        clones.push({ args: input.args, env: input.env ?? {} });
+        return processOutput();
+      });
+    const clone = (protocol: "https" | "ssh") =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const parent = yield* fs.makeTempDirectoryScoped({ prefix: "t3-clone-token-" });
+        const service = yield* SourceControlRepositoryService.SourceControlRepositoryService;
+        yield* service.cloneRepository({
+          provider: SourceControlProviderKind.make("github"),
+          repository: "octocat/t3code",
+          destinationPath: path.join(parent, "t3code"),
+          protocol,
+        });
+      }).pipe(
+        Effect.provide(
+          layer({
+            git: { execute },
+            sourceControlHosts: { github: { tokens: { "github.com": token } } },
+          }),
+        ),
+      );
+    yield* clone("https");
+    yield* clone("ssh");
+
+    const [https, ssh] = clones;
+    assert.isFalse(https!.args.some((arg) => arg.includes(token)));
+    // A machine with no config or helper of its own: only this run's environment answers.
+    const git = yield* GitVcsDriver.GitVcsDriver;
+    const fill = yield* git.execute({
+      operation: "test.credentialFill",
+      cwd: yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
+        prefix: "t3-credential-fill-",
+      }),
+      args: ["credential", "fill"],
+      stdin: "protocol=https\nhost=github.com\n\n",
+      env: {
+        ...https!.env,
+        GIT_CONFIG_GLOBAL: "/dev/null",
+        GIT_CONFIG_NOSYSTEM: "1",
+        GIT_TERMINAL_PROMPT: "0",
+      },
+    });
+    assert.include(fill.stdout, `username=x-access-token\npassword=${token}\n`);
+    assert.isFalse(Object.values(ssh!.env).some((value) => value?.includes(token)));
+  }).pipe(
+    Effect.provide(
+      GitVcsDriver.layer.pipe(
+        Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-credential-config-" })),
+        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      ),
+    ),
+  ),
 );
 
 it.effect.each(["--bare", "source.git"])(

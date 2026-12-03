@@ -3,7 +3,9 @@ import {
   AiAccountError,
   MakitaError,
   OrchestrationDispatchCommandError,
+  SharedFilesError,
   type ThreadSetAiAccountInput,
+  type UserId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -229,6 +231,7 @@ import * as CloneIntoSpace from "./project/cloneIntoSpace.ts";
 import { projectCloneHooks } from "./project/projectCloneHooks.ts";
 import * as DeviceAccess from "./device/deviceAccess.ts";
 import * as ScratchThreadPromotion from "./project/ScratchThreadPromotion.ts";
+import * as SharedFiles from "./checkpointing/SharedFiles.ts";
 import { mutateProjectWithClone } from "./project/ProjectMutation.ts";
 import * as ProjectCloneTracker from "./project/ProjectCloneTracker.ts";
 import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolver.ts";
@@ -1363,6 +1366,16 @@ export const layerWsRpc = (
         ),
       );
       const workspaceCaller = { userId: principal.userId };
+      const sharedFiles = yield* Effect.serviceOption(SharedFiles.SharedFiles);
+      const withSharedFiles = <A>(
+        run: (
+          service: SharedFiles.SharedFiles["Service"],
+          userId: UserId,
+        ) => Effect.Effect<A, SharedFilesError>,
+      ) =>
+        Option.isNone(sharedFiles) || principal.userId === undefined
+          ? Effect.fail(new SharedFilesError({ message: "This server has no shared files." }))
+          : run(sharedFiles.value, principal.userId);
       const hubPreviews = yield* Effect.serviceOption(HubPreviews.HubPreviews);
       const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
       const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
@@ -3109,6 +3122,16 @@ export const layerWsRpc = (
                 (cause) => new OrchestrationDispatchCommandError({ message: cause.message, cause }),
               ),
             ),
+        [WS_METHODS.sharedFilesPrepare]: (input) =>
+          withSharedFiles((service, userId) => service.prepare(input.threadId, userId)),
+        [WS_METHODS.sharedFilesShare]: (input) =>
+          withSharedFiles((service, userId) => service.share(input, userId)),
+        [WS_METHODS.sharedFilesHistory]: (input) =>
+          withSharedFiles((service, userId) => service.history(input.projectId, userId)),
+        [WS_METHODS.sharedFilesUndo]: (input) =>
+          withSharedFiles((service, userId) => service.undo(input, userId)),
+        [WS_METHODS.sharedFilesDisable]: (input) =>
+          withSharedFiles((service, userId) => service.disable(input.projectId, userId)),
         [WS_METHODS.projectsCreateFromThread]: (input) =>
           scratchThreadPromotion
             .promote(input)

@@ -35,6 +35,12 @@ function recordEffect(action: string) {
 }
 
 vi.mock("../components/CustomSnoozeDialog", () => ({ requestCustomSnooze: vi.fn() }));
+vi.mock("../components/chat/MoveThreadDialog", () => ({ openMoveThreadDialog: vi.fn() }));
+vi.mock("../environments/primary/useHubEnvironments", () => ({ readHubEnvironments: () => [] }));
+vi.mock("../components/chat/ShareFilesDialog", () => ({
+  canShareThreadFiles: () => false,
+  openShareFilesDialog: vi.fn(),
+}));
 vi.mock("react", () => ({
   useCallback: (callback: unknown) => callback,
   useMemo: (factory: () => unknown) => factory(),
@@ -63,7 +69,14 @@ vi.mock("../state/entities", () => ({
 }));
 vi.mock("../state/environments", () => ({ usePrimaryEnvironmentId: () => "primary" }));
 // Role rules have their own tests; here every action is allowed.
-vi.mock("../state/currentSpace", () => ({ readThreadRolePermissions: () => undefined }));
+vi.mock("../state/currentSpace", () => ({
+  readThreadRolePermissions: () => ({
+    canContinue: true,
+    canArchive: true,
+    canDelete: true,
+    canCreateGuestLink: true,
+  }),
+}));
 vi.mock("../hubLinks", () => ({ readHubLinkOrigin: () => "https://hub.example.com" }));
 vi.mock("../state/threads", () => ({ threadEnvironment: { updateMetadata: "metadata" } }));
 vi.mock("../state/use-atom-command", () => ({

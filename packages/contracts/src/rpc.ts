@@ -88,6 +88,16 @@ import {
 } from "./makitaActivity.ts";
 import { MakitaRepoAddInput, MakitaRepoAddResult } from "./makitaRepoAdd.ts";
 import {
+  SharedFilesError,
+  SharedFilesHistory,
+  SharedFilesPrepared,
+  SharedFilesProjectInput,
+  SharedFilesShareInput,
+  SharedFilesShareResult,
+  SharedFilesThreadInput,
+  SharedFilesUndoInput,
+} from "./sharedFiles.ts";
+import {
   GitHubIdentityUnlinkInput,
   GitHubIdentityView,
   GitHubLinkCode,
@@ -562,6 +572,12 @@ export const WS_METHODS = {
   projectsEnsureScratch: "projects.ensureScratch",
   projectsCreateNew: "projects.createNew",
   projectsCreateFromThread: "projects.createFromThread",
+  // Issue #31: a Project's shared files, in the Hub repository.
+  sharedFilesPrepare: "sharedFiles.prepare",
+  sharedFilesShare: "sharedFiles.share",
+  sharedFilesHistory: "sharedFiles.history",
+  sharedFilesUndo: "sharedFiles.undo",
+  sharedFilesDisable: "sharedFiles.disable",
 
   shellOpenInEditor: "shell.openInEditor",
 
@@ -1643,6 +1659,31 @@ const WsMakitaTasksApproveRpc = Rpc.make(WS_METHODS.makitaTasksApprove, {
   payload: MakitaTaskRef,
   success: MakitaTaskApproveResult,
   error: MakitaErrors,
+});
+const SharedFilesErrors = Schema.Union([SharedFilesError, EnvironmentAuthorizationError]);
+const WsSharedFilesPrepareRpc = Rpc.make(WS_METHODS.sharedFilesPrepare, {
+  payload: SharedFilesThreadInput,
+  success: SharedFilesPrepared,
+  error: SharedFilesErrors,
+});
+const WsSharedFilesShareRpc = Rpc.make(WS_METHODS.sharedFilesShare, {
+  payload: SharedFilesShareInput,
+  success: SharedFilesShareResult,
+  error: SharedFilesErrors,
+});
+const WsSharedFilesHistoryRpc = Rpc.make(WS_METHODS.sharedFilesHistory, {
+  payload: SharedFilesProjectInput,
+  success: SharedFilesHistory,
+  error: SharedFilesErrors,
+});
+const WsSharedFilesUndoRpc = Rpc.make(WS_METHODS.sharedFilesUndo, {
+  payload: SharedFilesUndoInput,
+  success: SharedFilesShareResult,
+  error: SharedFilesErrors,
+});
+const WsSharedFilesDisableRpc = Rpc.make(WS_METHODS.sharedFilesDisable, {
+  payload: SharedFilesProjectInput,
+  error: SharedFilesErrors,
 });
 const WsMakitaReposAddRpc = Rpc.make(WS_METHODS.makitaReposAdd, {
   payload: MakitaRepoAddInput,
@@ -2871,6 +2912,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsMakitaTasksStopRpc,
   WsMakitaTasksApproveRpc,
   WsMakitaReposAddRpc,
+  WsSharedFilesPrepareRpc,
+  WsSharedFilesShareRpc,
+  WsSharedFilesHistoryRpc,
+  WsSharedFilesUndoRpc,
+  WsSharedFilesDisableRpc,
   WsMakitaAccountSetTaskLimitRpc,
   WsMakitaActivityRpc,
   WsMakitaThreadsRpc,

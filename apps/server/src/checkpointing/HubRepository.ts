@@ -54,6 +54,18 @@ const PROJECT_BRANCHES_PREFIX = `${PROJECT_REFS_PREFIX}heads/`;
 const PROJECT_REMOTES_PREFIX = `${PROJECT_REFS_PREFIX}remotes/origin/`;
 /** The commit the Hub's checkout has checked out, as `<prefix>HEAD`. */
 const PROJECT_HEAD_PREFIX = `${PROJECT_REFS_PREFIX}checkout/`;
+export const PROJECT_CHECKOUT_HEAD_REF = `${PROJECT_HEAD_PREFIX}HEAD`;
+/**
+ * A Project's shared files (issue #31): one line of commits that only the Hub writes, after a
+ * Thread's owner shares its files. Machines that read `refs/t3/project/` read it; new checkouts
+ * start from its tip. Each Thread's last shared tip is under `SHARED_BASES_PREFIX`, which no
+ * machine reads.
+ */
+export const SHARED_REFS_PREFIX = "refs/t3/shared/";
+export const SHARED_LINE_REF = `${SHARED_REFS_PREFIX}main`;
+export const SHARED_BASES_PREFIX = "refs/t3/shared-bases/";
+export const sharedBaseRef = (threadId: string) =>
+  `${SHARED_BASES_PREFIX}${encodeURIComponent(threadId)}`;
 /** Where a new checkout keeps that commit while it is made; removed once it is. */
 const CHECKOUT_HEAD_PREFIX = "refs/t3/checkout/";
 /**
@@ -616,7 +628,8 @@ export interface HubUpstream {
 /**
  * Makes `target` as the Hub's checkout is (`PROJECT_REFS_PREFIX`): branches, `origin`'s tracking
  * refs and the upstreams the Hub's branches have, `branch` checked out (else HEAD's commit,
- * detached; else main or master). Built in a sibling folder and renamed into place.
+ * detached; else main or master). The Project's shared files, when it has them, are checked out
+ * instead, detached. Built in a sibling folder and renamed into place.
  */
 export const cloneFromHub = Effect.fn("HubRepository.cloneFromHub")(function* (
   deps: {
@@ -658,6 +671,7 @@ export const cloneFromHub = Effect.fn("HubRepository.cloneFromHub")(function* (
         input.remote.url,
         `+${PROJECT_BRANCHES_PREFIX}*:refs/heads/*`,
         `+${PROJECT_HEAD_PREFIX}*:${CHECKOUT_HEAD_PREFIX}*`,
+        `+${SHARED_REFS_PREFIX}*:${CHECKOUT_HEAD_PREFIX}shared/*`,
         ...(input.originUrl === null ? [] : [`+${PROJECT_REMOTES_PREFIX}*:refs/remotes/origin/*`]),
       ],
       input.remote,
@@ -667,13 +681,23 @@ export const cloneFromHub = Effect.fn("HubRepository.cloneFromHub")(function* (
     )
       .split("\n")
       .filter((line) => line.length > 0);
-    const head = yield* read(["rev-parse", "--verify", "--quiet", `${CHECKOUT_HEAD_PREFIX}HEAD`]);
+    const shared = yield* read([
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      `${CHECKOUT_HEAD_PREFIX}shared/main^{commit}`,
+    ]);
+    // The Project's shared files win: the checkout starts from them, detached.
+    const head =
+      shared ?? (yield* read(["rev-parse", "--verify", "--quiet", `${CHECKOUT_HEAD_PREFIX}HEAD`]));
     const branch =
-      input.branch !== undefined && branches.includes(input.branch)
-        ? input.branch
-        : head !== null
-          ? undefined
-          : ["main", "master"].find((name) => branches.includes(name));
+      shared !== null
+        ? undefined
+        : input.branch !== undefined && branches.includes(input.branch)
+          ? input.branch
+          : head !== null
+            ? undefined
+            : ["main", "master"].find((name) => branches.includes(name));
     if (branch === undefined && head === null) {
       return yield* new VcsProcessExitError({
         operation,
@@ -688,7 +712,9 @@ export const cloneFromHub = Effect.fn("HubRepository.cloneFromHub")(function* (
     } else {
       yield* run(["symbolic-ref", "HEAD", `refs/heads/${branch}`]);
     }
-    yield* run(["update-ref", "-d", `${CHECKOUT_HEAD_PREFIX}HEAD`]);
+    for (const ref of [`${CHECKOUT_HEAD_PREFIX}HEAD`, `${CHECKOUT_HEAD_PREFIX}shared/main`]) {
+      yield* run(["update-ref", "-d", ref]);
+    }
     if (input.originUrl !== null) {
       yield* run(["remote", "add", "--", "origin", input.originUrl]);
       // Each branch tracks what it tracks in the Hub's checkout, and nothing else.

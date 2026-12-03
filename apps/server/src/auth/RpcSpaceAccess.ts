@@ -263,6 +263,13 @@ export const RPC_SPACE_ACCESS = {
   [WS_METHODS.grantsVaultUsage]: GRANTS,
   [WS_METHODS.grantsClaimOffer]: GRANTS,
   [WS_METHODS.projectsCreateFromThread]: "thread",
+  // Issue #31: sharing is the Thread's owner's; SharedFiles also refuses Guests. Undo and turning
+  // off are checked there too: who made the change, or an Admin.
+  [WS_METHODS.sharedFilesPrepare]: "owned",
+  [WS_METHODS.sharedFilesShare]: "owned",
+  [WS_METHODS.sharedFilesHistory]: "project",
+  [WS_METHODS.sharedFilesUndo]: "project",
+  [WS_METHODS.sharedFilesDisable]: "project",
   // An app acts inside its Thread's live session, so it is its creator's, like a message.
   [WS_METHODS.mcpAppsCallTool]: "owned",
   [WS_METHODS.mcpAppsToolInfo]: "thread",

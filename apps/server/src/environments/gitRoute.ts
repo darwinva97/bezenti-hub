@@ -1,8 +1,8 @@
 /**
- * `/api/git/<projectId>` and `/api/git/thread/<threadId>`: the Hub repository over git smart HTTP
- * (`git http-backend`), and large uploads in parts under `packs/` (`HubPackUploads`). A machine
- * writes the refs of Threads it runs and reads the Hub's checkout copy (`refs/t3/project/`), in
- * Projects where its owner may start Threads (a Sandbox: its own Space); nobody deletes.
+ * `/api/git/<projectId>` and `/api/git/thread/<threadId>`: the Hub repository over smart HTTP, and
+ * large uploads in parts (`HubPackUploads`). A machine writes the refs of Threads it runs and reads
+ * `refs/t3/project/` and `refs/t3/shared/`, in Projects where its owner may start Threads (a
+ * Sandbox: its own Space); nobody deletes.
  */
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -744,6 +744,7 @@ const refPrefixesFor = Effect.fn("HubRepositoryHttp.refPrefixesFor")(function* (
     (!EnvironmentRegistry.isLentSandbox(environmentId) || rows.length > 0)
   ) {
     readable.add(HubRepository.PROJECT_REFS_PREFIX);
+    readable.add(HubRepository.SHARED_REFS_PREFIX);
   }
   return { readable: [...readable], writable: [...writable] };
 });

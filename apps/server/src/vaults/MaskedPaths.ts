@@ -257,6 +257,12 @@ export const WS_DOOR_RULES: Record<string, DoorRule> = {
   "projects.ensureScratch": none("Projects and file names"),
   "projects.createNew": none("Projects and file names"),
   "projects.createFromThread": none("Projects and file names"),
+  // A refusal names a file, never its contents; a file holding a Secret's value is refused.
+  "sharedFiles.prepare": none("file names, counts and refusals"),
+  "sharedFiles.share": none("file names, counts and refusals"),
+  "sharedFiles.history": none("who shared, when, from which Thread"),
+  "sharedFiles.undo": none("file names and counts"),
+  "sharedFiles.disable": none("nothing"),
   "projects.writeFile": masked("vaults/maskWorkspace.ts"),
   "projects.mutate": none("Projects and file names"),
   "shell.openInEditor": none("nothing"),

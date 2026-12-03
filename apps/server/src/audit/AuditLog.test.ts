@@ -580,6 +580,11 @@ it.effect(
         "environment.remove",
         "environment.mode.change",
         "thread.move",
+        // environments/HubWithEnvironments.sharedFiles.test.ts
+        "project.files.share",
+        "project.files.share.refused",
+        "project.files.undo",
+        "project.files.disable",
         "sandbox.create",
         "sandbox.start",
         "sandbox.stop",

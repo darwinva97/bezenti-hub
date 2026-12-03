@@ -25,6 +25,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as AuditLog from "../audit/AuditLog.ts";
@@ -59,8 +60,10 @@ const preparedRef = (threadId: ThreadId, id: string) =>
 const fail = (message: string, refusal?: SharedFilesRefusal) =>
   new SharedFilesError({ message, ...(refusal === undefined ? {} : { refusal }) });
 
+const isSharedFilesError = Schema.is(SharedFilesError);
+
 const asSharedFilesError = (error: unknown): SharedFilesError => {
-  if (error instanceof SharedFilesError) return error;
+  if (isSharedFilesError(error)) return error;
   const message =
     typeof error === "object" && error !== null && "message" in error
       ? String((error as { readonly message: unknown }).message)
@@ -440,7 +443,7 @@ export const make = Effect.gen(function* () {
       prepared: id,
       tip: checked.tip,
       changes: checked.changes,
-      skippedFiles: skipped.files.map((file) => file.path),
+      skippedFiles: (skipped?.files ?? []).map((file) => file.path),
       refusal: checked.refusal,
     } satisfies SharedFilesPrepared;
   }, Effect.mapError(asSharedFilesError));

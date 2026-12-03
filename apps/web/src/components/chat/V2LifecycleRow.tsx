@@ -42,8 +42,10 @@ import {
   CircleStopIcon,
   ArrowRightLeftIcon,
   ArrowRightIcon,
+  DownloadIcon,
   GitForkIcon,
   MessageSquareIcon,
+  UploadIcon,
 } from "lucide-react";
 
 import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
@@ -128,6 +130,15 @@ export function V2LifecycleRow(props: {
         detail={`${item.environmentName} still had changes for this Thread after it moved. They are kept, not merged, on the branch ${item.ref} of the Hub repository; ${item.environmentName}'s own files were left as they were.`}
         icon={ArrowRightLeftIcon}
         wrapDetail
+      />
+    );
+  }
+  if (item.type === "shared_files") {
+    return (
+      <TimelineSystemDivider
+        label={item.action === "shared" ? "Shared files with the Project" : "Pulled shared files"}
+        detail={`${item.added} added, ${item.changed} changed, ${item.removed} removed`}
+        icon={item.action === "shared" ? UploadIcon : DownloadIcon}
       />
     );
   }

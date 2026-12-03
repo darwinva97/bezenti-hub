@@ -68,6 +68,7 @@ import { useThreadPr } from "../../state/use-thread-pr";
 import { useSwipeRowDormant } from "../home/swipe-row-activation";
 import { ThreadSwipeable } from "../home/thread-swipe-actions";
 import { buildThreadTitleRegenerationMenuItems } from "./thread-title-regeneration-menu";
+import { canShareThreadFiles, pullSharedFiles, shareThreadFiles } from "./sharedFiles";
 import { canTurnThreadIntoProject, turnThreadIntoProject } from "./turnThreadIntoProject";
 import { threadCanArchive } from "../home/threadArchive";
 import {
@@ -780,10 +781,15 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   // Settling, snoozing and archiving are the creator's or an Admin's; others see no swipe actions.
   const role = useThreadRolePermissions(thread.environmentId, thread.source);
   const canOrganize = role.canArchive;
+  const hubEnvironmentCount = useHubEnvironmentCount();
   const canMoveEnvironment = canMoveThread({
     canContinue: role.canContinue,
-    environmentCount: useHubEnvironmentCount(),
+    environmentCount: hubEnvironmentCount,
     activeEnvironmentId: thread.activeEnvironmentId,
+  });
+  const canShareFiles = canShareThreadFiles(thread, {
+    canContinue: role.canContinue,
+    hubEnvironmentCount,
   });
   const navigation = useNavigation();
   const canOperateThread = canOperateScope && canOrganize;
@@ -936,9 +942,24 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
             } satisfies MenuAction,
           ]
         : []),
+      ...(canShareFiles
+        ? [
+            {
+              id: "share-files",
+              title: "Share files with Project",
+              image: "square.and.arrow.up",
+            } satisfies MenuAction,
+            {
+              id: "pull-shared-files",
+              title: "Pull shared files",
+              image: "square.and.arrow.down",
+            } satisfies MenuAction,
+          ]
+        : []),
     ],
     [
       canMoveEnvironment,
+      canShareFiles,
       canTurnIntoProject,
       props.titleRegenerationSupported,
       thread.runtime,
@@ -1022,6 +1043,8 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       if (nativeEvent.event === "rename") handleRename();
       if (nativeEvent.event === "regenerate-title") handleRegenerateTitle();
       if (nativeEvent.event === "turn-into-project") void turnThreadIntoProject(thread);
+      if (nativeEvent.event === "share-files") void shareThreadFiles(thread);
+      if (nativeEvent.event === "pull-shared-files") pullSharedFiles(thread);
       if (nativeEvent.event === "move-environment") {
         navigation.navigate("ThreadMove", {
           environmentId: thread.environmentId,

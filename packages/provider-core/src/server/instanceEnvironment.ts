@@ -5,7 +5,7 @@ import {
   SecretDeliveryError,
   type SecretEnv,
 } from "@t3tools/contracts";
-import { gitCredentialHelperEnv } from "@t3tools/shared/git";
+import { gitCredentialHelperEnv, gitExtraHeadersEnv } from "@t3tools/shared/git";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 
@@ -116,6 +116,23 @@ const withForgeCredentials = (
     // Never over plain HTTP: git would send the token in the clear.
     if (url?.protocol !== "https:") continue;
     const config = gitCredentialHelperEnv(base, `https://${url.host}`, forge.token, platform);
+    Object.assign(added, config);
+    Object.assign(base, config);
+  }
+  // #32 ticket 06: a Forgejo behind Cloudflare Access gets its service token as headers.
+  const accessId = valueOf("CF_ACCESS_CLIENT_ID");
+  const accessSecret = valueOf("CF_ACCESS_CLIENT_SECRET");
+  const forgejo = valueOf("FORGEJO_URL");
+  const forgejoUrl = forgejo
+    ? URL.parse(forgejo.includes("://") ? forgejo : `https://${forgejo}`)
+    : null;
+  if (accessId && accessSecret && forgejoUrl?.protocol === "https:") {
+    const config = gitExtraHeadersEnv(
+      base,
+      `https://${forgejoUrl.host}`,
+      [`CF-Access-Client-Id: ${accessId}`, `CF-Access-Client-Secret: ${accessSecret}`],
+      platform,
+    );
     Object.assign(added, config);
     Object.assign(base, config);
   }

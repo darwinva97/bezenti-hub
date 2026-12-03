@@ -1588,6 +1588,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
             github: { tokens: { "github.com": "github-secret" } },
             bitbucket: { email: "me@example.test", accessToken: "bitbucket-secret" },
             gitcafe: { token: "gitcafe-secret" },
+            forgejo: {
+              accessClientIds: { "forgejo.example.test": "access-id.access" },
+              accessClientSecrets: { "forgejo.example.test": "access-secret" },
+            },
           },
           usageLimitSources: {
             [UsageLimitSourceId.make("hub")]: {
@@ -1615,6 +1619,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           "github-secret",
           "bitbucket-secret",
           "gitcafe-secret",
+          "access-secret",
           "quota-secret",
           "expo-secret",
         ];
@@ -1629,6 +1634,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         }
         assert.include(JSON.stringify(client), "https://example.test");
         assert.include(JSON.stringify(client), "me@example.test");
+        assert.include(JSON.stringify(client), "access-id.access");
         const echoed = yield* service.updateSettings({
           providerInstances: client.providerInstances,
           sourceControlHosts: client.sourceControlHosts,

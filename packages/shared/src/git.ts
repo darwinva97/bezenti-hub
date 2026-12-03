@@ -444,3 +444,29 @@ export const gitCredentialHelperEnv = (
     ? {}
     : { ...reset, ...set };
 };
+
+/**
+ * Config entries that send `headers` to `origin` only, read from this process's environment and
+ * never written. Redirects there are not followed: curl keeps custom headers on a redirect to
+ * another host.
+ */
+export const gitExtraHeadersEnv = (
+  env: GitEnv,
+  origin: string,
+  headers: ReadonlyArray<string>,
+  platform: string,
+): Record<string, string> => {
+  const entries = [
+    ...headers.map((header) => [`http.${origin}/.extraHeader`, header] as const),
+    [`http.${origin}/.followRedirects`, "false"] as const,
+  ];
+  const base: Record<string, string | undefined> = { ...env };
+  const added: Record<string, string> = {};
+  for (const [key, value] of entries) {
+    const entry = gitConfigEnv(base, key, value, platform);
+    if (Object.keys(entry).length === 0) return {};
+    Object.assign(added, entry);
+    Object.assign(base, entry);
+  }
+  return added;
+};

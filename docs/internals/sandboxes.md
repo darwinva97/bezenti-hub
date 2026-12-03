@@ -626,7 +626,10 @@ Spec 1's `project.move` (the Project and every Thread in it) adds what Sandboxes
   uses it, with one message per refusal.
 - **The plan first.** `POST /api/projects/move-plan {projectId, spaceId}` answers `running`
   (Threads the move stops), `needsEnvironment` (Threads whose Active environment does not serve
-  the destination) and `vaultsLost` (spec 5 ticket 07: the Vaults its Threads stop receiving,
+  the destination), `personalMachine` (issue #31: Threads that stay on a personal machine that
+  serves the destination only through its owner, so nobody else there reaches their files; `mine`
+  is `thread.continue` for the mover, and only those the dialog offers to move along) and
+  `vaultsLost` (spec 5 ticket 07: the Vaults its Threads stop receiving,
   `EffectiveVaults.projectMove`; see secrets.md, «Losing reach»). `POST /api/projects/move` moves and answers `{ project, released }`, the
   Threads it actually released. Both (DoorRules) follow the rule of `projects.mutate`, checked as
   the move is (`project.move` on both Spaces; a hidden Project answers like a missing one), and run

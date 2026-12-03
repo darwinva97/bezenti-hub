@@ -85,8 +85,11 @@ describe("GitCafeCredentials", () => {
       const saved = yield* credentials.get("git.cafe");
       assert.strictEqual(Redacted.value(saved.token), "saved-token");
       assert.strictEqual(saved.source, "settings");
-      assert.deepStrictEqual(yield* credentials.cliEnv("git.cafe"), { CAFE_TOKEN: "saved-token" });
-      assert.deepStrictEqual(yield* credentials.cliEnv("staging.git.cafe"), {});
+      assert.deepStrictEqual(yield* credentials.cliEnv("git.cafe"), {
+        env: { CAFE_TOKEN: "saved-token" },
+        credentialSource: "settings",
+      });
+      assert.deepStrictEqual(yield* credentials.cliEnv("staging.git.cafe"), { env: {} });
       assert.strictEqual(
         Redacted.value((yield* credentials.get("staging.git.cafe")).token),
         "gct_staging",
@@ -94,6 +97,10 @@ describe("GitCafeCredentials", () => {
 
       yield* settings.update({ sourceControlHosts: { gitcafe: { token: "" } } });
       assert.strictEqual((yield* credentials.get("git.cafe")).source, "env");
+      assert.deepStrictEqual(yield* credentials.cliEnv("git.cafe"), {
+        env: {},
+        credentialSource: "environment-variable",
+      });
     }).pipe(Effect.provide(layer));
   });
 

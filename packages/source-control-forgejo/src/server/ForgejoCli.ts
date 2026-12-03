@@ -30,11 +30,20 @@ export class ForgejoCliError extends Schema.TaggedError<ForgejoCliError>()("Forg
       "not-found",
       "rate-limit",
       "invalid-response",
+      "redirected",
     ]),
   ),
   httpStatus: Schema.optional(Schema.Int),
   cause: Schema.optional(Schema.Defect()),
 }) {}
+
+const isRedirect = (status: number) => status >= 300 && status < 400;
+
+/** Forgejo's API never redirects; a 3xx is an access proxy such as Cloudflare Access sending us to sign in. */
+const redirectedDetail = (location: string | undefined, baseUrl: string) => {
+  const host = URL.parse(location ?? "", baseUrl)?.host;
+  return `The server redirected to a sign-in page${host ? ` (${host})` : ""}. It may be behind an access proxy such as Cloudflare Access.`;
+};
 
 export const ForgejoLoginSchema = Schema.Struct({
   name: Schema.String,
@@ -379,8 +388,9 @@ export const make = Effect.gen(function* () {
           detail: "Forgejo returned an oversized or invalid response.",
         });
       if (status < 200 || status >= 300) {
-        const detail =
-          status === 404
+        const detail = isRedirect(status)
+          ? redirectedDetail(response.headers.location, input.baseUrl)
+          : status === 404
             ? "Forgejo repository or pull request was not found."
             : body.text
               ? `Forgejo API request failed (HTTP ${status}): ${body.text}`
@@ -397,7 +407,9 @@ export const make = Effect.gen(function* () {
                 ? { reason: "not-found" as const }
                 : status === 429
                   ? { reason: "rate-limit" as const }
-                  : {}),
+                  : isRedirect(status)
+                    ? { reason: "redirected" as const }
+                    : {}),
           detail,
         });
       }
@@ -699,7 +711,7 @@ export const make = Effect.gen(function* () {
     });
     // tea reports HTTP failures with exit code zero; use its response status.
     const status = Number(/^HTTP\/\S+ (\d{3})/m.exec(result.stderr)?.[1]);
-    if (!status || status >= 400)
+    if (!status || status >= 300)
       return yield* new ForgejoCliError({
         command: "tea",
         cwd: input.cwd,
@@ -712,9 +724,12 @@ export const make = Effect.gen(function* () {
               ? { reason: "not-found" as const }
               : status === 429
                 ? { reason: "rate-limit" as const }
-                : {}),
-        detail:
-          status === 401 || status === 403
+                : isRedirect(status)
+                  ? { reason: "redirected" as const }
+                  : {}),
+        detail: isRedirect(status)
+          ? redirectedDetail(/^location:\s*(\S+)/im.exec(result.stderr)?.[1], repository.baseUrl)
+          : status === 401 || status === 403
             ? "Forgejo denied access. Check this server's `tea login` credentials and permissions."
             : status === 404
               ? "Forgejo repository or pull request was not found."

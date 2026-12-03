@@ -32,6 +32,7 @@ import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoi
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { SourceControlSignInSection } from "./components/SourceControlSignInSection";
+import { SourceControlStatusSection } from "./components/SourceControlStatusSection";
 import { SettingsProjectOverridesSection } from "./components/SettingsProjectOverridesSection";
 import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
 import { useSettingsWriter } from "./useSettingsWriter";
@@ -406,10 +407,13 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
               {props.page === "source-control" ? (
                 <>
                   {projectSelected ? null : (
-                    <SourceControlSignInSection
-                      environments={selectedTargets}
-                      canWrite={(environmentId) => writableEnvironments.has(environmentId)}
-                    />
+                    <>
+                      <SourceControlStatusSection environments={selectedTargets} />
+                      <SourceControlSignInSection
+                        environments={selectedTargets}
+                        canWrite={(environmentId) => writableEnvironments.has(environmentId)}
+                      />
+                    </>
                   )}
                   <SettingsSection title="Pull requests">
                     <SettingsSwitchRow

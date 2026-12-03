@@ -1,4 +1,8 @@
-import { settingsSecretLiteral } from "@t3tools/contracts";
+import {
+  isSecretReference,
+  settingsSecretLiteral,
+  type SourceControlCredentialSource,
+} from "@t3tools/contracts";
 import { normalizeHost } from "@t3tools/source-control-core/server/pullRequestUtils";
 import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";
@@ -64,7 +68,11 @@ export class GitCafeCredentials extends Context.Service<
       host: string,
     ) => Effect.Effect<GitCafeCredential, GitCafeCredentialUnavailableError>;
     readonly invalidate: (host: string) => Effect.Effect<void>;
-    readonly cliEnv: (host: string) => Effect.Effect<Readonly<Record<string, string>>>;
+    /** The environment for running cafe, and where its credential comes from when the server knows. */
+    readonly cliEnv: (host: string) => Effect.Effect<{
+      readonly env: Readonly<Record<string, string>>;
+      readonly credentialSource?: SourceControlCredentialSource;
+    }>;
   }
 >()("@t3tools/source-control-gitcafe/server/GitCafeCredentials") {}
 
@@ -180,10 +188,27 @@ export const make = Effect.gen(function* () {
     invalidate: Effect.fn("GitCafeCredentials.invalidate")(function (host) {
       return Cache.invalidate(cache, normalizeHost(host));
     }),
-    cliEnv: Effect.fn("GitCafeCredentials.cliEnv")(function (host) {
-      return fromSettings(host).pipe(
-        Effect.map((saved) => (saved === null ? {} : { CAFE_TOKEN: saved })),
+    cliEnv: Effect.fn("GitCafeCredentials.cliEnv")(function* (host) {
+      const saved = yield* fromSettings(host);
+      if (saved === null)
+        return environmentToken(host, environment) === null
+          ? { env: {} }
+          : { env: {}, credentialSource: "environment-variable" as const };
+      const reference = yield* sourceControlHost.settings.get.pipe(
+        Effect.map((settings) =>
+          isSecretReference(
+            readSourceControlHostSettings(
+              GitCafeClient.settings,
+              settings.sourceControlHosts[GitCafeClient.definition.kind],
+            ).token,
+          ),
+        ),
+        Effect.orElseSucceed(() => false),
       );
+      return {
+        env: { CAFE_TOKEN: saved },
+        credentialSource: reference ? ("secret-provider" as const) : ("settings" as const),
+      };
     }),
   });
 });

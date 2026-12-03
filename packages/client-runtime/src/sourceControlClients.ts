@@ -5,8 +5,14 @@ import {
   type SourceControlAppSignIn,
   type SourceControlDefinition,
 } from "@t3tools/source-control-core/shared/definition";
-import type { ServerSettings, SourceControlAppAccessInput } from "@t3tools/contracts";
+import type {
+  ServerSettings,
+  SourceControlAppAccessInput,
+  SourceControlCredentialSource,
+  SourceControlProviderDiscoveryItem,
+} from "@t3tools/contracts";
 import { parseGitRemoteRepository } from "@t3tools/shared/git";
+import * as Option from "effect/Option";
 
 export {
   isMonochromeSourceControlIcon,
@@ -63,4 +69,34 @@ export function appSignInTargetForRemote(remoteUrl: string): {
     appSignIn,
     input: { provider: definition.kind, host: parsed.host, repository },
   };
+}
+
+const CREDENTIAL_SOURCE_LABELS: Record<SourceControlCredentialSource, string> = {
+  settings: "token saved in Settings",
+  "secret-provider": "token from a secret provider",
+  "environment-variable": "token from the server environment",
+  "cli-login": "CLI login",
+  none: "no credential",
+};
+
+export function sourceControlCredentialSourceLabel(
+  source: SourceControlCredentialSource | undefined,
+): string | null {
+  return source === undefined ? null : CREDENTIAL_SOURCE_LABELS[source];
+}
+
+/** One line for a provider's row: whether it is usable, where its credential comes from, and why not. */
+export function sourceControlProviderStatusLine(item: SourceControlProviderDiscoveryItem): string {
+  if (item.status !== "available") return "Not installed";
+  const { auth } = item;
+  const status =
+    auth.status === "authenticated"
+      ? "Authenticated"
+      : auth.status === "unauthenticated"
+        ? "Not authenticated"
+        : "Status unknown";
+  const source = sourceControlCredentialSourceLabel(auth.credentialSource);
+  return [status, source && `Credential: ${source}`, Option.getOrNull(auth.detail)]
+    .filter(Boolean)
+    .join(" · ");
 }

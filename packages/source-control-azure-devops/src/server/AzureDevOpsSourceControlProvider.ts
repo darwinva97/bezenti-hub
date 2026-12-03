@@ -19,6 +19,7 @@ function parseAzureAuth(input: SourceControlAuthProbeInput) {
   if (input.exitCode !== 0) {
     return providerAuth({
       status: "unauthenticated",
+      credentialSource: "none",
       detail:
         firstSafeAuthLine(combinedAuthOutput(input)) ?? "Run `az login` to authenticate Azure CLI.",
     });
@@ -29,6 +30,7 @@ function parseAzureAuth(input: SourceControlAuthProbeInput) {
       status: "authenticated",
       account,
       host: "dev.azure.com",
+      credentialSource: "cli-login",
     });
   }
 

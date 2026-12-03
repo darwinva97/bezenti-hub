@@ -1,6 +1,10 @@
 import * as NodeUtil from "node:util";
 import {
+  isSecretReference,
+  settingsSecretLiteral,
   VcsProcessSpawnError,
+  type SettingsSecretValue,
+  type SourceControlCredentialSource,
   type SourceControlProviderAuth,
   type SourceControlProviderDiscoveryItem,
   type SourceControlProviderInfo,
@@ -131,13 +135,35 @@ export function providerAuth(input: {
   readonly account?: string | undefined;
   readonly host?: string | undefined;
   readonly detail?: string | undefined;
+  readonly credentialSource?: SourceControlCredentialSource | undefined;
 }): SourceControlProviderAuth {
   return {
     status: input.status,
     account: authAccount(input.account),
     host: authHost(input.host),
     detail: authDetail(input.detail),
+    ...(input.credentialSource === undefined ? {} : { credentialSource: input.credentialSource }),
   };
+}
+
+/**
+ * A token setting wins over the server environment, which wins over the CLI's own login. `saved`
+ * is the setting as written and `resolved` the literal read through its secret reference, if any.
+ */
+export function credentialSourceOf(input: {
+  readonly saved?: SettingsSecretValue | undefined;
+  readonly resolved?: SettingsSecretValue | undefined;
+  readonly environmentVariable?: boolean;
+  readonly status: SourceControlProviderAuth["status"];
+}): SourceControlCredentialSource | undefined {
+  if (settingsSecretLiteral(input.resolved).trim() !== "")
+    return isSecretReference(input.saved) ? "secret-provider" : "settings";
+  if (input.environmentVariable) return "environment-variable";
+  return input.status === "authenticated"
+    ? "cli-login"
+    : input.status === "unauthenticated"
+      ? "none"
+      : undefined;
 }
 
 function unknownAuth(detail?: string): SourceControlProviderAuth {

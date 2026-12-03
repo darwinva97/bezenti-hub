@@ -9,7 +9,9 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import {
   NonNegativeInt,
+  isSecretReference,
   settingsSecretLiteral,
+  type SourceControlCredentialSource,
   SourceControlProviderKind,
   TrimmedNonEmptyString,
   type SourceControlProviderAuth,
@@ -542,9 +544,10 @@ function repositoryOwnerName(repositoryName: string): string {
   return repositoryName.split("/")[0]?.trim() || "bitbucket";
 }
 
-type BitbucketCredential =
+type BitbucketCredential = (
   | { readonly kind: "access-token"; readonly accessToken: string }
-  | { readonly kind: "api-token"; readonly email: string; readonly apiToken: string };
+  | { readonly kind: "api-token"; readonly email: string; readonly apiToken: string }
+) & { readonly source: "settings" | "environment-variable" };
 
 /** Invalid header values can throw errors containing credentials; treat them as unset. */
 const HEADER_SAFE = /^[\x21-\x7e]+$/u;
@@ -553,12 +556,18 @@ function credentialFrom(input: {
   readonly accessToken: string;
   readonly email: string;
   readonly apiToken: string;
+  readonly source: BitbucketCredential["source"];
 }): BitbucketCredential | null {
   if (HEADER_SAFE.test(input.accessToken)) {
-    return { kind: "access-token", accessToken: input.accessToken };
+    return { kind: "access-token", accessToken: input.accessToken, source: input.source };
   }
   if (HEADER_SAFE.test(input.email) && HEADER_SAFE.test(input.apiToken)) {
-    return { kind: "api-token", email: input.email, apiToken: input.apiToken };
+    return {
+      kind: "api-token",
+      email: input.email,
+      apiToken: input.apiToken,
+      source: input.source,
+    };
   }
   return null;
 }
@@ -572,11 +581,13 @@ function resolveCredential(
       accessToken: settingsSecretLiteral(settings.accessToken),
       email: settings.email,
       apiToken: settingsSecretLiteral(settings.apiToken),
+      source: "settings",
     }) ??
     credentialFrom({
       accessToken: Option.getOrElse(env.accessToken, () => ""),
       email: Option.getOrElse(env.email, () => ""),
       apiToken: Option.getOrElse(env.apiToken, () => ""),
+      source: "environment-variable",
     })
   );
 }
@@ -604,6 +615,7 @@ function authFromCredential(credential: BitbucketCredential | null): SourceContr
     status: "unauthenticated",
     account: Option.none(),
     host: Option.some("bitbucket.org"),
+    credentialSource: "none",
     detail: Option.some(
       "Add a Bitbucket token in Settings → Source Control, or set the T3CODE_BITBUCKET_* environment variables on the server.",
     ),
@@ -689,6 +701,23 @@ export const make = Effect.gen(function* () {
       ),
     ),
   );
+
+  const credentialSource = (
+    credential: BitbucketCredential,
+  ): Effect.Effect<SourceControlCredentialSource> =>
+    credential.source === "environment-variable"
+      ? Effect.succeed("environment-variable" as const)
+      : host.settings.get.pipe(
+          Effect.map((settings) => {
+            const saved = readSourceControlHostSettings(
+              BitbucketClient.settings,
+              settings.sourceControlHosts[BitbucketClient.definition.kind],
+            );
+            const field = credential.kind === "access-token" ? saved.accessToken : saved.apiToken;
+            return isSecretReference(field) ? ("secret-provider" as const) : ("settings" as const);
+          }),
+          Effect.orElseSucceed(() => "settings" as const),
+        );
 
   const withAuth = (request: HttpClientRequest.HttpClientRequest) =>
     currentCredential.pipe(
@@ -1033,13 +1062,18 @@ export const make = Effect.gen(function* () {
               HttpClientRequest.get(apiUrl("/user")),
               BitbucketUserSchema,
             ).pipe(
-              Effect.map((user) => ({
-                status: "authenticated" as const,
+              Effect.map((user): SourceControlProviderAuth => ({
+                status: "authenticated",
                 account: nonEmpty(user.username ?? user.display_name ?? user.account_id),
                 host: Option.some("bitbucket.org"),
                 detail: Option.none<string>(),
               })),
               Effect.catch(() => currentCredential.pipe(Effect.map(authFromCredential))),
+              Effect.flatMap((auth) =>
+                credentialSource(credential).pipe(
+                  Effect.map((source) => ({ ...auth, credentialSource: source })),
+                ),
+              ),
             ),
       ),
     ),

@@ -40,11 +40,13 @@ self-hosted.example.test
       status: auth.status,
       account: auth.account,
       host: auth.host,
+      credentialSource: auth.credentialSource,
     },
     {
       status: "authenticated",
       account: Option.some("gitlab-user"),
       host: Option.some("self-hosted.example.test"),
+      credentialSource: "cli-login",
     },
   );
 });

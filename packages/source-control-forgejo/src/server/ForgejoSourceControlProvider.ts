@@ -35,9 +35,11 @@ export const discovery = {
           status: login.valid === "true" ? "authenticated" : "unauthenticated",
           account: login.user,
           host: ForgejoCli.parseForgejoRemote(login.url)?.host,
+          credentialSource: "cli-login",
         })
       : providerAuth({
           status: "unauthenticated",
+          credentialSource: "none",
           detail: "Run `tea login add` to authenticate a Forgejo or Gitea server.",
         });
   },
@@ -114,9 +116,11 @@ export const makeDiscovery = Effect.gen(function* () {
                     status: "authenticated",
                     account: login.user,
                     host: ForgejoCli.parseForgejoRemote(login.url)?.host,
+                    credentialSource: "cli-login",
                   })
                 : providerAuth({
                     status: "unauthenticated",
+                    credentialSource: login ? "cli-login" : "none",
                     detail:
                       "Authenticate this server with `fj --host <server-url> auth add-token`.",
                   }),
@@ -132,11 +136,13 @@ export const makeDiscovery = Effect.gen(function* () {
                   status: "authenticated",
                   account: account.success,
                   host: ForgejoCli.parseForgejoRemote(login.url)?.host,
+                  credentialSource: "cli-login",
                 })
               : providerAuth({
                   status: "unknown",
                   detail: account.failure.detail,
                   host: ForgejoCli.parseForgejoRemote(login.url)?.host,
+                  credentialSource: "cli-login",
                 }),
           };
         }

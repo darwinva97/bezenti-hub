@@ -63,6 +63,11 @@ export const AuditAction = Schema.Literals([
   "environment.remove",
   "environment.mode.change",
   "thread.move",
+  // Issue #31: a Project's shared files in the Hub repository.
+  "project.files.share",
+  "project.files.share.refused",
+  "project.files.undo",
+  "project.files.disable",
   "sandbox.create",
   "sandbox.start",
   "sandbox.stop",
@@ -360,6 +365,12 @@ export const AUDIT_DETAIL_KEYS = {
    * Environment ids; `started`, `switched`, `failed` or `cancelled`; the failed step and its
    * trimmed message; what the target continues from; whether the source was offline; set-aside refs.
    */
+  /** Counts and the commit only: never a file's name or contents. */
+  "project.files.share": ["threadId", "commit", "added", "changed", "removed", "bytes"],
+  /** `reason`: `stale`, `secret-name`, `secret-value` or `too-large`. */
+  "project.files.share.refused": ["threadId", "reason", "added", "changed", "removed", "bytes"],
+  "project.files.undo": ["commit", "revertedCommit"],
+  "project.files.disable": ["commit"],
   "thread.move": [
     "from",
     "to",

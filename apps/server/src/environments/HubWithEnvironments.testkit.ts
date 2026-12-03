@@ -49,6 +49,7 @@ import type * as HttpRouter from "effect/http/HttpRouter";
 import * as AssetSigner from "../assets/AssetSigner.ts";
 import * as ProjectCheckouts from "../environment/ProjectCheckouts.ts";
 import * as ThreadWorkspace from "../environment/ThreadWorkspace.ts";
+import * as SharedFiles from "../checkpointing/SharedFiles.ts";
 import * as ServerHttp from "../http.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as CheckpointDiffQuery from "../checkpointing/CheckpointDiffQuery.ts";
@@ -363,6 +364,9 @@ const withOrchestration =
             AssetSigner.layer,
             WorkspacePaths.layer,
             ThreadWorkspace.layer.pipe(
+              Layer.provide(Layer.mergeAll(ProjectionStore.layer, ProjectCheckouts.layer)),
+            ),
+            SharedFiles.layer.pipe(
               Layer.provide(Layer.mergeAll(ProjectionStore.layer, ProjectCheckouts.layer)),
             ),
           ).pipe(Layer.provide(Layer.succeedContext(withRuntime))),

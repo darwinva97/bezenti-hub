@@ -137,6 +137,7 @@ import * as DirectEndpoints from "./environment/DirectEndpoints.ts";
 import * as RemoteOpenTargets from "./environment/RemoteOpenTargets.ts";
 import * as ProjectCheckouts from "./environment/ProjectCheckouts.ts";
 import * as ThreadWorkspace from "./environment/ThreadWorkspace.ts";
+import * as SharedFiles from "./checkpointing/SharedFiles.ts";
 import * as JoinedWorkspaceRoots from "./workspace/JoinedWorkspaceRoots.ts";
 import * as AuthHttp from "./auth/http.ts";
 import * as AppSignInHttp from "./auth/appSignInHttp.ts";
@@ -738,6 +739,10 @@ const layerProviderInstallationRefresh = Layer.effectDiscard(
 const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   // Reads the executor registry, the Environments table and the workspace services below.
   ThreadWorkspace.layer.pipe(
+    Layer.provide(Layer.mergeAll(ProjectionStoreV2.layer, ProjectCheckouts.layer)),
+  ),
+  // Issue #31: a Project's shared files, in its Hub repository.
+  SharedFiles.layer.pipe(
     Layer.provide(Layer.mergeAll(ProjectionStoreV2.layer, ProjectCheckouts.layer)),
   ),
   // Dev servers on a Thread's machine, at an address on the Hub (`/preview/<token>/`).

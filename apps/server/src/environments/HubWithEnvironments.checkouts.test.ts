@@ -362,6 +362,15 @@ describe("Hub con Environments: checkouts from the Hub repository", () => {
         const succeeded = (output: { readonly exitCode: number; readonly stderr: string }) =>
           assert.equal(output.exitCode, 0, output.stderr);
         succeeded(yield* on(laptop).git("push", `+${headRef}:${headRef}`));
+        // The Project's shared files (issue #31), which only the Hub writes, and a Thread's base.
+        const repository = yield* hub
+          .service(HubRepository.HubRepositories)
+          .ensure({ projectId })
+          .pipe(Effect.orDie);
+        const baseRef = HubRepository.sharedBaseRef(threadId);
+        for (const ref of [HubRepository.SHARED_LINE_REF, baseRef]) {
+          yield* git(repository, ["--git-dir", repository, "update-ref", ref, headRef]);
+        }
 
         // Owner, Admin, Member and the Space's Sandbox read the Project's branches, and only
         // those: the Thread's refs stay its machine's. So does a Guest's own machine: a Guest
@@ -373,7 +382,8 @@ describe("Hub con Environments: checkouts from the Hub repository", () => {
           succeeded(listed);
           const refs = listed.stdout.trim().split("\n");
           assert.include(refs, `${main}\t${BRANCHES}main`);
-          for (const line of refs) assert.match(line, /\trefs\/t3\/project\//u);
+          assert.include(refs, `${main}\t${HubRepository.SHARED_LINE_REF}`);
+          for (const line of refs) assert.match(line, /\trefs\/t3\/(project|shared)\//u);
         }
         assert.include((yield* on(laptop).git("ls-remote")).stdout, `${BRANCHES}main`);
         assert.include((yield* on(laptop).git("ls-remote")).stdout, headRef);
@@ -392,6 +402,11 @@ describe("Hub con Environments: checkouts from the Hub repository", () => {
             `:${BRANCHES}main`,
             "HEAD:refs/t3/project/remotes/origin/main",
             "HEAD:refs/t3/project/tags/v1",
+            `HEAD:${HubRepository.SHARED_LINE_REF}`,
+            `+HEAD:${HubRepository.SHARED_LINE_REF}`,
+            `:${HubRepository.SHARED_LINE_REF}`,
+            "HEAD:refs/t3/shared/other",
+            `HEAD:${baseRef}`,
           ]) {
             assert.notEqual((yield* fromFresh(machine).git("push", refspec)).exitCode, 0, refspec);
           }
@@ -400,6 +415,7 @@ describe("Hub con Environments: checkouts from the Hub repository", () => {
         assert.deepEqual((yield* on(acmeSandbox).git("ls-remote")).stdout.trim().split("\n"), [
           `${main}	refs/t3/project/checkout/HEAD`,
           `${main}	${BRANCHES}main`,
+          `${main}	${HubRepository.SHARED_LINE_REF}`,
         ]);
         assert.notEqual((yield* fromFresh(acmeSandbox).git("push", `HEAD:${headRef}`)).exitCode, 0);
 

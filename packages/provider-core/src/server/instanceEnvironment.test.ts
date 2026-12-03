@@ -1,3 +1,6 @@
+// @effect-diagnostics nodeBuiltinImport:off -- runs the real `git credential fill`.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeOS from "node:os";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import { SecretProviderId } from "@t3tools/contracts";
@@ -252,5 +255,75 @@ describe("a direct AI account credential in a provider process (spec 4 ticket 07
     expect(env.GOOGLE_APPLICATION_CREDENTIALS).toBe("/vault/sa.json");
     expect("GEMINI_API_KEY" in env && env.GEMINI_API_KEY === undefined).toBe(true);
     expect(env.PATH).toBe("/bin");
+  });
+});
+
+describe("a forge token from the Vault for git over HTTPS (#32 ticket 05)", () => {
+  const vault = {
+    fingerprint: "f",
+    variables: [
+      { name: "GH_TOKEN", value: "vault-github-token" },
+      { name: "GITLAB_TOKEN", value: "vault-gitlab-token" },
+      { name: "GITLAB_HOST", value: "gitlab.example.com", plain: true as const },
+      { name: "FORGEJO_TOKEN", value: "vault-forgejo-token" },
+      { name: "FORGEJO_URL", value: "https://forgejo.example.com/", plain: true as const },
+    ],
+  };
+  // A machine with no config or helper of its own: only the process's environment answers.
+  const fill = (env: NodeJS.ProcessEnv, host: string) =>
+    NodeChildProcess.spawnSync("git", ["credential", "fill"], {
+      cwd: NodeOS.tmpdir(),
+      input: `protocol=https\nhost=${host}\n\n`,
+      encoding: "utf8",
+      env: {
+        ...env,
+        GIT_CONFIG_GLOBAL: "/dev/null",
+        GIT_CONFIG_NOSYSTEM: "1",
+        GIT_TERMINAL_PROMPT: "0",
+      },
+    });
+
+  it("answers each forge's host with its own token, named in the config and never written", () => {
+    const env = applySecretEnv({ PATH: process.env.PATH }, vault, "linux");
+    expect(fill(env, "github.com").stdout).toContain("password=vault-github-token\n");
+    expect(fill(env, "gitlab.example.com").stdout).toContain("password=vault-gitlab-token\n");
+    expect(fill(env, "forgejo.example.com").stdout).toContain("password=vault-forgejo-token\n");
+    expect(fill(env, "elsewhere.example.com").status).not.toBe(0);
+    const config = Object.entries(env).filter(([name]) => name.startsWith("GIT_CONFIG_"));
+    expect(config.some(([, value]) => value?.includes("vault-"))).toBe(false);
+  });
+
+  it("appends after the process's own GIT_CONFIG entries, never over them", () => {
+    const env = applySecretEnv(
+      {
+        PATH: process.env.PATH,
+        GIT_CONFIG_COUNT: "1",
+        GIT_CONFIG_KEY_0: "core.longpaths",
+        GIT_CONFIG_VALUE_0: "true",
+      },
+      { fingerprint: "f", variables: [{ name: "GH_TOKEN", value: "vault-github-token" }] },
+      "linux",
+    );
+    expect(env.GIT_CONFIG_KEY_0).toBe("core.longpaths");
+    expect(env.GIT_CONFIG_VALUE_0).toBe("true");
+    expect(Number(env.GIT_CONFIG_COUNT)).toBeGreaterThan(1);
+    expect(fill(env, "github.com").stdout).toContain("password=vault-github-token\n");
+  });
+
+  it("leaves the environment alone without a recognized forge token", () => {
+    const env = applySecretEnv(
+      { PATH: "/bin" },
+      {
+        fingerprint: "f",
+        variables: [
+          { name: "APP_TOKEN", value: "app" },
+          { name: "FORGEJO_TOKEN", value: "no-url" },
+          { name: "GITLAB_HOST", value: "http://gitlab.example.com", plain: true },
+          { name: "GITLAB_TOKEN", value: "" },
+        ],
+      },
+      "linux",
+    );
+    expect(Object.keys(env).filter((name) => name.startsWith("GIT_CONFIG_"))).toEqual([]);
   });
 });

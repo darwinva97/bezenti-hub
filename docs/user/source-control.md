@@ -26,6 +26,13 @@ Install Git and configure authentication on the machine running your T3 Code ser
 environment, do this on the remote machine. After signing in, open **User settings → Machines → ‹machine› → Source control**
 and choose **Rescan**.
 
+Agents in a Thread can use a forge token from the Space's or Project's Vault instead. Name the entry
+`GH_TOKEN` for GitHub, `GITLAB_TOKEN` for GitLab (with a `GITLAB_HOST` Variable for a self-hosted
+server), or `FORGEJO_TOKEN` with a `FORGEJO_URL` Variable for Forgejo and Gitea. `git` over
+HTTPS in the agent's processes then signs in to that host with the token, which takes the place
+of the machine's own Git credentials for it. Nothing is written to disk. A changed token applies
+from the next process.
+
 ### GitHub
 
 T3 Code talks to GitHub's API directly and only needs a token. Any of these works, in this

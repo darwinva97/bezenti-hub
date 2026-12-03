@@ -707,6 +707,8 @@ it.effect(
         "space_skill.delete",
         // assets/AssetAccess.test.ts (issue #24): a download from a workspace's files panel.
         "workspace.download",
+        // spaces/Memberships.test.ts (issue #50): an Admin, or the Owner, makes the Owner an Admin.
+        "membership.addOwner",
         // spaces/Spaces.test.ts (issue #27): the Owner's Platform settings.
         "platform.settings.update",
         // auth/SignInSettings.test.ts (Keycloak sign-in, ticket 01)

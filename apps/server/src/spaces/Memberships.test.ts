@@ -301,8 +301,10 @@ it.effect("an Admin makes the Owner an Admin of their Organization, who may also
     expect(twice.body.message).toBe("The Owner is already an Admin of this Organization.");
 
     // The way out is the Owner's own, and so is the way back in.
-    const ownerId = (yield* server.request("/api/spaces", { cookie: owner })).body.spaces
-      .find((space: { kind: string }) => space.kind === "personal")
+    const ownSpaces = (yield* server.request("/api/spaces", { cookie: owner })).body
+      .spaces as ReadonlyArray<{ readonly id: string; readonly kind: string }>;
+    const ownerId = ownSpaces
+      .find((space) => space.kind === "personal")!
       .id.slice("personal:".length);
     expect((yield* removal(server, grace.cookie, teamId, ownerId)).status).toBe(403);
     const leave = { body: {}, cookie: owner };

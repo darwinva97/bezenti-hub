@@ -79,8 +79,8 @@ RUN apt-get update \
  && useradd -u 1000 -g 1000 -d /home/t3 -m -s /usr/sbin/nologin t3
 
 # Las CLIs de Source control (gh, glab, tea), las mismas versiones fijadas que el Sandbox.
-COPY apps/server/sandbox-image/source-control-clis.sh /tmp/
-RUN sh /tmp/source-control-clis.sh && rm /tmp/source-control-clis.sh
+COPY apps/server/sandbox-image/source-control-clis.sh apps/server/sandbox-image/source-control-clis.json /tmp/
+RUN sh /tmp/source-control-clis.sh && rm /tmp/source-control-clis.sh /tmp/source-control-clis.json
 
 ARG T3_VERSION
 COPY --from=compilar /salida/t3-${T3_VERSION}-linux-x64.tar.gz /tmp/t3.tar.gz

@@ -387,8 +387,12 @@ so their whole dependency tree, platform binaries included, is locked with integ
 
 The source control CLIs come from
 [source-control-clis.sh](../../apps/server/sandbox-image/source-control-clis.sh): each official
-release binary, pinned by version and sha256. The Hub's own image (`bezenti/Dockerfile`) runs the
-same script, so both carry the same versions; to bump one, change its version and both sums there.
+release binary, pinned by version and sha256 in
+[source-control-clis.json](../../apps/server/sandbox-image/source-control-clis.json). The Hub's own
+image (`bezenti/Dockerfile`) runs the same script, and a joined machine's server downloads the same
+pins into `<T3CODE_HOME>/tools/source-control/` when the machine has no copy of its own
+([SourceControlClis.ts](../../apps/server/src/sourceControl/SourceControlClis.ts)). To bump one,
+change its version and both sums in the manifest; nothing resolves "latest" at run time.
 
 Cursor runs inside the server (its SDK). Kiro, Fx, Muse and Antigravity ship no npm CLI; whoever
 needs one installs it in the Sandbox's home.
@@ -404,8 +408,8 @@ packages the lockfile marks `hasInstallScript` fetches anything at build time.
 `clis/package.json` says the same as npm's `allowScripts` policy (Claude Code and OpenCode
 allowed, the other three denied), which npm 12 requires for the rebuild to run their scripts; npm
 refuses `--allow-scripts` on a project's `rebuild` (`EALLOWSCRIPTS`). Only `Containerfile`,
-`clis/package.json`, `clis/package-lock.json`, the three `office/` lockfiles, `skills/` and
-`source-control-clis.sh` go into
+`clis/package.json`, `clis/package-lock.json`, the three `office/` lockfiles, `skills/`,
+`source-control-clis.sh` and `source-control-clis.json` go into
 the build context (and the release archive), so nothing else left in that directory (a stray
 `clis/node_modules`, an `.npmrc`) ends up in a layer.
 

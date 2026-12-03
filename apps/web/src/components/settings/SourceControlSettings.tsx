@@ -257,6 +257,11 @@ function DiscoveryItemRow({
               <SourceControlItemMark item={item} />
               <span className="truncate text-sm font-medium text-foreground">{item.label}</span>
               {version ? <code className="text-xs text-muted-foreground">{version}</code> : null}
+              {item.executablePath ? (
+                <code className="truncate text-2xs text-muted-foreground/70">
+                  {item.executablePath}
+                </code>
+              ) : null}
               {isVcsNotReady(item) ? (
                 <Badge variant="warning" size="sm">
                   Coming Soon

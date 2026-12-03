@@ -204,6 +204,7 @@ export const SANDBOX_IMAGE_FILES = [
   "office/requirements.txt",
   "skills",
   "source-control-clis.sh",
+  "source-control-clis.json",
 ];
 
 /**

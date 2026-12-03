@@ -33,8 +33,22 @@ it("installs the source control CLIs in the Sandbox and the Hub images, pinned b
     assert.match(script, new RegExp(`install -m 0755 .*\\b${cli}\\b`, "u"));
   }
   assert.include(script, "sha256sum -c");
+  // The pins live only in the manifest the server reads too, so the two cannot drift apart.
+  const manifest = JSON.parse(read("apps/server/sandbox-image/source-control-clis.json"));
+  assert.notMatch(script, /[0-9a-f]{64}|^[A-Z_]+=["']?\d/mu);
+  for (const key of script.matchAll(/pin "?([A-Z0-9_]+)/gu)) {
+    const name = key[1] ?? "";
+    const keys = name.endsWith("_") ? [`${name}AMD64`, `${name}ARM64`] : [name];
+    for (const entry of keys) assert.isString(manifest[entry], entry);
+  }
   assert.include(SANDBOX_IMAGE_FILES, "source-control-clis.sh");
+  assert.include(SANDBOX_IMAGE_FILES, "source-control-clis.json");
   for (const image of ["apps/server/sandbox-image/Containerfile", "bezenti/Dockerfile"]) {
+    assert.match(
+      read(image),
+      /COPY \S*source-control-clis\.sh \S*source-control-clis\.json/u,
+      image,
+    );
     assert.match(read(image), /RUN sh \/tmp\/source-control-clis\.sh/u, image);
   }
 });

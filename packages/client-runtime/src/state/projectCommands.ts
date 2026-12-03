@@ -252,6 +252,19 @@ export function createProjectEnvironmentAtoms<R, E>(
       scheduler: projectScheduler,
       concurrency: { mode: "serial", key: ({ input }) => input.threadId },
     }),
+    // A Project's memory. One save at a time per Project.
+    memoryGet: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:projects:memory-get",
+      tag: WS_METHODS.projectMemoryGet,
+      scheduler: projectScheduler,
+      concurrency: { mode: "serial", key: ({ input }) => input.projectId },
+    }),
+    memoryPut: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:projects:memory-put",
+      tag: WS_METHODS.projectMemoryPut,
+      scheduler: projectScheduler,
+      concurrency: { mode: "serial", key: ({ input }) => input.projectId },
+    }),
     writeFile: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:projects:write-file",
       tag: WS_METHODS.projectsWriteFile,

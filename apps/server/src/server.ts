@@ -139,6 +139,7 @@ import * as RemoteOpenTargets from "./environment/RemoteOpenTargets.ts";
 import * as ProjectCheckouts from "./environment/ProjectCheckouts.ts";
 import * as ThreadWorkspace from "./environment/ThreadWorkspace.ts";
 import * as SharedFiles from "./checkpointing/SharedFiles.ts";
+import * as ProjectMemory from "./project/ProjectMemory.ts";
 import * as JoinedWorkspaceRoots from "./workspace/JoinedWorkspaceRoots.ts";
 import * as AuthHttp from "./auth/http.ts";
 import * as AppSignInHttp from "./auth/appSignInHttp.ts";
@@ -864,6 +865,8 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   // A Space's MCP servers and Skills, over the one Vaults instance of layerAuth.
   Layer.provideMerge(McpRegistry.layer),
   Layer.provideMerge(SpaceTools.layer),
+  // A Project's memory, read by its settings, its agents' tools and each new agent session.
+  Layer.provideMerge(ProjectMemory.layer),
   Layer.provideMerge(layerAuth),
   Layer.provideMerge(AssetSigner.layer),
   // Before any Thread is projected: a theme proposal's CSS reaches clients only under this seal.

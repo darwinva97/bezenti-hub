@@ -385,6 +385,10 @@ export const MCP_TOOL_RULES: Readonly<Record<string, DoorRule>> = {
   t3_project_create: rpc(WS_METHODS.projectsMutate),
   t3_project_delete: own("seesProjectId, then ProjectService's Role rules, as projectsMutate"),
   t3_project_list: own("ProjectService.listPage(visibility)"),
+  t3_project_memory_append: own(
+    "ProjectMemory.append: the caller's User sees the Project and is no Guest",
+  ),
+  t3_project_memory_read: own("ProjectMemory.get: SpaceVisibility of the caller's User"),
   t3_project_read: own("SpaceVisibility.seesProject"),
   t3_project_update: rpc(WS_METHODS.projectsMutate),
   t3_queue: VISIBLE_THREAD,

@@ -59,6 +59,7 @@ import { useFollowOpenSpace } from "../../hooks/useFollowOpenSpace";
 import { useCloseAppModal } from "../sidebar/mainAppLocation";
 import { ProjectActionsSettings } from "./ProjectActionsSettings";
 import { ProjectSharedFilesSettings } from "./ProjectSharedFiles";
+import { ProjectMemorySettings } from "./ProjectMemorySettings";
 import type { ProjectSectionId } from "./settingsModals";
 import { WorktreeSettingsSections } from "./WorktreesSettings";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
@@ -250,6 +251,19 @@ function ProjectSharedFilesSection({ group }: { group: SidebarProjectSnapshot })
     return null;
   }
   return <ProjectSharedFilesSettings environmentId={primaryEnvironmentId} projectId={project.id} />;
+}
+
+/** «Memory» of the Project on the primary environment, where the Hub keeps it. */
+function ProjectMemorySection({ group }: { group: SidebarProjectSnapshot }) {
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const primaryMembers = group.memberProjects.filter(
+    (member) => member.environmentId === primaryEnvironmentId,
+  );
+  const project = primaryMembers.length === 1 ? primaryMembers[0] : undefined;
+  if (primaryEnvironmentId === null || project === undefined || project.isScratch === true) {
+    return null;
+  }
+  return <ProjectMemorySettings environmentId={primaryEnvironmentId} projectId={project.id} />;
 }
 
 /** «Vaults»: the Project's adds and removes among the Vaults allowed to its Space (spec 5). */
@@ -786,6 +800,7 @@ function ProjectDetail({
             </SettingsSection>
             <ProjectSpaceSettings group={group} />
             <ProjectSharedFilesSection group={group} />
+            <ProjectMemorySection group={group} />
             <SettingsSection title="Danger">
               <SettingsRow
                 title={

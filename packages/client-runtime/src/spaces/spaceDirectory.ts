@@ -193,6 +193,8 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   "project.files.share.refused": "Was refused sharing a Thread's files",
   "project.files.undo": "Undid a share of Project files",
   "project.files.disable": "Turned off a Project's shared files",
+  "project.memory.update": "Edited a Project's memory",
+  "project.memory.append": "An agent added a note to a Project's memory",
   "sandbox.create": "Created a Sandbox",
   "sandbox.start": "Started a Sandbox",
   "sandbox.stop": "Stopped a Sandbox",

@@ -272,6 +272,9 @@ export const RPC_SPACE_ACCESS = {
   [WS_METHODS.sharedFilesDisable]: "project",
   // Pulling writes into the Thread's workspace: its owner's, like sharing.
   [WS_METHODS.sharedFilesPull]: "owned",
+  // A Project's memory: whoever sees the Project reads it; ProjectMemory refuses a Guest's change.
+  [WS_METHODS.projectMemoryGet]: "project",
+  [WS_METHODS.projectMemoryPut]: "project",
   // An app acts inside its Thread's live session, so it is its creator's, like a message.
   [WS_METHODS.mcpAppsCallTool]: "owned",
   [WS_METHODS.mcpAppsToolInfo]: "thread",

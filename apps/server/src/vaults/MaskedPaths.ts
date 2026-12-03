@@ -264,6 +264,9 @@ export const WS_DOOR_RULES: Record<string, DoorRule> = {
   "sharedFiles.undo": none("file names and counts"),
   "sharedFiles.disable": none("nothing"),
   "sharedFiles.pull": none("file names in conflict and counts"),
+  // Notes people and agents wrote: a value shaped like a credential is refused on save.
+  "projectMemory.get": none("a Project's notes, written by people and agents"),
+  "projectMemory.put": none("a Project's notes, written by people and agents"),
   "projects.writeFile": masked("vaults/maskWorkspace.ts"),
   "projects.mutate": none("Projects and file names"),
   "shell.openInEditor": none("nothing"),
@@ -643,6 +646,8 @@ export const MCP_DOOR_RULES: Record<string, DoorRule> = {
   t3_project_create: none("the calling agent's own work; what it says next is an event (masked)"),
   t3_project_delete: none("the calling agent's own work; what it says next is an event (masked)"),
   t3_project_list: none("the calling agent's own work; what it says next is an event (masked)"),
+  t3_project_memory_append: none("a Project's notes; a value shaped like a credential is refused"),
+  t3_project_memory_read: none("a Project's notes, written by people and agents"),
   t3_project_read: none("the calling agent's own work; what it says next is an event (masked)"),
   t3_project_update: none("the calling agent's own work; what it says next is an event (masked)"),
   t3_queue: none("the calling agent's own work; what it says next is an event (masked)"),

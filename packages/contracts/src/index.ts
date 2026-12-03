@@ -97,6 +97,7 @@ export * from "./makitaActivity.ts";
 export * from "./makitaAutonomy.ts";
 export * from "./makitaRepoAdd.ts";
 export * from "./sharedFiles.ts";
+export * from "./projectMemory.ts";
 export * from "./githubIdentity.ts";
 export * from "./aiGatewaySession.ts";
 export * from "./aiAccounts.ts";

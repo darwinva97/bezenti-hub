@@ -242,6 +242,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.sharedFilesUndo]: "orchestration",
   [WS_METHODS.sharedFilesDisable]: "orchestration",
   [WS_METHODS.sharedFilesPull]: "orchestration",
+  [WS_METHODS.projectMemoryGet]: "orchestration",
+  [WS_METHODS.projectMemoryPut]: "orchestration",
   [WS_METHODS.shellOpenInEditor]: "workspace",
   [WS_METHODS.filesystemBrowse]: "workspace",
   [WS_METHODS.filesystemGetMetadata]: "workspace",

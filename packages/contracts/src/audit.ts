@@ -19,6 +19,7 @@ export const AuditAction = Schema.Literals([
   "membership.resetLink",
   // Keycloak sign-in, ticket 05: a mapped Keycloak group gave someone a Membership.
   "membership.add",
+  "membership.addOwner",
   "installationPermission.grant",
   "installationPermission.revoke",
   "user.disable",
@@ -237,6 +238,8 @@ export const AUDIT_DETAIL_KEYS = {
   "membership.leave": [],
   "membership.resetLink": [],
   "membership.add": ["role", "keycloakGroup"],
+  /** An Admin, or the Owner, made the Owner an Admin; `from` when they held another Role. */
+  "membership.addOwner": ["from"],
   "installationPermission.grant": ["permission"],
   "installationPermission.revoke": ["permission"],
   "user.disable": ["from"],

@@ -471,6 +471,27 @@ const rows: ReadonlyArray<Row> = [
   ["Member cannot invite", member, "invitation.create", organization, deny("role-not-allowed")],
   ["Guest cannot invite", guest, "invitation.create", organization, deny("role-not-allowed")],
   ["non-Member cannot invite", outsider, "invitation.create", organization, deny("not-a-member")],
+  [
+    "nobody adds the Owner to an archived Organization",
+    admin,
+    "membership.addOwner",
+    archivedOrganization,
+    deny("space-archived"),
+  ],
+  [
+    "the Owner joins no archived Organization",
+    owner,
+    "membership.addOwner",
+    archivedOrganization,
+    deny("space-archived"),
+  ],
+  [
+    "the Owner is added only to Organizations",
+    owner,
+    "membership.addOwner",
+    personalOf("grace"),
+    deny("wrong-resource"),
+  ],
   ["Owner names Admins", owner, "admin.manage", organization, allow],
   ["Admin cannot name Admins", admin, "admin.manage", organization, deny("owner-only")],
   [

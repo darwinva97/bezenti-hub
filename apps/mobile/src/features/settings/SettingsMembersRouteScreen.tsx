@@ -1,5 +1,7 @@
 import { SPACE_ROLE_LABELS } from "@t3tools/client-runtime/spaces/invitations";
 import {
+  addOwnerAsAdmin,
+  addOwnerOffer,
   changeMemberRole,
   heldByKeycloak,
   LEAVE_MANAGED_HINT,
@@ -110,6 +112,15 @@ export function SettingsMembersRouteScreen() {
           }, "Could not remove them."),
       });
 
+    const addOwner = () =>
+      run(async () => {
+        setMembers(
+          await callHub(hub, (client, headers) => addOwnerAsAdmin(client, space.id, headers)),
+        );
+        // The Owner who joined now holds a Role here.
+        await reloadSpaces(hub);
+      }, "Could not add the Owner.");
+
     const confirmLeave = () =>
       Dialog.confirm({
         title: `Leave ${space.name}?`,
@@ -131,6 +142,7 @@ export function SettingsMembersRouteScreen() {
     }
     // Ticket 05: a Membership a Keycloak group gives is changed only in Keycloak.
     const managedYou = members.members.find((member) => member.isYou && member.managedByKeycloak);
+    const ownerOffer = addOwnerOffer(members);
 
     return (
       <>
@@ -201,6 +213,16 @@ export function SettingsMembersRouteScreen() {
             />
           </SettingsSection>
         ) : null}
+
+        {ownerOffer === null ? null : (
+          <SettingsSection footer={ownerOffer.hint}>
+            <ListActionRow
+              label={ownerOffer.label}
+              disabled={busy}
+              onPress={() => void addOwner()}
+            />
+          </SettingsSection>
+        )}
 
         {!members.canLeave && managedYou !== undefined ? (
           <SettingsSection>

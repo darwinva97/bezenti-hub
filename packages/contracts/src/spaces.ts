@@ -94,6 +94,8 @@ export const MemberList = Schema.Struct({
   /** The Roles the viewer may give, in Invitations and Role changes: Admin only for the Owner. */
   assignableRoles: Schema.Array(SpaceRole),
   canLeave: Schema.Boolean,
+  /** The viewer may make the Owner an Admin here, who is not one yet. Optional for older servers. */
+  canAddOwner: Schema.optional(Schema.Boolean),
 });
 export type MemberList = typeof MemberList.Type;
 

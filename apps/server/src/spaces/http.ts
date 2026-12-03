@@ -140,6 +140,15 @@ export const layer = HttpApiBuilder.group(
         }),
       )
       .handle(
+        "addOwner",
+        Effect.fn("environment.spaces.addOwner")(function* (args) {
+          yield* annotateEnvironmentRequest(args.endpoint.name);
+          return yield* memberships
+            .addOwner(yield* requireUser, args.params.spaceId)
+            .pipe(Effect.catchTags(membershipFailures));
+        }),
+      )
+      .handle(
         "issueMemberResetLink",
         Effect.fn("environment.spaces.issueMemberResetLink")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.name);

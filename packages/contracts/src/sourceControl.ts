@@ -114,11 +114,22 @@ export const SourceControlProviderAuthStatus = Schema.Literals([
 ]);
 export type SourceControlProviderAuthStatus = typeof SourceControlProviderAuthStatus.Type;
 
+/** Where the credential the server uses for a provider comes from. */
+export const SourceControlCredentialSource = Schema.Literals([
+  "settings",
+  "secret-provider",
+  "environment-variable",
+  "cli-login",
+  "none",
+]);
+export type SourceControlCredentialSource = typeof SourceControlCredentialSource.Type;
+
 export const SourceControlProviderAuth = Schema.Struct({
   status: SourceControlProviderAuthStatus,
   account: Schema.Option(TrimmedNonEmptyString),
   host: Schema.Option(TrimmedNonEmptyString),
   detail: Schema.Option(TrimmedNonEmptyString),
+  credentialSource: Schema.optionalKey(SourceControlCredentialSource),
   accounts: Schema.optionalKey(
     Schema.Array(
       Schema.Struct({
@@ -129,6 +140,7 @@ export const SourceControlProviderAuth = Schema.Struct({
         error: Schema.optionalKey(TrimmedNonEmptyString),
         /** Set when the login comes from a token variable such as `GH_TOKEN`, which wins over Settings. */
         environmentVariable: Schema.optionalKey(TrimmedNonEmptyString),
+        credentialSource: Schema.optionalKey(SourceControlCredentialSource),
       }),
     ),
   ),

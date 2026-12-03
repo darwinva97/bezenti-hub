@@ -1256,7 +1256,32 @@ it.effect("does not choose a default Forgejo login across ambiguous SSH server p
   }),
 );
 
-it.effect("rejects HTTP failures even when tea exits successfully", () =>
+it.effect("rejects HTTP failures and redirects even when tea exits successfully", () =>
+  Effect.forEach(
+    [
+      {
+        stderr: "HTTP/1.1 404 Not Found\n",
+        reason: "not-found",
+        detail: "Forgejo repository or pull request was not found.",
+      },
+      {
+        stderr: "HTTP/1.1 302 Found\nLocation: https://team.example.test/cdn-cgi/access/login\n",
+        reason: "redirected",
+        detail:
+          "The server redirected to a sign-in page (team.example.test). It may be behind an access proxy such as Cloudflare Access.",
+      },
+    ] as const,
+    (response) =>
+      teaApiFailure(response.stderr).pipe(
+        Effect.map((failure) => {
+          assert.strictEqual(failure?.reason, response.reason);
+          assert.strictEqual(failure?.detail, response.detail);
+        }),
+      ),
+  ),
+);
+
+const teaApiFailure = (stderr: string) =>
   Effect.gen(function* () {
     const cli = yield* ForgejoCli.make;
     const result = yield* cli
@@ -1269,11 +1294,7 @@ it.effect("rejects HTTP failures even when tea exits successfully", () =>
       })
       .pipe(Effect.result);
     assert.strictEqual(result._tag, "Failure");
-    if (result._tag === "Failure")
-      assert.strictEqual(
-        result.failure.detail,
-        "Forgejo repository or pull request was not found.",
-      );
+    return result._tag === "Failure" ? result.failure : undefined;
   }).pipe(
     Effect.provideService(
       FileSystem.FileSystem,
@@ -1312,14 +1333,13 @@ it.effect("rejects HTTP failures even when tea exits successfully", () =>
                       },
                     ]),
                   )
-                : processOutput('{"message":"not found"}', { stderr: "HTTP/1.1 404 Not Found\n" }),
+                : processOutput('{"message":"denied"}', { stderr }),
             );
           },
         },
       }),
     ),
-  ),
-);
+  );
 
 it.effect("routes mounted Forgejo repositories without repeating the mount in API paths", () =>
   Effect.gen(function* () {
@@ -1690,6 +1710,13 @@ it.effect("handles fj mutation statuses without retrying failures or reading abs
         if (result._tag === "Failure") {
           assert.strictEqual(result.failure.command, "fj");
           assert.strictEqual(result.failure.httpStatus, status);
+          if (status === 302) {
+            assert.strictEqual(result.failure.reason, "redirected");
+            assert.strictEqual(
+              result.failure.detail,
+              "The server redirected to a sign-in page (other.local). It may be behind an access proxy such as Cloudflare Access.",
+            );
+          }
         }
         assert.strictEqual(writes, 1);
       }).pipe(

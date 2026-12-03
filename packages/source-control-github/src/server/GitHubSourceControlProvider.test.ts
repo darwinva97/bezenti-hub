@@ -974,9 +974,28 @@ it("reports every gh login and leads with the account Settings pin", () => {
   });
   assert.deepStrictEqual(auth.account, Option.some("work"));
   assert.deepStrictEqual(auth.accounts, [
-    { host: "github.com", account: "personal", active: true, authenticated: true },
-    { host: "github.com", account: "work", active: false, authenticated: true },
-    { host: "ghe.acme.test", account: "jm", active: true, authenticated: false, error: "expired" },
+    {
+      host: "github.com",
+      account: "personal",
+      active: true,
+      authenticated: true,
+      credentialSource: "cli-login",
+    },
+    {
+      host: "github.com",
+      account: "work",
+      active: false,
+      authenticated: true,
+      credentialSource: "cli-login",
+    },
+    {
+      host: "ghe.acme.test",
+      account: "jm",
+      active: true,
+      authenticated: false,
+      error: "expired",
+      credentialSource: "cli-login",
+    },
   ]);
 });
 
@@ -1014,6 +1033,8 @@ it("names the environment token that overrides the Settings choice", () => {
     ),
   );
   assert.strictEqual(auth.accounts?.[2]?.environmentVariable, "GH_TOKEN");
+  assert.strictEqual(auth.credentialSource, "environment-variable");
+  assert.strictEqual(auth.accounts?.[2]?.credentialSource, "environment-variable");
 });
 
 it.live.each([

@@ -1,4 +1,8 @@
-import { settingsSecretLiteral, SourceControlProviderKind } from "@t3tools/contracts";
+import {
+  settingsSecretLiteral,
+  SourceControlProviderKind,
+  type SourceControlProviderAuth,
+} from "@t3tools/contracts";
 import * as Data from "effect/Data";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -54,6 +58,7 @@ import {
 import * as SourceControlProvider from "@t3tools/source-control-core/server/SourceControlProvider";
 import {
   combinedAuthOutput,
+  credentialSourceOf,
   firstSafeAuthLine,
   probeSourceControlProvider,
   providerAuth,
@@ -96,7 +101,9 @@ function toChangeRequest(record: NormalizedGitHubPullRequestRecord): ChangeReque
   return { provider: SourceControlProviderKind.make("github"), ...record };
 }
 
-function authAccounts(accounts: ReadonlyArray<GitHubAuthStatusAccount>) {
+function authAccounts(
+  accounts: ReadonlyArray<GitHubAuthStatusAccount>,
+): NonNullable<SourceControlProviderAuth["accounts"]> {
   return accounts.map((entry) => ({
     host: entry.host,
     account: entry.account,
@@ -104,8 +111,11 @@ function authAccounts(accounts: ReadonlyArray<GitHubAuthStatusAccount>) {
     authenticated: entry.authenticated,
     ...(entry.error === null ? {} : { error: entry.error }),
     ...(entry.environmentVariable === null
-      ? {}
-      : { environmentVariable: entry.environmentVariable }),
+      ? { credentialSource: "cli-login" }
+      : {
+          environmentVariable: entry.environmentVariable,
+          credentialSource: "environment-variable",
+        }),
   }));
 }
 
@@ -131,6 +141,8 @@ export function parseGitHubAuth(
         status: "authenticated",
         account: chosen.account,
         host: chosen.host,
+        credentialSource:
+          chosen.environmentVariable === null ? "cli-login" : "environment-variable",
         detail:
           chosen.environmentVariable === null
             ? undefined
@@ -145,6 +157,7 @@ export function parseGitHubAuth(
       ...providerAuth({
         status: "unauthenticated",
         host: fallback.host,
+        credentialSource: "none",
         detail: "Every GitHub host gh is signed in to is turned off in Settings → Source Control.",
       }),
       ...accounts,
@@ -157,6 +170,7 @@ export function parseGitHubAuth(
       ...providerAuth({
         status: "unauthenticated",
         host: failedAccount?.host,
+        credentialSource: failedAccount ? "cli-login" : "none",
         detail:
           failedAccount?.error ??
           "Run `gh auth login` to authenticate GitHub CLI with an active account.",
@@ -177,6 +191,7 @@ export function parseGitHubAuth(
   if (input.exitCode !== 0) {
     return providerAuth({
       status: "unauthenticated",
+      credentialSource: "none",
       detail: firstSafeAuthLine(output) ?? "Run `gh auth login` to authenticate GitHub CLI.",
     });
   }
@@ -239,6 +254,18 @@ export const makeDiscovery = Effect.gen(function* () {
       });
       const token = settings.tokens["github.com"];
       const savedToken = settingsSecretLiteral(token).trim() !== "";
+      const savedSetting = savedToken
+        ? yield* sourceControlHost.settings.get.pipe(
+            Effect.map(
+              (current) =>
+                readSourceControlHostSettings(
+                  GitHubClient.settings,
+                  current.sourceControlHosts[GitHubClient.definition.kind],
+                ).tokens["github.com"],
+            ),
+            Effect.orElseSucceed(() => undefined),
+          )
+        : undefined;
       const signedIn =
         appSignIn.enabled && !savedToken && (settings.signIns["github.com"] ?? "").trim() !== "";
       const variable = environmentTokenVariable(environment);
@@ -258,6 +285,13 @@ export const makeDiscovery = Effect.gen(function* () {
         ? Option.getOrUndefined(decodeViewer(viewer.success.body))?.login
         : undefined;
       const accounts = cli.auth.accounts === undefined ? {} : { accounts: cli.auth.accounts };
+      const credentialSource = credentialSourceOf({
+        saved: savedSetting,
+        resolved: savedToken ? token : undefined,
+        environmentVariable: !signedIn && variable !== null,
+        status: "unknown",
+      });
+      const signInSource = signedIn ? { credentialSource: "settings" as const } : {};
       return offerAppSignIn({
         ...cli,
         status: "available" as const,
@@ -289,6 +323,7 @@ export const makeDiscovery = Effect.gen(function* () {
                       : `GitHub refused the token in ${tokenSource}. Replace it, or unset it to use \`gh auth login\`.`,
                 })),
           ...accounts,
+          ...(credentialSource === undefined ? signInSource : { credentialSource }),
         },
       } satisfies SourceControlProviderDiscoveryItem);
     }),

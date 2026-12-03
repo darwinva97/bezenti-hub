@@ -69,13 +69,14 @@ function parseGitLabAuth(input: SourceControlAuthProbeInput) {
   const host = authenticatedHost?.host ?? parseCliHost(output);
 
   if (account) {
-    return providerAuth({ status: "authenticated", account, host });
+    return providerAuth({ status: "authenticated", account, host, credentialSource: "cli-login" });
   }
 
   if (input.exitCode !== 0) {
     return providerAuth({
       status: "unauthenticated",
       host,
+      credentialSource: "none",
       detail: firstSafeAuthLine(output) ?? "Run `glab auth login` to authenticate GitLab CLI.",
     });
   }

@@ -13,6 +13,7 @@ it("reads the signed-in Azure account and says when az is signed out", () => {
     account: Option.some("azure-user@example.com"),
     host: Option.some("dev.azure.com"),
     detail: Option.none(),
+    credentialSource: "cli-login",
   });
   assert.strictEqual(
     parseAuth(

@@ -44,7 +44,10 @@ import {
 } from "./settingsLayout";
 import { searchableSetting, sourceControlHostSettingsSearchId } from "./settingsSearch";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import {
+  sourceControlClients,
+  sourceControlCredentialSourceLabel,
+} from "@t3tools/client-runtime/source-control-clients";
 import { sourceControlIcon } from "~/sourceControlPresentation";
 
 const EMPTY_DISCOVERY_RESULT: SourceControlDiscoveryResult = {
@@ -161,6 +164,8 @@ function itemSummary({
   }
 
   if (auth) {
+    const credentialSource = sourceControlCredentialSourceLabel(auth.credentialSource);
+    const source = credentialSource ? <span>· Credential: {credentialSource}</span> : null;
     if (auth.status === "authenticated") {
       const authDetail = optionLabel(auth.detail);
       return (
@@ -172,6 +177,7 @@ function itemSummary({
               <RedactedAccount account={authAccount} />
             </>
           ) : null}
+          {source}
           {authDetail ? <span>· {authDetail}</span> : null}
         </>
       );
@@ -186,19 +192,27 @@ function itemSummary({
     }
 
     if (auth.status === "unauthenticated") {
+      const authDetail = optionLabel(auth.detail);
       return (
-        <span>
-          {item.label} is not authenticated on this server. Sign in or configure credentials using
-          the <code className="rounded bg-muted px-1 py-px text-2xs">{item.executable}</code> tool
-          on the server host to enable change request features.
-        </span>
+        <>
+          <span>
+            {item.label} is not authenticated on this server. Sign in or configure credentials using
+            the <code className="rounded bg-muted px-1 py-px text-2xs">{item.executable}</code> tool
+            on the server host to enable change request features.
+          </span>
+          {source}
+          {authDetail ? <span>· {authDetail}</span> : null}
+        </>
       );
     }
     const authDetail = optionLabel(auth.detail);
     return (
-      <span>
-        Could not verify {item.label}. {authDetail ?? item.installHint}
-      </span>
+      <>
+        <span>
+          Could not verify {item.label}. {authDetail ?? item.installHint}
+        </span>
+        {source}
+      </>
     );
   }
 

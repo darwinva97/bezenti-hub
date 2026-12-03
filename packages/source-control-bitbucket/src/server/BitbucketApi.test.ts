@@ -704,7 +704,9 @@ it.effect("reports saved credentials as configured when Bitbucket cannot confirm
     const bitbucket = yield* BitbucketApi.BitbucketApi;
     const settings = yield* TestSourceControlHost.TestSourceControlHostSettings;
 
-    assert.strictEqual((yield* bitbucket.probeAuth).status, "unauthenticated");
+    const signedOut = yield* bitbucket.probeAuth;
+    assert.strictEqual(signedOut.status, "unauthenticated");
+    assert.strictEqual(signedOut.credentialSource, "none");
     assert.strictEqual(execute.mock.calls.length, 0);
 
     yield* settings.update({
@@ -715,6 +717,7 @@ it.effect("reports saved credentials as configured when Bitbucket cannot confirm
       account: Option.none(),
       host: Option.some("bitbucket.org"),
       detail: Option.some("An access token is configured."),
+      credentialSource: "settings",
     });
   }).pipe(Effect.provide(layer));
 });

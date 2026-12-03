@@ -107,16 +107,24 @@ export const makeDiscovery = Effect.gen(function* () {
     kind: cliDiscovery.kind,
     label: cliDiscovery.label,
     installHint: cliDiscovery.installHint,
-    probe: (cwd: string) =>
-      credentials.cliEnv(AUTH_HOST).pipe(
-        Effect.flatMap((env) =>
-          probeSourceControlProvider({
-            cwd,
-            spec: cliDiscovery,
-            process: { run: (input) => process.run({ ...input, env: { ...input.env, ...env } }) },
-          }),
-        ),
-      ),
+    probe: Effect.fn("GitCafeSourceControlProvider.discovery")(function* (cwd: string) {
+      const { env, credentialSource } = yield* credentials.cliEnv(AUTH_HOST);
+      const item = yield* probeSourceControlProvider({
+        cwd,
+        spec: cliDiscovery,
+        process: { run: (input) => process.run({ ...input, env: { ...input.env, ...env } }) },
+      });
+      const source =
+        credentialSource ??
+        (item.auth.status === "authenticated"
+          ? "cli-login"
+          : item.auth.status === "unauthenticated"
+            ? "none"
+            : undefined);
+      return source === undefined
+        ? item
+        : { ...item, auth: { ...item.auth, credentialSource: source } };
+    }),
     refineUnknownRemote: () => Effect.succeed(null),
   } satisfies SourceControlManagedCliDiscoverySpec;
 });

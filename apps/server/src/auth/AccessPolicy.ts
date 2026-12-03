@@ -220,6 +220,8 @@ export type Action =
   | "membership.leave"
   /** Issue a one-time link that resets the Member's sign-in. It takes the account over: Owner only. */
   | "membership.resetLink"
+  /** Make the Owner an Admin of the Organization: its Admins, to get their help, or the Owner. */
+  | "membership.addOwner"
   /** Create or close a guest link (read one Thread for 24h). */
   | "guestLink.create"
   /** Anything that speaks in or changes a Thread: messages, turns, settings, metadata. */
@@ -1282,6 +1284,7 @@ export function decide(principal: Principal, action: Action, resource: Resource)
     (action === "invitation.create" ||
       action === "invitation.manage" ||
       action === "admin.manage" ||
+      action === "membership.addOwner" ||
       action === "guestLink.create") &&
     (!isSpace(resource) || resource.kind !== "organization")
   ) {
@@ -1311,6 +1314,7 @@ export function decide(principal: Principal, action: Action, resource: Resource)
     case "guestLink.create":
     case "invitation.create":
     case "invitation.manage":
+    case "membership.addOwner":
       return inOrganization(principal, resource, ADMIN_ONLY);
     default:
       return deny("owner-only");

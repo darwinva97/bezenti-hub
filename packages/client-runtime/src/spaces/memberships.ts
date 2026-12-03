@@ -35,6 +35,33 @@ export const removeMember = (
   headers: SessionHeaders = {},
 ) => client.spaces.removeMember({ headers, params: { spaceId }, payload: { userId } });
 
+/** Makes the Owner an Admin of the Organization: an Admin asking for help, or the Owner joining. */
+export const addOwnerAsAdmin = (
+  client: EnvironmentHttpClient,
+  spaceId: SpaceId,
+  headers: SessionHeaders = {},
+) => client.spaces.addOwner({ headers, params: { spaceId } });
+
+/**
+ * The control that makes the Owner an Admin here, worded for who sees it (only the Owner assigns
+ * the Admin Role); null when the Hub does not offer it.
+ */
+export function addOwnerOffer(list: {
+  readonly canAddOwner?: boolean | undefined;
+  readonly assignableRoles: ReadonlyArray<SpaceRole>;
+}): { readonly label: string; readonly hint: string } | null {
+  if (list.canAddOwner !== true) return null;
+  return list.assignableRoles.includes("admin")
+    ? {
+        label: "Join as Admin",
+        hint: "You run this Organization as the Owner without being in it. As one of its Admins you also decide on what is lent to it.",
+      }
+    : {
+        label: "Add the Owner as Admin",
+        hint: "The Owner becomes an Admin here, to help you set this Organization up. Only they leave it or change that Role.",
+      };
+}
+
 export const issueMemberResetLink = (
   client: EnvironmentHttpClient,
   spaceId: SpaceId,

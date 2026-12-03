@@ -8,6 +8,8 @@ import {
   SPACE_ROLE_LABELS,
 } from "@t3tools/client-runtime/spaces/invitations";
 import {
+  addOwnerAsAdmin,
+  addOwnerOffer,
   changeMemberRole,
   heldByKeycloak,
   issueMemberResetLink,
@@ -272,6 +274,8 @@ function SpaceMembers({ space }: { readonly space: SpaceSummary }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [link, setLink] = useState<{ readonly name: string; readonly url: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const reloadSpaces = useReloadSpaces();
+  const ownerOffer = members === null ? null : addOwnerOffer(members);
 
   const run = async (action: () => Promise<void>, failure: string) => {
     setBusy(true);
@@ -314,6 +318,13 @@ function SpaceMembers({ space }: { readonly space: SpaceSummary }) {
       setMembers(await withClient((client) => removeMember(client, space.id, member.userId)));
     }, "Could not remove them.");
   };
+
+  const addOwner = () =>
+    run(async () => {
+      setMembers(await withClient((client) => addOwnerAsAdmin(client, space.id)));
+      // The Owner who joined now holds a Role here.
+      reloadSpaces();
+    }, "Could not add the Owner.");
 
   const issueResetLink = (member: MemberSummary) =>
     run(async () => {
@@ -358,6 +369,25 @@ function SpaceMembers({ space }: { readonly space: SpaceSummary }) {
           ) : null}
           {notice ? <p className="text-sm text-muted-foreground">{notice}</p> : null}
         </section>
+        {ownerOffer === null ? null : (
+          <section className="flex flex-col gap-2" aria-labelledby="organization-owner">
+            <h3 id="organization-owner" className="text-sm font-medium">
+              The Owner
+            </h3>
+            <p className="text-xs text-muted-foreground">{ownerOffer.hint}</p>
+            <div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() => void addOwner()}
+              >
+                {ownerOffer.label}
+              </Button>
+            </div>
+          </section>
+        )}
         {(error ?? loadError) ? (
           <p className="text-destructive text-sm">{error ?? loadError}</p>
         ) : null}

@@ -250,6 +250,69 @@ it.effect(
     }),
 );
 
+it.effect("an Admin makes the Owner an Admin of their Organization, who may also join alone", () =>
+  Effect.gen(function* () {
+    const { server, owner, acmeId } = yield* ownerWithOrganization;
+    const grace = yield* invited(server, owner, acmeId, "grace");
+    const hedy = yield* invited(server, owner, acmeId, "hedy");
+    const created = yield* server.request("/api/spaces/organizations", {
+      body: { name: "Grace's team" },
+      cookie: grace.cookie,
+    });
+    const teamId = created.body.id as string;
+    const addOwner = (cookie: string, spaceId = teamId) =>
+      server.request(`/api/spaces/${spaceId}/members/owner`, { body: {}, cookie });
+    const list = (cookie: string) => server.request(`/api/spaces/${teamId}/members`, { cookie });
+
+    // An Admin in name only (no authenticator app yet) asks for nobody.
+    expect((yield* addOwner(grace.cookie)).status).toBe(403);
+    yield* enrollTotp(server, grace.cookie);
+    const linus = yield* invited(server, grace.cookie, teamId, "linus");
+    expect((yield* list(grace.cookie)).body).toMatchObject({ canAddOwner: true });
+    expect((yield* list(linus.cookie)).body).toMatchObject({ canAddOwner: false });
+    expect((yield* addOwner(linus.cookie)).status).toBe(403);
+    // Outside it, the Organization does not exist.
+    const hidden = yield* addOwner(hedy.cookie);
+    expect(hidden.status).toBe(403);
+    expect(hidden.body).toEqual((yield* addOwner(hedy.cookie, "no-such-space")).body);
+    expect(yield* membersOf(server, owner, teamId)).toEqual(["grace:admin", "linus:member"]);
+
+    const added = yield* addOwner(grace.cookie);
+    expect(added.status).toBe(200);
+    expect(added.body).toMatchObject({ canAddOwner: false });
+    expect(yield* membersOf(server, grace.cookie, teamId)).toEqual([
+      "Ada Lovelace:admin",
+      "grace:admin",
+      "linus:member",
+    ]);
+    // Nobody else's act ends the Owner's sessions.
+    expect(yield* isSignedIn(server, owner)).toBe(true);
+    const audit = yield* server.request(`/api/installation/audit?action=membership.addOwner`, {
+      cookie: owner,
+    });
+    expect(audit.body.entries).toContainEqual(
+      expect.objectContaining({
+        action: "membership.addOwner",
+        actor: expect.objectContaining({ userId: grace.userId }),
+      }),
+    );
+    const twice = yield* addOwner(grace.cookie);
+    expect(twice.status).toBe(403);
+    expect(twice.body.message).toBe("The Owner is already an Admin of this Organization.");
+
+    // The way out is the Owner's own, and so is the way back in.
+    const ownerId = (yield* server.request("/api/spaces", { cookie: owner })).body.spaces
+      .find((space: { kind: string }) => space.kind === "personal")
+      .id.slice("personal:".length);
+    expect((yield* removal(server, grace.cookie, teamId, ownerId)).status).toBe(403);
+    const leave = { body: {}, cookie: owner };
+    expect((yield* server.request(`/api/spaces/${teamId}/leave`, leave)).status).toBe(200);
+    expect((yield* list(owner)).body).toMatchObject({ canAddOwner: true });
+    expect((yield* addOwner(owner)).status).toBe(200);
+    expect(yield* membersOf(server, owner, teamId)).toContain("Ada Lovelace:admin");
+  }),
+);
+
 it.effect("a User with a passkey is an Admin at once, and their password then needs a code", () =>
   Effect.gen(function* () {
     const { server, owner, acmeId } = yield* ownerWithOrganization;

@@ -68,6 +68,14 @@ export class MembershipService extends Context.Service<
       actor: UserId,
       spaceId: SpaceId,
     ) => Effect.Effect<SpaceDirectoryView, MembershipError>;
+    /**
+     * Makes the Owner an Admin of the Organization, new there or raised from another Role: an Admin
+     * asking for their help, or the Owner joining. None of the Owner's sessions end.
+     */
+    readonly addOwner: (
+      actor: UserId,
+      spaceId: SpaceId,
+    ) => Effect.Effect<MemberList, MembershipError>;
     readonly issueResetLink: (input: {
       readonly actor: UserId;
       readonly spaceId: SpaceId;
@@ -274,6 +282,37 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const addOwner: MembershipService["Service"]["addOwner"] = Effect.fn(
+    "MembershipService.addOwner",
+  )(function* (actor, spaceId) {
+    const ownerId = yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const owner = yield* spaces
+            .authorizeAddOwner(actor, spaceId)
+            .pipe(Effect.mapError(refusal));
+          if (owner.role === "admin") {
+            return yield* refused("The Owner is already an Admin of this Organization.");
+          }
+          yield* (
+            owner.role === undefined
+              ? spaces.addMembership({ spaceId, userId: owner.ownerId, role: "admin" })
+              : spaces.setRole({ spaceId, userId: owner.ownerId, role: "admin" })
+          ).pipe(Effect.mapError(storageError));
+          yield* recordIn(spaceId, {
+            actor: AuditLog.userActor(actor),
+            action: "membership.addOwner",
+            target: { kind: "user", id: owner.ownerId },
+            detail: owner.role === undefined ? {} : { from: owner.role },
+          });
+          return owner.ownerId;
+        }),
+      )
+      .pipe(Effect.catchTags({ SqlError: (cause) => Effect.fail(storageError(cause)) }));
+    yield* spaces.membershipsChanged([ownerId]);
+    return yield* list(actor, spaceId);
+  });
+
   const issueResetLink: MembershipService["Service"]["issueResetLink"] = Effect.fn(
     "MembershipService.issueResetLink",
   )(function* ({ actor, spaceId, userId }) {
@@ -409,7 +448,15 @@ const make = Effect.gen(function* () {
     };
   });
 
-  return MembershipService.of({ list, changeRole, remove, leave, issueResetLink, applyGroupSync });
+  return MembershipService.of({
+    list,
+    changeRole,
+    remove,
+    leave,
+    addOwner,
+    issueResetLink,
+    applyGroupSync,
+  });
 });
 
 export const layer = Layer.effect(MembershipService, make).pipe(Layer.provide(AuditLog.layer));

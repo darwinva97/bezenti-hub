@@ -168,6 +168,9 @@ export const HTTP_ENDPOINT_RULES: Readonly<Record<string, DoorRule>> = {
   "sandboxImage.build": OWNER,
   "sandboxImage.status": OWNER,
   "sandboxImage.update": OWNER,
+  "spaces.addOwner": own(
+    "AccessPolicy `membership.addOwner` for the session's User (an Admin of the Organization, or the Owner); the target is always the Owner, never a User the caller names, and none of the Owner's sessions end",
+  ),
   "spaces.archiveOrganization": SPACES,
   "spaces.changeMemberRole": own(
     "SpaceDirectory/AccessPolicy for the session's User; making a Keycloak User an Admin ends their weak Keycloak access (sign-ins, app and MCP sessions, pairing links) in the same transaction (ticket 06)",

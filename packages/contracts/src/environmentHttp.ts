@@ -1074,6 +1074,14 @@ class EnvironmentSpacesHttpApi extends HttpApiGroup.make("spaces")
     }).middleware(EnvironmentAuthenticatedAuth),
   )
   .add(
+    HttpApiEndpoint.post("addOwner", "/api/spaces/:spaceId/members/owner", {
+      headers: OptionalBearerHeaders,
+      params: SpaceParams,
+      success: MemberList,
+      error: EnvironmentSpaceErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
     HttpApiEndpoint.post("issueMemberResetLink", "/api/spaces/:spaceId/members/reset-link", {
       headers: OptionalBearerHeaders,
       params: SpaceParams,

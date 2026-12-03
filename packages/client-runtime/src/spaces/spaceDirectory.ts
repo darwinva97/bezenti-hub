@@ -148,6 +148,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   "membership.leave": "Left the Organization",
   "membership.resetLink": "Issued a reset link",
   "membership.add": "Added through a Keycloak group",
+  "membership.addOwner": "Added the Owner as Admin",
   "installationPermission.grant": "Granted an Installation permission",
   "installationPermission.revoke": "Revoked an Installation permission",
   "user.disable": "Disabled a User",

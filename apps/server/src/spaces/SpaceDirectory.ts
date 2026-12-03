@@ -63,6 +63,7 @@ const DENIED_ACTION_LABELS: Record<string, string> = {
   "membership.remove": "remove this person",
   "membership.leave": "leave for someone else",
   "membership.resetLink": "give this person a reset link",
+  "membership.addOwner": "add the Owner",
   "user.disable": "disable this User",
   "user.remove": "remove this User",
   "thread.continue": "continue this Thread",
@@ -686,6 +687,17 @@ export class SpaceDirectory extends Context.Service<
       readonly target: UserId;
       readonly nextRole?: SpaceRole;
     }) => Effect.Effect<SpaceRole, SpaceClaimError>;
+    /**
+     * Refuses making the Owner an Admin of the Organization when the policy denies it or a Keycloak
+     * group manages their Membership; answers the Owner and the Role they hold there, if any.
+     */
+    readonly authorizeAddOwner: (
+      actor: UserId,
+      spaceId: SpaceId,
+    ) => Effect.Effect<
+      { readonly ownerId: UserId; readonly role: SpaceRole | undefined },
+      SpaceClaimError
+    >;
     /** Gives a Member another Role; false when they are not one. Run it in the caller's transaction. */
     readonly setRole: (input: {
       readonly spaceId: SpaceId;
@@ -1527,6 +1539,8 @@ const make = Effect.gen(function* () {
         ...(nextRole === undefined ? {} : { nextRole }),
       });
     const own = rows.find((row) => row.userId === viewer);
+    const owner = Option.getOrUndefined(yield* ownerId);
+    const ownerRow = rows.find((row) => row.userId === owner);
     return {
       members: rows.map((row): MemberSummary => {
         const target = { userId: row.userId, role: row.role, managed: row.managedByKeycloak };
@@ -1563,7 +1577,28 @@ const make = Effect.gen(function* () {
         role: principal.roles.get(spaceId) ?? "guest",
         managed: own?.managedByKeycloak ?? false,
       }),
+      canAddOwner:
+        owner !== undefined &&
+        ownerRow?.role !== "admin" &&
+        ownerRow?.managedByKeycloak !== true &&
+        allows(principal, "membership.addOwner", space),
     } satisfies MemberList;
+  });
+
+  const authorizeAddOwner = Effect.fn("SpaceDirectory.authorizeAddOwner")(function* (
+    actor: UserId,
+    spaceId: SpaceId,
+  ) {
+    const action = "membership.addOwner";
+    const { principal, space } = yield* visibleOrganization(actor, spaceId);
+    yield* requireAllowed(principal, action, space);
+    const owner = Option.getOrUndefined(yield* ownerId);
+    if (owner === undefined) return yield* new SpaceNotFoundError({ spaceId });
+    const held = yield* membershipsOf(owner);
+    if (held.managed.has(spaceId)) {
+      return yield* new SpaceAccessDeniedError({ action, reason: "managed-by-keycloak" });
+    }
+    return { ownerId: owner, role: held.storedRoles.get(spaceId) };
   });
 
   const authorizeMembership = Effect.fn("SpaceDirectory.authorizeMembership")(function* (input: {
@@ -2055,6 +2090,7 @@ const make = Effect.gen(function* () {
     workBlocked,
     members,
     authorizeMembership,
+    authorizeAddOwner,
     setRole,
     removeMembership,
     membershipsChanged,

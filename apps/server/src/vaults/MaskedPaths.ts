@@ -423,6 +423,7 @@ export const HTTP_DOOR_RULES: Record<string, DoorRule> = {
   "spaces.members": none("Spaces and Members"),
   "spaces.changeMemberRole": none("Spaces and Members"),
   "spaces.removeMember": none("Spaces and Members"),
+  "spaces.addOwner": none("Spaces and Members"),
   "spaces.issueMemberResetLink": none("Spaces and Members"),
   "spaces.leave": none("Spaces and Members"),
   "spaces.archiveOrganization": none("Spaces and Members"),

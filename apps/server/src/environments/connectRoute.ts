@@ -23,6 +23,7 @@ import * as Schema from "effect/Schema";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as Socket from "effect/socket/Socket";
 
+import packageJson from "../../package.json" with { type: "json" };
 import * as RemoteEnvironments from "../environment/RemoteEnvironments.ts";
 import * as EnvironmentConnections from "./EnvironmentConnections.ts";
 import * as EnvironmentRegistry from "./EnvironmentRegistry.ts";
@@ -107,6 +108,18 @@ const makeHandler = Effect.fnUntraced(function* (
         return yield* closeWith("not-sandboxed");
       }
       yield* registry.recordHello(environmentId, hello.value);
+      // Hub and machines are meant to run the same version: a machine that cannot update itself
+      // stays behind until someone updates it, and this is where that shows.
+      if (
+        hello.value.serverVersion !== undefined &&
+        hello.value.serverVersion !== packageJson.version
+      ) {
+        yield* Effect.logWarning("A machine runs another version than the Hub", {
+          environmentId,
+          machineVersion: hello.value.serverVersion,
+          hubVersion: packageJson.version,
+        });
+      }
       // A machine that asked hears back after each heartbeat, and so tells a dead connection.
       const acksHeartbeats = hello.value.heartbeatAck === true;
       const heard = { atMs: yield* Clock.currentTimeMillis };
@@ -120,6 +133,7 @@ const makeHandler = Effect.fnUntraced(function* (
           mode: current.mode,
           ...(current.spaceId === null ? {} : { spaceId: current.spaceId }),
           ...(acksHeartbeats ? { heartbeatAck: true } : {}),
+          serverVersion: packageJson.version,
         }),
       );
       // After the welcome, so the machine reads its welcome before any request.

@@ -131,6 +131,8 @@ export const EnvironmentHelloFrame = Schema.Struct({
    * it has no such folder. The Hub renders `{{ X | path }}` with it and sends files only in memory.
    */
   secretFilesRoot: Schema.optionalKey(Schema.NullOr(SecretFilesRoot)),
+  /** The version of the server on the machine, such as `0.1.7-bezenti.68`. */
+  serverVersion: Schema.optionalKey(TrimmedNonEmptyString),
   /** The machine reads `heartbeat-ack` frames: a Hub that sends them says so in its welcome. */
   heartbeatAck: Schema.optionalKey(Schema.Boolean),
   /**
@@ -170,6 +172,11 @@ export const EnvironmentWelcomeFrame = Schema.Struct({
    * did not ask.
    */
   heartbeatAck: Schema.optionalKey(Schema.Boolean),
+  /**
+   * The version the Hub runs. A machine behind it that can update itself does; Hub and machines
+   * are meant to run the same one. Absent from older Hubs.
+   */
+  serverVersion: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type EnvironmentWelcomeFrame = typeof EnvironmentWelcomeFrame.Type;
 

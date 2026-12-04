@@ -12,6 +12,7 @@ import {
   type ServerLifecycleWelcomePayload,
   WS_METHODS,
 } from "@t3tools/contracts";
+import { vi } from "vite-plus/test";
 import { describe, expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -71,6 +72,17 @@ const TARGET = new PrimaryConnectionTarget({
   httpBaseUrl: "https://environment.example.test",
   wsBaseUrl: "wss://environment.example.test",
 });
+
+// Who may send a command is commandPermissions.test.ts's subject. Here every command is allowed:
+// an Owner-only one would otherwise wait for a session these tests do not have.
+vi.mock(import("./commandPermissions.ts"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  createCommandPermissions: (() => ({
+    requiredScopes: () => [],
+    permissionAtom: () => Atom.make(true),
+    authorize: () => Effect.void,
+  })) as never,
+}));
 
 function session(client: WsRpcProtocolClient): RpcSession {
   return {

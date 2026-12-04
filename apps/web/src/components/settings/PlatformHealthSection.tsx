@@ -33,6 +33,32 @@ function accountText(account: ServerHealthResult["accounts"][number]) {
   return `Failed ${times(account.failed)}: ${statuses}. Last: ${when(account.lastFailedAt)}.`;
 }
 
+/**
+ * What the server was doing while it did not answer: working, held back by its container's CPU
+ * limit, or waiting. The figures cover the sample around the stall, about 30 s.
+ */
+function pauseText(pause: ServerHealthResult["pauses"][number]) {
+  const parts = [when(pause.at)];
+  if (pause.cpuMs !== undefined) {
+    const window = pause.windowMs === undefined ? "" : ` in ${seconds(pause.windowMs)}`;
+    const used = `${seconds(pause.cpuMs)} of CPU${window}`;
+    if (pause.throttledMs !== undefined && pause.throttledMs * 2 >= pause.ms) {
+      parts.push(`Its CPU limit held it back for ${seconds(pause.throttledMs)}; it used ${used}`);
+    } else if (pause.cpuMs * 2 >= pause.ms) {
+      parts.push(`It was working: it used ${used}`);
+    } else {
+      parts.push(`It was waiting, not working: it used ${used}`);
+    }
+  } else if (pause.throttledMs !== undefined && pause.throttledMs > 0) {
+    parts.push(`Its CPU limit held it back for ${seconds(pause.throttledMs)}`);
+  }
+  if (pause.rssMb !== undefined) parts.push(`${pause.rssMb} MB of memory`);
+  if (pause.majorPageFaults !== undefined && pause.majorPageFaults > 0) {
+    parts.push(`read its memory back from disk ${times(pause.majorPageFaults)}`);
+  }
+  return `${parts.join(". ")}.`;
+}
+
 /** The Owner's Health page: what went wrong in the last day, so nobody has to read logs. */
 export function PlatformHealthSection() {
   const environmentId = usePrimaryEnvironmentId();
@@ -83,7 +109,7 @@ export function PlatformHealthSection() {
                   ? `Did not run for ${seconds(pause.ms)}`
                   : `Was too busy to answer for ${seconds(pause.ms)}`
               }
-              description={when(pause.at)}
+              description={pauseText(pause)}
             />
           ))
         )}

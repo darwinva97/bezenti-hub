@@ -53,28 +53,43 @@ export const recordHealthEvent = (sql: SqlClient.SqlClient, event: HealthEvent) 
 export const stallLogPathOf = (serverTracePath: string) =>
   serverTracePath.replace(/[^/\\]+$/u, "event-loop-stalls.ndjson");
 
+const wholeOf = (value: unknown) =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.round(value) : undefined;
+
+const optional = <Key extends string>(key: Key, value: unknown) => {
+  const whole = wholeOf(value);
+  return (whole === undefined ? {} : { [key]: whole }) as { readonly [K in Key]?: number };
+};
+
 /** The pauses and stalls since `since` in the monitor's log, newest first. */
 export const pausesIn = (log: string, since: string): ServerHealthResult["pauses"] => {
   const pauses: Array<ServerHealthResult["pauses"][number]> = [];
   for (const line of log.split("\n")) {
     if (line.trim() === "") continue;
-    let entry: {
-      readonly time?: unknown;
-      readonly pausedMs?: unknown;
-      readonly delayMaxMs?: unknown;
-    };
+    let entry: Record<string, unknown>;
     try {
-      entry = JSON.parse(line);
+      const parsed: unknown = JSON.parse(line);
+      if (typeof parsed !== "object" || parsed === null) continue;
+      entry = parsed as Record<string, unknown>;
     } catch {
       continue;
     }
     if (typeof entry.time !== "string" || entry.time < since) continue;
     const ms = typeof entry.pausedMs === "number" ? entry.pausedMs : entry.delayMaxMs;
     if (typeof ms !== "number" || !Number.isFinite(ms) || ms < 0) continue;
+    const cpuUserMs = wholeOf(entry.cpuUserMs);
+    const cpuSystemMs = wholeOf(entry.cpuSystemMs);
     pauses.push({
       at: entry.time,
       kind: typeof entry.pausedMs === "number" ? "pause" : "stall",
       ms: Math.round(ms),
+      ...(cpuUserMs === undefined || cpuSystemMs === undefined
+        ? {}
+        : { cpuMs: cpuUserMs + cpuSystemMs }),
+      ...optional("windowMs", entry.windowMs),
+      ...optional("throttledMs", entry.throttledMs),
+      ...optional("rssMb", entry.rssMb),
+      ...optional("majorPageFaults", entry.majorPageFaults),
     });
   }
   return pauses.toSorted((left, right) => right.at.localeCompare(left.at)).slice(0, MAX_PAUSES);

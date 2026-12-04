@@ -6963,6 +6963,145 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     }),
   );
 
+  it.effect("batches shell snapshot reads of inactive fork sources", () =>
+    Effect.gen(function* () {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const now = yield* DateTime.now;
+      const rootId = ThreadId.make("thread:fork-shell-batch:root");
+      const create = (
+        threadId: ThreadId,
+        options: {
+          readonly sourceId?: ThreadId;
+          readonly archived?: boolean;
+          readonly deleted?: boolean;
+        } = {},
+      ) => {
+        const { sourceId, archived = false, deleted = false } = options;
+        return store.apply({
+          id: EventId.make(`event:${threadId}:created`),
+          type: "thread.created",
+          threadId,
+          occurredAt: now,
+          payload: {
+            createdBy: "user",
+            creationSource: "web",
+            id: threadId,
+            projectId: ProjectId.make("project:fork-shell-batch"),
+            title: threadId,
+            providerInstanceId,
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            activeProviderThreadId: null,
+            lineage:
+              sourceId === undefined
+                ? { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId }
+                : { parentThreadId: sourceId, relationshipToParent: "fork", rootThreadId: rootId },
+            forkedFrom:
+              sourceId === undefined
+                ? null
+                : { type: "run", threadId: sourceId, runId: RunId.make(`run:${sourceId}`) },
+            createdAt: now,
+            updatedAt: now,
+            archivedAt: archived ? now : null,
+            settledOverride: null,
+            settledAt: null,
+            lastVisitedAt: null,
+            deletedAt: deleted ? now : null,
+          },
+        });
+      };
+      // The forked run and its item, so each target inherits history only an archived source has.
+      const runWithItem = (threadId: ThreadId) => {
+        const runId = RunId.make(`run:${threadId}`);
+        const rootNodeId = NodeId.make(`node:${threadId}`);
+        return store
+          .apply({
+            id: EventId.make(`event:${threadId}:run`),
+            type: "run.created",
+            threadId,
+            runId,
+            nodeId: rootNodeId,
+            driver,
+            occurredAt: now,
+            payload: {
+              id: runId,
+              threadId,
+              ordinal: 1,
+              providerInstanceId,
+              modelSelection,
+              providerThreadId: null,
+              userMessageId: MessageId.make(`message:${threadId}:user`),
+              rootNodeId,
+              activeAttemptId: null,
+              status: "completed",
+              requestedAt: now,
+              startedAt: now,
+              completedAt: now,
+              checkpointId: null,
+              contextHandoffId: null,
+            },
+          })
+          .pipe(
+            Effect.andThen(
+              store.apply({
+                id: EventId.make(`event:${threadId}:item`),
+                type: "turn-item.updated",
+                threadId,
+                runId,
+                occurredAt: now,
+                payload: {
+                  id: TurnItemId.make(`turn-item:${threadId}`),
+                  threadId,
+                  runId,
+                  nodeId: null,
+                  providerThreadId: null,
+                  providerTurnId: null,
+                  nativeItemRef: null,
+                  parentItemId: null,
+                  ordinal: 1,
+                  status: "completed",
+                  title: null,
+                  startedAt: now,
+                  completedAt: now,
+                  updatedAt: now,
+                  type: "assistant_message",
+                  messageId: MessageId.make(`message:${threadId}:assistant`),
+                  text: "inherited",
+                  streaming: false,
+                },
+              }),
+            ),
+          );
+      };
+
+      yield* create(rootId, { deleted: true });
+      const targetIds: Array<ThreadId> = [];
+      for (let index = 0; index < 8; index++) {
+        const sourceId = ThreadId.make(`thread:fork-shell-batch:source:${index}`);
+        const targetId = ThreadId.make(`thread:fork-shell-batch:target:${index}`);
+        yield* create(sourceId, { sourceId: rootId, archived: true });
+        yield* runWithItem(sourceId);
+        yield* create(targetId, { sourceId });
+        targetIds.push(targetId);
+      }
+
+      const { tracer, statements } = traceSqlStatements();
+      const snapshot = yield* store
+        .getShellSnapshot({ threadIds: targetIds, location: "active" })
+        .pipe(Effect.withTracer(tracer));
+      assert.deepEqual(snapshot.threads.map((thread) => thread.id).sort(), targetIds.toSorted());
+      assert.isEmpty(snapshot.archivedThreads);
+      for (const thread of snapshot.threads) assert.equal(thread.visibleItemCount, 2);
+      const shellRowReads = statements.filter((statement) =>
+        statement.includes("AS forked_from_run_source_thread_id"),
+      ).length;
+      assert.equal(shellRowReads, 3, "shell row queries");
+    }),
+  );
+
   it.effect("removes rolled back runs from the active visible projection", () =>
     Effect.gen(function* () {
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;

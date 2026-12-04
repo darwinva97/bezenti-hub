@@ -561,22 +561,18 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
             ]),
           );
           const snapshotSequence = yield* applicationEvents.latestApplicationSequence;
-          const shown = yield* visibleProjects(yield* projects.listShells());
+          const shown = yield* visibleProjects(
+            yield* projects.listShells({ workspaceRoots: [...identities.keys()] }),
+          );
           // A root names a checkout on disk, so only roots of visible Projects are announced.
           const visibleRoots = new Set(shown.map((project) => project.workspaceRoot));
           const announced = (yield* currentVisibility).all
             ? Array.from(changes)
             : Array.from(changes).filter((change) => visibleRoots.has(change.workspaceRoot));
-          const changedProjects = shown.flatMap((project) =>
-            identities.has(project.workspaceRoot)
-              ? [
-                  {
-                    ...project,
-                    repositoryIdentity: identities.get(project.workspaceRoot) ?? null,
-                  },
-                ]
-              : [],
-          );
+          const changedProjects = shown.map((project) => ({
+            ...project,
+            repositoryIdentity: identities.get(project.workspaceRoot) ?? null,
+          }));
           return shellStreamItemFromEnrichmentRefresh({
             snapshot: {
               schemaVersion: ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION,

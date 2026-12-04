@@ -108,7 +108,9 @@ and restart continuation preferences are in **User settings → Machines → ‹
 A Hub and its machines must run the same version. A joined machine that runs as the boot service
 on Linux follows its Hub: when it connects and the Hub runs a newer version, it installs that
 version, builds its Sandbox image if the machine runs Sandboxes, and restarts on it. Threads
-that were running continue after the restart, as after any server update.
+that were running continue after the restart, as after any server update. A machine dedicated to
+a Space asks the Hub's version shortly after it starts and every 10 minutes instead, and restarts
+its Sandbox on the new version's image.
 
 It needs to know where releases come from. Add the release source to the service's environment
 file, `~/.t3/service.env`, then restart the service once:

@@ -8,6 +8,7 @@ import { EnvironmentSelfResult, SpaceId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -15,6 +16,7 @@ import * as Path from "effect/Path";
 import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -30,6 +32,7 @@ import {
 } from "../sandboxes/SandboxRuntime.ts";
 import { fitLimitsToHost, hostCapacity, NO_LIMITS } from "../sandboxes/sandboxLimits.ts";
 import * as JoinedHub from "./JoinedHub.ts";
+import * as JoinedHubUpdate from "./JoinedHubUpdate.ts";
 import {
   DEDICATED_CREDENTIAL_SECRET,
   ENVIRONMENT_CREDENTIAL_SECRET,
@@ -97,6 +100,48 @@ export const askHubAt = (hubUrl: string, credential: string): Effect.Effect<HubA
     Effect.provide(FetchHttpClient.layer),
     Effect.orElseSucceed((): HubAnswer => ({ _tag: "unreachable" })),
   );
+
+/** How often a dedicated host asks the Hub's version, after a first ask shortly after start. */
+export const HUB_VERSION_ASK_MS = 10 * 60_000;
+export const HUB_VERSION_FIRST_ASK_MS = 30_000;
+
+const decodeHubVersion = HttpClientResponse.schemaBodyJson(
+  Schema.Struct({ serverVersion: Schema.String }),
+);
+
+/** The version the Hub's public descriptor names, asked with no credential; undefined on any failure. */
+export const askHubVersionAt = (
+  hubUrl: string,
+): Effect.Effect<string | undefined, never, HttpClient.HttpClient> =>
+  HttpClient.HttpClient.pipe(
+    Effect.flatMap((client) =>
+      HttpClient.filterStatusOk(client).get(
+        new URL("/.well-known/t3/environment", hubUrl).toString(),
+      ),
+    ),
+    Effect.flatMap(decodeHubVersion),
+    Effect.map((descriptor): string | undefined => descriptor.serverVersion),
+    Effect.timeout("10 seconds"),
+    Effect.catchCause((cause) =>
+      Effect.logDebug("Could not ask the Hub's version", cause).pipe(Effect.as(undefined)),
+    ),
+  );
+
+/**
+ * The host follows the Hub's version itself: its Sandbox's server is the one the Hub welcomes, and
+ * that one never updates. Asked shortly after start, then every {@link HUB_VERSION_ASK_MS}.
+ */
+export const followHubVersionOf = Effect.fn("DedicatedHost.followHubVersion")(function* (input: {
+  readonly askVersion: Effect.Effect<string | undefined>;
+  readonly follow: (hubVersion: string) => Effect.Effect<void>;
+}) {
+  yield* Effect.sleep(HUB_VERSION_FIRST_ASK_MS);
+  while (true) {
+    const hubVersion = yield* input.askVersion;
+    if (hubVersion !== undefined) yield* input.follow(hubVersion);
+    yield* Effect.sleep(HUB_VERSION_ASK_MS);
+  }
+});
 
 /** The Sandbox homes on disk under `rootDir`: directories only (never its logs). */
 export const dedicatedHomesIn = Effect.fn("DedicatedHost.dedicatedHomesIn")(
@@ -337,6 +382,10 @@ export const layer = (joined: JoinedHubState) =>
         return connector;
       }
       const scope = yield* Effect.scope;
+      const following = yield* followHubVersionOf({
+        askVersion: askHubVersionAt(joined.hubUrl).pipe(Effect.provide(FetchHttpClient.layer)),
+        follow: yield* JoinedHubUpdate.makeFollower(false),
+      }).pipe(Effect.forkScoped);
       // The runtime's own root, as it derives it.
       const rootDir = path.join(
         path.dirname(config.baseDir),
@@ -380,6 +429,8 @@ export const layer = (joined: JoinedHubState) =>
                 .set(ENVIRONMENT_CREDENTIAL_SECRET, new TextEncoder().encode(credential.value))
                 .pipe(Effect.andThen(secrets.remove(DEDICATED_CREDENTIAL_SECRET)), Effect.ignore);
               yield* Effect.logInfo("The Hub made this machine personal; it serves as one now.");
+              // Its own connection follows the Hub's version from now on.
+              yield* Fiber.interrupt(following);
               const served = yield* Layer.buildWithScope(layerPersonal(personal), scope);
               yield* Ref.set(reported, Context.get(served, JoinedHub.HubConnector).state);
             },

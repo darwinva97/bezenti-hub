@@ -5,12 +5,14 @@
  */
 import { CLI_RELEASE_SOURCE_ENV, cliReleaseSourceFromUrl } from "@t3tools/shared/cliRelease";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Ref from "effect/Ref";
 import { HttpClient } from "effect/http";
 
 import packageJson from "../../package.json" with { type: "json" };
@@ -184,3 +186,66 @@ export const readAutoUpdateRefusal = Effect.fn("JoinedHub.readAutoUpdateRefusal"
 });
 
 export const ownVersion: string = packageJson.version;
+
+/** How long a failed update to a version waits before that version is tried again. */
+export const UPDATE_RETRY_AFTER_MS = 30 * 60_000;
+
+/**
+ * Follows the Hub's version as `update` installs it: one attempt at a time, and a failed one is
+ * tried again no sooner than {@link UPDATE_RETRY_AFTER_MS} later. With a `refusal`, it only says so.
+ */
+export const makeFollowerWith = Effect.fn("JoinedHub.makeFollowerWith")(function* <E>(input: {
+  readonly ownVersion: string;
+  readonly refusal: string | undefined;
+  readonly update: (targetVersion: string) => Effect.Effect<void, E>;
+}) {
+  const updating = yield* Ref.make<{ readonly version: string; readonly atMs: number } | null>(
+    null,
+  );
+  return Effect.fn("JoinedHub.followHubVersion")(function* (hubVersion: string | undefined) {
+    const target = updateTargetOf({ ownVersion: input.ownVersion, hubVersion });
+    if (target === undefined) return;
+    if (input.refusal !== undefined) {
+      return yield* Effect.logWarning(
+        "The Hub runs a newer version and this machine does not update itself",
+        { hubVersion: target, ownVersion: input.ownVersion, because: input.refusal },
+      );
+    }
+    const now = yield* Clock.currentTimeMillis;
+    const last = yield* Ref.get(updating);
+    if (last !== null && last.version === target && now - last.atMs < UPDATE_RETRY_AFTER_MS) {
+      return;
+    }
+    yield* Ref.set(updating, { version: target, atMs: now });
+    yield* Effect.logInfo("Updating this machine to the Hub's version", {
+      from: input.ownVersion,
+      to: target,
+    });
+    yield* input.update(target).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Could not update this machine to the Hub's version", {
+          to: target,
+          cause,
+        }),
+      ),
+      Effect.forkDetach,
+    );
+  });
+});
+
+/** This machine's follower of the Hub's version: a Sandbox's server only says it does not. */
+export const makeFollower = Effect.fn("JoinedHub.makeFollower")(function* (sandboxed: boolean) {
+  const refusal = yield* readAutoUpdateRefusal(sandboxed);
+  const context = yield* Effect.context<
+    | ServerConfig.ServerConfig
+    | FileSystem.FileSystem
+    | Path.Path
+    | ProcessRunner.ProcessRunner
+    | HttpClient.HttpClient
+  >();
+  return yield* makeFollowerWith({
+    ownVersion,
+    refusal,
+    update: (targetVersion) => updateTo(targetVersion).pipe(Effect.provide(context)),
+  });
+});

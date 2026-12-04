@@ -1011,6 +1011,12 @@ joined server, but connects nothing of its own:
   Sandboxes.
 - **Versions.** Upgrade the Hub and its dedicated machines together: neither side keeps
   compatibility with an older other (a host that gets no Sandbox credential from `/self` waits).
+  The host follows the Hub's version itself, as a personal machine does when welcomed: its
+  Sandbox's server is the one the Hub welcomes and never updates, so the host reads `serverVersion`
+  from the Hub's public descriptor (`/.well-known/t3/environment`, no credential) 30 seconds after
+  start and every 10 minutes (`followHubVersionOf`), and `JoinedHubUpdate.updateTo` builds the new
+  version's Sandbox image before handing the service over. The new server starts the Sandbox from
+  its own version's image: `start` removes the old container and runs the image anew; the home stays.
 
 ## Lent machines
 

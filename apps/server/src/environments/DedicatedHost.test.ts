@@ -15,6 +15,7 @@ import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import { HttpClient, type HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import {
   type SandboxLimits,
@@ -23,14 +24,19 @@ import {
   type SandboxStartOptions,
 } from "../sandboxes/SandboxRuntime.ts";
 import {
+  askHubVersionAt,
   awaitDedicatedRuntime,
   DEDICATED_IMAGE_RECHECK_MS,
   dedicatedHomesIn,
   dedicatedSandboxIdOf,
+  followHubVersionOf,
+  HUB_VERSION_ASK_MS,
+  HUB_VERSION_FIRST_ASK_MS,
   type HubAnswer,
   superviseDedicatedSandbox,
 } from "./DedicatedHost.ts";
 import type { JoinedConnectionState } from "./JoinedHub.ts";
+import { makeFollowerWith } from "./JoinedHubUpdate.ts";
 import type { JoinedHubState } from "./joinedHubState.ts";
 
 const joined: JoinedHubState = {
@@ -331,6 +337,88 @@ it.effect("a machine waiting for its image starts once it is built, without a re
     assert.deepEqual(yield* Fiber.join(fiber), Result.succeed("the runtime"));
     yield* TestClock.adjust("1 hour");
     assert.lengthOf(rechecks, 3);
+  }),
+);
+
+/** A Hub whose descriptor answers with `next()`: a response, or none when the request fails. */
+const hubClient = (
+  next: () => Response | undefined,
+  seen: Array<HttpClientRequest.HttpClientRequest>,
+) =>
+  Layer.succeed(
+    HttpClient.HttpClient,
+    HttpClient.make((request) => {
+      seen.push(request);
+      const response = next();
+      return response === undefined
+        ? Effect.die(new Error("connection refused"))
+        : Effect.succeed(HttpClientResponse.fromWeb(request, response));
+    }),
+  );
+
+/**
+ * The host's poll, following through a real follower. Each answer it reads and each update it
+ * starts land in a queue: reading a response body is not on the test clock.
+ */
+const followHub = Effect.fn(function* (next: () => Response | undefined) {
+  const seen: Array<HttpClientRequest.HttpClientRequest> = [];
+  const asked = yield* Queue.unbounded<string | undefined>();
+  const updates = yield* Queue.unbounded<string>();
+  const follow = yield* makeFollowerWith({
+    ownVersion: "0.1.7-rc.63",
+    refusal: undefined,
+    update: (targetVersion) => Queue.offer(updates, targetVersion).pipe(Effect.asVoid),
+  });
+  yield* followHubVersionOf({
+    askVersion: askHubVersionAt("https://hub.example.test").pipe(
+      Effect.provide(hubClient(next, seen)),
+      Effect.tap((hubVersion) => Queue.offer(asked, hubVersion)),
+    ),
+    follow,
+  }).pipe(Effect.forkChild);
+  yield* TestClock.adjust("1 millis");
+  return { seen, asked, updates };
+});
+
+it.effect("a dedicated host updates to the newer version the Hub's descriptor names", () =>
+  Effect.gen(function* () {
+    const { seen, asked, updates } = yield* followHub(() =>
+      Response.json({ environmentId: "hub-1", serverVersion: "0.1.7-rc.68" }),
+    );
+    assert.deepEqual(seen, []);
+    yield* TestClock.adjust(HUB_VERSION_FIRST_ASK_MS);
+    assert.equal(yield* Queue.take(updates), "0.1.7-rc.68");
+    // The descriptor is public: the machine's credential never goes with it.
+    assert.equal(seen[0]?.url, "https://hub.example.test/.well-known/t3/environment");
+    assert.isUndefined(seen[0]?.headers["authorization"]);
+    assert.equal(yield* Queue.take(asked), "0.1.7-rc.68");
+    // Asked again, the same version is not installed twice while that attempt is recent.
+    yield* TestClock.adjust(HUB_VERSION_ASK_MS);
+    assert.equal(yield* Queue.take(asked), "0.1.7-rc.68");
+    yield* TestClock.adjust("1 millis");
+    assert.equal(yield* Queue.size(updates), 0);
+  }),
+);
+
+it.effect("a Hub that does not answer with a version changes nothing, and is asked again", () =>
+  Effect.gen(function* () {
+    const answers: Array<() => Response | undefined> = [
+      () => undefined,
+      () => new Response("unavailable", { status: 503 }),
+      () => new Response("<html>", { status: 200 }),
+      () => Response.json({ serverVersion: 68 }),
+      () => Response.json({ environmentId: "hub-1" }),
+      () => Response.json({ serverVersion: "0.1.7-rc.68" }),
+    ];
+    let answered = 0;
+    const { seen, asked, updates } = yield* followHub(() => answers[answered++]?.());
+    yield* TestClock.adjust(HUB_VERSION_FIRST_ASK_MS);
+    for (let failed = 0; failed < 5; failed += 1) {
+      assert.isUndefined(yield* Queue.take(asked));
+      yield* TestClock.adjust(HUB_VERSION_ASK_MS);
+    }
+    assert.equal(yield* Queue.take(updates), "0.1.7-rc.68");
+    assert.lengthOf(seen, 6);
   }),
 );
 

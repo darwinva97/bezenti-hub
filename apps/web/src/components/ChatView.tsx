@@ -1,4 +1,5 @@
 import { ArrowRightLeftIcon, LoaderCircleIcon, LockIcon, TriangleAlertIcon } from "lucide-react";
+import { useMakitaThreads } from "../state/makitaThreads";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
@@ -436,6 +437,13 @@ type ChatViewProps =
     };
 
 const DismissedFallbackWindowSchema = Schema.NullOr(Schema.String);
+
+/** A Makita Thread spends the AI account its configuration names: shown in the composer, set there. */
+const MAKITA_AI_ACCOUNT_LOCK = {
+  reason:
+    "Makita uses the AI account of its configuration. Change it in the Space's Makita settings: its Threads follow at once.",
+  label: "Makita's AI account",
+};
 
 export default function ChatView(props: ChatViewProps) {
   const {
@@ -1281,6 +1289,11 @@ export default function ChatView(props: ChatViewProps) {
     });
   };
   const onAiAccountChangeStable = useStableCallback(onAiAccountChange);
+  const makitaThreads = useMakitaThreads();
+  const aiAccountLock =
+    isServerThread && activeThread != null && makitaThreads.has(activeThread.id)
+      ? MAKITA_AI_ACCOUNT_LOCK
+      : undefined;
   // The header names the account only for a viewer who may use it (their picker), else by its
   // provider: the Thread itself carries no name (every viewer of the Space reads it).
   const headerAiAccount = nameThreadAiAccount({
@@ -3869,6 +3882,7 @@ export default function ChatView(props: ChatViewProps) {
                               providerStatuses={providerStatuses as ServerProvider[]}
                               aiAccountPicker={aiAccountPicker}
                               chosenAiAccountId={chosenAiAccountId}
+                              {...(aiAccountLock === undefined ? {} : { aiAccountLock })}
                               onAiAccountChange={onAiAccountChangeStable}
                               providerCatalogKnown={serverConfig !== null}
                               activeProjectDefaultModelSelection={

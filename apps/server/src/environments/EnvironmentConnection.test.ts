@@ -10,6 +10,7 @@ import {
 } from "@t3tools/contracts";
 import { assert, it } from "@effect/vitest";
 import * as Context from "effect/Context";
+import * as HealthEvents from "../observability/HealthEvents.ts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -79,6 +80,8 @@ const connect = Effect.fn(function* (
     readonly sandboxed?: boolean;
     /** The machine asks the Hub to answer its heartbeats, with this timing. */
     readonly acks?: ConnectionTiming;
+    /** The version the machine's server says it runs. */
+    readonly serverVersion?: string;
   } = {},
 ) {
   const welcomed = yield* Deferred.make<EnvironmentWelcomeFrame>();
@@ -91,6 +94,7 @@ const connect = Effect.fn(function* (
         ...hello(options.protocolVersion),
         ...(options.sandboxed === true ? { sandbox: { runtime: "podman" as const } } : {}),
         ...(options.acks === undefined ? {} : { heartbeatAck: true }),
+        ...(options.serverVersion === undefined ? {} : { serverVersion: options.serverVersion }),
       }),
     ),
     heartbeat: Effect.succeed({ type: "heartbeat", hostResources, disk: null }),
@@ -130,6 +134,12 @@ it.effect("a joined machine says hello and shows online, and removing it closes 
     assert.equal(removed.status, 200);
     // The live socket is closed with a reason the machine stops on.
     assert.equal((yield* connection.outcome).reason, "environment-removed");
+    // The Owner's Health page counts it, with why it ended.
+    const health = yield* HealthEvents.readHealth(server.sql, "");
+    assert.deepEqual(
+      health.machines.map((machine) => [machine.environmentId, machine.ended, machine.reasons]),
+      [[joined.environmentId, 1, [{ reason: "environment-removed", count: 1 }]]],
+    );
     // And its credential is refused on the next connect.
     const again = yield* connect(server, joined);
     const outcome = yield* again.outcome;
@@ -331,3 +341,24 @@ it("a heartbeat carries the providers only when they changed since they were las
   assert.isUndefined(trim({ ...frame, providers: changed }).providers);
   assert.deepEqual(trim(frame).providers, providers);
 });
+
+it.effect("the Hub says its version, keeps each machine's and marks the ones on another", () =>
+  Effect.gen(function* () {
+    const { server, authenticator, owner } = yield* hubWithOwner({ listen: true });
+    const joined = yield* joinMachine(server, authenticator, owner);
+    const behind = yield* connect(server, joined, { serverVersion: "0.0.1-test.1" });
+    const hubVersion = (yield* Deferred.await(behind.welcomed)).serverVersion;
+    assert.isString(hubVersion);
+    const [, laptop] = yield* listEnvironments(server, owner);
+    assert.equal(laptop!.serverVersion, "0.0.1-test.1");
+    assert.isTrue(laptop!.versionBehind);
+
+    const other = yield* joinMachine(server, authenticator, owner);
+    yield* Deferred.await((yield* connect(server, other, { serverVersion: hubVersion! })).welcomed);
+    const current = (yield* listEnvironments(server, owner)).find(
+      (environment) => environment.id === other.environmentId,
+    );
+    assert.equal(current!.serverVersion, hubVersion);
+    assert.isFalse(current!.versionBehind);
+  }),
+);

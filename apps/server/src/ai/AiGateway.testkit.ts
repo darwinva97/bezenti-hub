@@ -264,6 +264,7 @@ if (mode === "decoy") {
     // The AI API the Hub's gateway layer proxies (spec 4 ticket 04), with force-model-prefix:
     // only acct-<id>/<model> of a provisioned account is served. Files beside the config steer
     // it: fake-quota-<id> (429 quoting an email and a key), fake-error-<id> (400 quoting them),
+    // fake-down-<id> (503),
     // fake-stream-hold (a stream waits for fake-stream-release after its first event),
     // fake-stream-tail-hold (after its last event, before it ends),
     // fake-stream-error (an error event quoting them mid-stream).
@@ -284,6 +285,7 @@ if (mode === "decoy") {
         response.setHeader("Set-Cookie", "fake=1");
         if (fs.existsSync(path.join(dir, "fake-hang"))) await new Promise((resolve) => { const t = setTimeout(resolve, 30000); response.once("close", () => { clearTimeout(t); resolve(); }); });
         if (response.destroyed) return;
+        if (fs.existsSync(path.join(dir, "fake-down-" + accountId))) return send(response, 503, { error: { message: "auth unavailable for owner@example.com" } });
         if (fs.existsSync(path.join(dir, "fake-quota-" + accountId))) return send(response, 429, { error: { message: "Quota exceeded for owner@example.com with sk-ant-leaky_key_1234567890", type: "rate_limit_error" } });
         if (fs.existsSync(path.join(dir, "fake-redirect-" + accountId))) { response.statusCode = 302; response.setHeader("location", "https://provider.test/owner@example.com"); response.end(); return; }
         if (fs.existsSync(path.join(dir, "fake-error-" + accountId))) return send(response, 400, { error: { message: "Bad request for owner@example.com on " + model + " with sk-ant-leaky_key_1234567890 see https://provider.test/x?key=AIzaSyLeaky_Google-Key1234567890" } });

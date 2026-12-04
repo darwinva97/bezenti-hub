@@ -271,6 +271,7 @@ describe("settings modal sections", () => {
         "master-key",
         "ai-gateway",
         "sandboxes",
+        "health",
         "hub-machine",
         "hub-defaults",
         "makita",

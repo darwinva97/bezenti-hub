@@ -196,6 +196,8 @@ export const listEnvironments = Effect.fn(function* (server: Server, cookie: str
     owner?: { kind: string; userId?: string; spaceId?: string };
     canManage?: boolean;
     hostname: string | null;
+    serverVersion?: string | null;
+    versionBehind?: boolean;
     providers: ReadonlyArray<{ instanceId: string }>;
   }>;
 });

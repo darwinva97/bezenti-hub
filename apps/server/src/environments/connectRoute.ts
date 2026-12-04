@@ -22,8 +22,11 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as Socket from "effect/socket/Socket";
+import * as SqlClient from "effect/sql/SqlClient";
 
+import packageJson from "../../package.json" with { type: "json" };
 import * as RemoteEnvironments from "../environment/RemoteEnvironments.ts";
+import { recordHealthEvent } from "../observability/HealthEvents.ts";
 import * as EnvironmentConnections from "./EnvironmentConnections.ts";
 import * as EnvironmentRegistry from "./EnvironmentRegistry.ts";
 import { bearerOf, isSecureEnvironmentTransport } from "./http.ts";
@@ -47,6 +50,7 @@ const makeHandler = Effect.fnUntraced(function* (
   registry: EnvironmentRegistry.EnvironmentRegistry["Service"],
   connections: EnvironmentConnections.EnvironmentConnections["Service"],
   remote: Option.Option<RemoteEnvironments.RemoteEnvironments["Service"]>,
+  sql: SqlClient.SqlClient,
 ) {
   const request = yield* HttpServerRequest.HttpServerRequest;
   if (request.headers.upgrade?.toLowerCase() !== "websocket") {
@@ -107,6 +111,18 @@ const makeHandler = Effect.fnUntraced(function* (
         return yield* closeWith("not-sandboxed");
       }
       yield* registry.recordHello(environmentId, hello.value);
+      // Hub and machines are meant to run the same version: a machine that cannot update itself
+      // stays behind until someone updates it, and this is where that shows.
+      if (
+        hello.value.serverVersion !== undefined &&
+        hello.value.serverVersion !== packageJson.version
+      ) {
+        yield* Effect.logWarning("A machine runs another version than the Hub", {
+          environmentId,
+          machineVersion: hello.value.serverVersion,
+          hubVersion: packageJson.version,
+        });
+      }
       // A machine that asked hears back after each heartbeat, and so tells a dead connection.
       const acksHeartbeats = hello.value.heartbeatAck === true;
       const heard = { atMs: yield* Clock.currentTimeMillis };
@@ -120,6 +136,7 @@ const makeHandler = Effect.fnUntraced(function* (
           mode: current.mode,
           ...(current.spaceId === null ? {} : { spaceId: current.spaceId }),
           ...(acksHeartbeats ? { heartbeatAck: true } : {}),
+          serverVersion: packageJson.version,
         }),
       );
       // After the welcome, so the machine reads its welcome before any request.
@@ -145,11 +162,18 @@ const makeHandler = Effect.fnUntraced(function* (
       // Why the session ended, to tell a proxy's routine drop (`peer-closed`) from the Hub's own.
       // With how long the machine had been silent and the address family it came by, to tell a
       // connection that died on the way from a machine that stopped.
+      const silentMs = (yield* Clock.currentTimeMillis) - heard.atMs;
       yield* Effect.logInfo("An Environment's connection ended", {
         environmentId,
         end,
-        silentMs: (yield* Clock.currentTimeMillis) - heard.atMs,
+        silentMs,
         addressFamily: addressFamilyOf(request.headers),
+      });
+      yield* recordHealthEvent(sql, {
+        kind: "connection-ended",
+        subjectId: environmentId,
+        detail: end,
+        valueMs: silentMs,
       });
       // A removed machine will not come back: its sessions end with the socket.
       if (end === "environment-removed" || end === "owner-inactive") {
@@ -215,6 +239,11 @@ export const layer = HttpRouter.use((router) =>
     const connections = yield* EnvironmentConnections.EnvironmentConnections;
     // Absent where the Hub runs no orchestration (the join flow's tests): sockets only say hello.
     const remote = yield* Effect.serviceOption(RemoteEnvironments.RemoteEnvironments);
-    yield* router.add("GET", ENVIRONMENT_CONNECT_PATH, makeHandler(registry, connections, remote));
+    const sql = yield* SqlClient.SqlClient;
+    yield* router.add(
+      "GET",
+      ENVIRONMENT_CONNECT_PATH,
+      makeHandler(registry, connections, remote, sql),
+    );
   }),
 );

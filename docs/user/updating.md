@@ -102,3 +102,26 @@ status and refresh it again.
 On a phone, open **User settings → Machines** and select an environment to
 refresh provider status and update supported providers. Provider update checks
 and restart continuation preferences are in **User settings → Machines → ‹machine› → Maintenance**.
+
+## Machines joined to a Hub update themselves
+
+A Hub and its machines must run the same version. A joined machine that runs as the boot service
+on Linux follows its Hub: when it connects and the Hub runs a newer version, it installs that
+version, builds its Sandbox image if the machine runs Sandboxes, and restarts on it. Threads
+that were running continue after the restart, as after any server update.
+
+It needs to know where releases come from. Add the release source to the service's environment
+file, `~/.t3/service.env`, then restart the service once:
+
+```
+T3CODE_RELEASE_BASE_URL=https://github.com/<owner>/<repo>/releases/download
+```
+
+- The Hub names only the version. The machine downloads it from its own release source and
+  checks its checksum, so a Hub cannot point a machine at another place.
+- A machine never moves to an older version.
+- `T3CODE_AUTO_UPDATE=false` in the same file keeps a machine on the version it has. Update it by
+  hand, as below.
+- A machine without a release source, or one not run as the boot service, logs that the Hub
+  runs a newer version and stays where it is.
+- The log `boot-service.log` says what it did. A failed attempt is tried again after half an hour.

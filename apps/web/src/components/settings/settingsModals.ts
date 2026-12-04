@@ -3,6 +3,7 @@ import {
   BotIcon,
   BotMessageSquareIcon,
   PlugIcon,
+  ActivityIcon,
   BoxIcon,
   FlaskConicalIcon,
   NetworkIcon,
@@ -173,6 +174,9 @@ const PlatformMasterKeySection = lazySection(() =>
 );
 const PlatformSecretProvidersSection = lazySection(() =>
   import("./SecretsSettings").then((module) => ({ default: module.SecretsSettingsPanel })),
+);
+const PlatformHealthSection = lazySection(() =>
+  import("./PlatformHealthSection").then((module) => ({ default: module.PlatformHealthSection })),
 );
 const PlatformSandboxesSection = lazySection(() =>
   import("./PlatformSections").then((module) => ({ default: module.PlatformSandboxesSection })),
@@ -414,6 +418,13 @@ export const SETTINGS_MODAL_SECTIONS: Readonly<
       label: "Sandboxes",
       icon: BoxIcon,
       component: PlatformSandboxesSection,
+      group: 1,
+    },
+    {
+      id: "health",
+      label: "Health",
+      icon: ActivityIcon,
+      component: PlatformHealthSection,
       group: 1,
     },
     {

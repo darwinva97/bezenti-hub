@@ -177,15 +177,12 @@ import * as SqlitePersistence from "./persistence/Sqlite.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ProjectEnrichment from "./project/ProjectEnrichmentService.ts";
 import * as ProjectService from "./project/ProjectService.ts";
+import { connectionEnds, layerWsRpc, WS_RPC_SERVER_OPTIONS } from "./ws.ts";
+import { resolveOpenDiscoveryForConfig, withLateConfigDiscovery } from "./wsConfigDiscovery.ts";
 import {
-  connectionEnds,
-  layerWsRpc,
-  resolveOpenDiscoveryForConfig,
   subscribeOrchestrationV2Shell,
   subscribeOrchestrationV2Thread,
-  WS_RPC_SERVER_OPTIONS,
-  withLateConfigDiscovery,
-} from "./ws.ts";
+} from "./wsOrchestrationSubscriptions.ts";
 import * as CurrentPrincipal from "./auth/CurrentPrincipal.ts";
 import * as SpaceDirectory from "./spaces/SpaceDirectory.ts";
 import * as RpcAuthorization from "./auth/RpcAuthorization.ts";

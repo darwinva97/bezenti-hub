@@ -392,6 +392,36 @@ export const ServerTraceDiagnosticsLogEvent = Schema.Struct({
 });
 export type ServerTraceDiagnosticsLogEvent = typeof ServerTraceDiagnosticsLogEvent.Type;
 
+/** What went wrong in the last day (`server.getHealth`), for the Owner's Health page. */
+export const ServerHealthResult = Schema.Struct({
+  windowHours: NonNegativeInt,
+  /** Machines whose connection to the Hub ended, the most affected first. */
+  machines: Schema.Array(
+    Schema.Struct({
+      environmentId: Schema.String,
+      name: Schema.NullOr(Schema.String),
+      ended: NonNegativeInt,
+      lastEndedAt: Schema.String,
+      reasons: Schema.Array(Schema.Struct({ reason: Schema.String, count: NonNegativeInt })),
+    }),
+  ),
+  /** AI accounts the gateway had to leave for another one, with the status each answered. */
+  accounts: Schema.Array(
+    Schema.Struct({
+      accountId: Schema.String,
+      name: Schema.NullOr(Schema.String),
+      failed: NonNegativeInt,
+      lastFailedAt: Schema.String,
+      statuses: Schema.Array(Schema.Struct({ status: Schema.String, count: NonNegativeInt })),
+    }),
+  ),
+  /** Times this server did not run (`pause`) or was too busy to answer (`stall`), newest first. */
+  pauses: Schema.Array(
+    Schema.Struct({ at: Schema.String, kind: Schema.String, ms: NonNegativeInt }),
+  ),
+});
+export type ServerHealthResult = typeof ServerHealthResult.Type;
+
 export const ServerTraceDiagnosticsResult = Schema.Struct({
   traceFilePath: TrimmedNonEmptyString,
   scannedFilePaths: Schema.Array(TrimmedNonEmptyString),

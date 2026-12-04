@@ -729,6 +729,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:trace-diagnostics",
       tag: WS_METHODS.serverGetTraceDiagnostics,
     }),
+    health: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:health",
+      tag: WS_METHODS.serverGetHealth,
+    }),
     processDiagnostics: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:process-diagnostics",
       tag: WS_METHODS.serverGetProcessDiagnostics,

@@ -103,6 +103,10 @@ export const HubEnvironmentSummary = Schema.Struct({
   registeredAt: IsoDateTime,
   lastSeenAt: Schema.NullOr(IsoDateTime),
   os: Schema.NullOr(TrimmedNonEmptyString),
+  /** The version of the machine's server, as its last hello said. Absent from older Hubs. */
+  serverVersion: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
+  /** The Hub runs another version than this machine: it works badly until it is updated. */
+  versionBehind: Schema.optionalKey(Schema.Boolean),
   hostname: Schema.NullOr(TrimmedNonEmptyString),
   providers: Schema.Array(EnvironmentProviderSummary),
   resources: Schema.NullOr(EnvironmentHostResources),

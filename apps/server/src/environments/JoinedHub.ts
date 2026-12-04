@@ -36,18 +36,21 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
-import { HttpRouter, HttpServerResponse } from "effect/http";
+import { HttpClient, HttpRouter, HttpServerResponse } from "effect/http";
 import * as Socket from "effect/socket/Socket";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
+import * as ProcessRunner from "../processRunner.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as HostResources from "../resourceTelemetry/HostResources.ts";
 import * as ThreadSecretFiles from "../secrets/ThreadSecretFiles.ts";
 import * as EnvironmentAgent from "./EnvironmentAgent.ts";
+import * as JoinedHubUpdate from "./JoinedHubUpdate.ts";
 import { makeFrameReader } from "./socketFrames.ts";
 import {
   DEDICATED_CREDENTIAL_SECRET,
@@ -58,6 +61,7 @@ import {
 
 const RECONNECT_BASE_MS = 1_000;
 const RECONNECT_MAX_MS = 60_000;
+const UPDATE_RETRY_AFTER_MS = 30 * 60_000;
 
 export const toProviderSummary = (provider: ServerProvider): EnvironmentProviderSummary => ({
   instanceId: provider.instanceId,
@@ -355,6 +359,7 @@ const makeReports = Effect.fn("JoinedHub.makeReports")(function* (joined: Joined
       orchestration: report.orchestration,
       executorContractVersion: ENVIRONMENT_EXECUTOR_CONTRACT_VERSION,
       heartbeatAck: true,
+      serverVersion: JoinedHubUpdate.ownVersion,
       secretFilesRoot: Option.isSome(secretFiles) ? secretFiles.value.root : null,
       // Only a server whose host wrote it into its Sandbox's state says it runs in one.
       ...(joined.sandboxed === true
@@ -425,6 +430,54 @@ const layerConnector = (joined: JoinedHubState, credential: Option.Option<string
         attempt: 0,
         lastError: null,
       });
+      // Follows the Hub's version (JoinedHubUpdate): one attempt at a time, and a failed one is
+      // tried again no sooner than half an hour later.
+      const updateRefusal = yield* JoinedHubUpdate.readAutoUpdateRefusal(joined.sandboxed === true);
+      const updateContext = yield* Effect.context<
+        | ServerConfig.ServerConfig
+        | FileSystem.FileSystem
+        | Path.Path
+        | ProcessRunner.ProcessRunner
+        | HttpClient.HttpClient
+      >();
+      const updating = yield* Ref.make<{ readonly version: string; readonly atMs: number } | null>(
+        null,
+      );
+      const followHubVersion = Effect.fn("JoinedHub.followHubVersion")(function* (
+        hubVersion: string | undefined,
+      ) {
+        const target = JoinedHubUpdate.updateTargetOf({
+          ownVersion: JoinedHubUpdate.ownVersion,
+          hubVersion,
+        });
+        if (target === undefined) return;
+        if (updateRefusal !== undefined) {
+          return yield* Effect.logWarning(
+            "The Hub runs a newer version and this machine does not update itself",
+            { hubVersion: target, ownVersion: JoinedHubUpdate.ownVersion, because: updateRefusal },
+          );
+        }
+        const now = yield* Clock.currentTimeMillis;
+        const last = yield* Ref.get(updating);
+        if (last !== null && last.version === target && now - last.atMs < UPDATE_RETRY_AFTER_MS) {
+          return;
+        }
+        yield* Ref.set(updating, { version: target, atMs: now });
+        yield* Effect.logInfo("Updating this machine to the Hub's version", {
+          from: JoinedHubUpdate.ownVersion,
+          to: target,
+        });
+        yield* JoinedHubUpdate.updateTo(target).pipe(
+          Effect.provide(updateContext),
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Could not update this machine to the Hub's version", {
+              to: target,
+              cause,
+            }),
+          ),
+          Effect.forkDetach,
+        );
+      });
       const run = Effect.gen(function* () {
         if (Option.isNone(credential)) {
           return yield* Ref.set(state, {
@@ -461,6 +514,7 @@ const layerConnector = (joined: JoinedHubState, credential: Option.Option<string
                     Effect.flatMap((now) =>
                       Ref.set(state, { _tag: "connected", since: DateTime.formatIso(now) }),
                     ),
+                    Effect.andThen(followHubVersion(welcome.serverVersion)),
                   ),
           });
           // Dedicated on the Hub while this server runs work itself: its credential goes where

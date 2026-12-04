@@ -10,6 +10,7 @@ import * as NodeHttp from "node:http";
 import { assert, it } from "@effect/vitest";
 import { ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as HealthEvents from "../observability/HealthEvents.ts";
 import * as Fiber from "effect/Fiber";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
@@ -562,6 +563,50 @@ it.live.skipIf(!posix || platform === undefined)(
       });
       assert.equal(routerNone.status, 429);
       assert.equal((routerNone.json as { error: { type: string } }).error.type, "rate_limit_error");
+    }).pipe(Effect.scoped),
+);
+
+it.live.skipIf(!posix || platform === undefined)(
+  "fails over when an account fails on its own, and answers the failure when none serves",
+  () =>
+    Effect.gen(function* () {
+      const setup = yield* hub;
+      const ids = yield* acmeSetup(setup);
+      const { key, threadId } = yield* setup.thread(setup.people.member, setup.acmeId);
+      const ask = () => call(setup, "/api/ai/anthropic/v1/messages", { key, body: messages() });
+
+      // A is down: B (same provider, allowed) answers, and the Thread shows B.
+      setup.flag(`fake-down-${ids.claudeA}`);
+      const count = setup.upstream().length;
+      const failedOver = yield* ask();
+      assert.equal(failedOver.status, 200);
+      assert.deepEqual(upstreamModels(setup).slice(count), [
+        `acct-${ids.claudeA}/claude-sonnet-5-5`,
+        `acct-${ids.claudeB}/claude-sonnet-5-5`,
+      ]);
+      assert.equal(Option.getOrThrow(yield* setup.activity.inUse(threadId)).accountId, ids.claudeB);
+      // The Owner's Health page names the account that failed and what it answered.
+      const health = yield* HealthEvents.readHealth(setup.server.sql, "");
+      assert.deepEqual(
+        health.accounts.map((account) => [account.accountId, account.failed, account.statuses]),
+        [[ids.claudeA, 1, [{ status: "503", count: 1 }]]],
+      );
+      assert.isString(health.accounts[0]!.name);
+
+      // B down too: the client gets the failure, which names no account.
+      setup.flag(`fake-down-${ids.claudeB}`);
+      const none = yield* ask();
+      assert.equal(none.status, 503);
+      assert.include(none.text, "The AI gateway failed (HTTP 503).");
+      assert.notInclude(none.text, "owner@example.com");
+
+      // A request the provider refuses for what it asks is not sent to another account.
+      setup.flag(`fake-down-${ids.claudeA}`, false);
+      setup.flag(`fake-down-${ids.claudeB}`, false);
+      setup.flag(`fake-error-${ids.claudeA}`);
+      const before = setup.upstream().length;
+      assert.equal((yield* ask()).status, 400);
+      assert.equal(setup.upstream().length, before + 1);
     }).pipe(Effect.scoped),
 );
 

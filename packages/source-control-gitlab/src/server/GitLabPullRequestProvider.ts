@@ -29,14 +29,14 @@ const CAPABILITIES: PullRequestCapabilities = {
   updateMethods: ["rebase"],
   search: true,
   reactions: true,
+  mentions: true,
   // GitLab's viewed marks live in browser-local storage.
   viewedFiles: "environment",
   review: {
     inlineComment: true,
     reply: true,
     resolve: true,
-    // GitLab has no requested-changes verdict.
-    verdicts: ["comment", "approve"],
+    verdicts: ["comment", "approve", "request-changes"],
   },
   reviewers: { request: true, listCandidates: true },
   edit: { changeRequest: true, comment: true },

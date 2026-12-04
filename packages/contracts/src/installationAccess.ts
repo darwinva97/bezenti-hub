@@ -40,6 +40,7 @@ export const INSTALLATION_RPC_METHODS = [
   WS_METHODS.serverGetStorageCleanupReport,
   WS_METHODS.serverGetDatabaseStorage,
   WS_METHODS.serverGetTraceDiagnostics,
+  WS_METHODS.serverGetHealth,
   WS_METHODS.serverGetProcessDiagnostics,
   WS_METHODS.serverSignalProcess,
   WS_METHODS.serverGetProcessResourceHistory,

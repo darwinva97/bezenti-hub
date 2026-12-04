@@ -19,7 +19,9 @@ import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import * as SqlClient from "effect/sql/SqlClient";
 
+import { recordHealthEvent } from "../observability/HealthEvents.ts";
 import * as AccessKeyCaps from "./AccessKeyCaps.ts";
 import * as AiAccounts from "./AiAccounts.ts";
 import * as AiGateway from "./AiGateway.ts";
@@ -201,6 +203,14 @@ const make = Effect.fn("AiGatewayProxy.make")(function* (limits: AiGatewayProxyL
     const caps = yield* GrantCaps.GrantCaps;
     const keyCaps = yield* AccessKeyCaps.AccessKeyCaps;
     const httpClient = yield* HttpClient.HttpClient;
+    const sql = yield* SqlClient.SqlClient;
+    /** For the Owner's Health page: which account failed, and with what status. */
+    const noteFailure = (accountId: string, status: number) =>
+      recordHealthEvent(sql, {
+        kind: "ai-account-failed",
+        subjectId: accountId,
+        detail: String(status),
+      });
     const slots = makePool({ perKey: limits.perKey, perUser: limits.perUser, total: limits.total });
     const readers = makePool({ perUser: limits.readersPerUser, total: limits.readersTotal });
     let buffered = 0;
@@ -685,6 +695,7 @@ const make = Effect.fn("AiGatewayProxy.make")(function* (limits: AiGatewayProxyL
         const response = sent.success;
         if (response.status === 429) {
           yield* readError(response.stream);
+          yield* noteFailure(account.id, response.status);
           outOfQuota = account;
           failovers += 1;
           continue;
@@ -700,6 +711,7 @@ const make = Effect.fn("AiGatewayProxy.make")(function* (limits: AiGatewayProxyL
               status: response.status,
             }),
           );
+          yield* noteFailure(account.id, response.status);
           failed = { account, status: response.status, text };
           failovers += 1;
           continue;

@@ -10,6 +10,7 @@ import * as NodeHttp from "node:http";
 import { assert, it } from "@effect/vitest";
 import { ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as HealthEvents from "../observability/HealthEvents.ts";
 import * as Fiber from "effect/Fiber";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
@@ -584,6 +585,13 @@ it.live.skipIf(!posix || platform === undefined)(
         `acct-${ids.claudeB}/claude-sonnet-5-5`,
       ]);
       assert.equal(Option.getOrThrow(yield* setup.activity.inUse(threadId)).accountId, ids.claudeB);
+      // The Owner's Health page names the account that failed and what it answered.
+      const health = yield* HealthEvents.readHealth(setup.server.sql, "");
+      assert.deepEqual(
+        health.accounts.map((account) => [account.accountId, account.failed, account.statuses]),
+        [[ids.claudeA, 1, [{ status: "503", count: 1 }]]],
+      );
+      assert.isString(health.accounts[0]!.name);
 
       // B down too: the client gets the failure, which names no account.
       setup.flag(`fake-down-${ids.claudeB}`);

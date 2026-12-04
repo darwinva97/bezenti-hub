@@ -10,6 +10,7 @@ import {
 } from "@t3tools/contracts";
 import { assert, it } from "@effect/vitest";
 import * as Context from "effect/Context";
+import * as HealthEvents from "../observability/HealthEvents.ts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -133,6 +134,12 @@ it.effect("a joined machine says hello and shows online, and removing it closes 
     assert.equal(removed.status, 200);
     // The live socket is closed with a reason the machine stops on.
     assert.equal((yield* connection.outcome).reason, "environment-removed");
+    // The Owner's Health page counts it, with why it ended.
+    const health = yield* HealthEvents.readHealth(server.sql, "");
+    assert.deepEqual(
+      health.machines.map((machine) => [machine.environmentId, machine.ended, machine.reasons]),
+      [[joined.environmentId, 1, [{ reason: "environment-removed", count: 1 }]]],
+    );
     // And its credential is refused on the next connect.
     const again = yield* connect(server, joined);
     const outcome = yield* again.outcome;

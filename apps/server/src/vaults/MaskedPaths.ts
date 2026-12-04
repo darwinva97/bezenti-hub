@@ -69,6 +69,7 @@ export const WS_DOOR_RULES: Record<string, DoorRule> = {
     unmasked: "the Owner's own process list (spec 6); secrets never go in arguments (ticket 04)",
   },
   "server.getHostResources": none("the Hub's settings, providers and resource figures"),
+  "server.getHealth": none("the Hub's settings, providers and resource figures"),
   "server.getProcessResourceHistory": none("the Hub's settings, providers and resource figures"),
   "server.getResourceTelemetryHistory": none("the Hub's settings, providers and resource figures"),
   "server.retryResourceTelemetry": none("the Hub's settings, providers and resource figures"),

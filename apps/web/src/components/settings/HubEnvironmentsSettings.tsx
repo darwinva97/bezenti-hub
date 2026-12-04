@@ -112,6 +112,11 @@ function describe(
       viewerUserId: viewer.userId,
     }),
     environment.os,
+    environment.serverVersion == null
+      ? null
+      : environment.versionBehind === true
+        ? `version ${environment.serverVersion}, not the Hub's: update it`
+        : `version ${environment.serverVersion}`,
     lentTo === 0 ? null : `Lent to ${lentTo} ${lentTo === 1 ? "Space" : "Spaces"}`,
     environment.lastSeenAt === null
       ? "never connected"

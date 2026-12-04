@@ -79,6 +79,8 @@ const connect = Effect.fn(function* (
     readonly sandboxed?: boolean;
     /** The machine asks the Hub to answer its heartbeats, with this timing. */
     readonly acks?: ConnectionTiming;
+    /** The version the machine's server says it runs. */
+    readonly serverVersion?: string;
   } = {},
 ) {
   const welcomed = yield* Deferred.make<EnvironmentWelcomeFrame>();
@@ -91,6 +93,7 @@ const connect = Effect.fn(function* (
         ...hello(options.protocolVersion),
         ...(options.sandboxed === true ? { sandbox: { runtime: "podman" as const } } : {}),
         ...(options.acks === undefined ? {} : { heartbeatAck: true }),
+        ...(options.serverVersion === undefined ? {} : { serverVersion: options.serverVersion }),
       }),
     ),
     heartbeat: Effect.succeed({ type: "heartbeat", hostResources, disk: null }),
@@ -331,3 +334,24 @@ it("a heartbeat carries the providers only when they changed since they were las
   assert.isUndefined(trim({ ...frame, providers: changed }).providers);
   assert.deepEqual(trim(frame).providers, providers);
 });
+
+it.effect("the Hub says its version, keeps each machine's and marks the ones on another", () =>
+  Effect.gen(function* () {
+    const { server, authenticator, owner } = yield* hubWithOwner({ listen: true });
+    const joined = yield* joinMachine(server, authenticator, owner);
+    const behind = yield* connect(server, joined, { serverVersion: "0.0.1-test.1" });
+    const hubVersion = (yield* Deferred.await(behind.welcomed)).serverVersion;
+    assert.isString(hubVersion);
+    const [, laptop] = yield* listEnvironments(server, owner);
+    assert.equal(laptop!.serverVersion, "0.0.1-test.1");
+    assert.isTrue(laptop!.versionBehind);
+
+    const other = yield* joinMachine(server, authenticator, owner);
+    yield* Deferred.await((yield* connect(server, other, { serverVersion: hubVersion! })).welcomed);
+    const current = (yield* listEnvironments(server, owner)).find(
+      (environment) => environment.id === other.environmentId,
+    );
+    assert.equal(current!.serverVersion, hubVersion);
+    assert.isFalse(current!.versionBehind);
+  }),
+);

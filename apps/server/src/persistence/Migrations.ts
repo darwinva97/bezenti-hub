@@ -169,6 +169,7 @@ import Migration0177 from "./Migrations/177_MakitaWorktreeCleanup.ts";
 import Migration0178 from "./Migrations/178_SpaceMcpSource.ts";
 import Migration0179 from "./Migrations/179_PlatformSettings.ts";
 import Migration0180 from "./Migrations/180_ProjectMemory.ts";
+import Migration0181 from "./Migrations/181_EnvironmentServerVersion.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
@@ -340,6 +341,7 @@ const migrationEntries = [
   [178, "SpaceMcpSource", Migration0178],
   [179, "PlatformSettings", Migration0179],
   [180, "ProjectMemory", Migration0180],
+  [181, "EnvironmentServerVersion", Migration0181],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

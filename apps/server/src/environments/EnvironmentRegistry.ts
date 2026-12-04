@@ -44,6 +44,7 @@ import {
   environmentCredentialIssuer,
   formatEnvironmentCredential,
 } from "@t3tools/shared/environmentJoin";
+import packageJson from "../../package.json" with { type: "json" };
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -251,6 +252,15 @@ export type CredentialCheck =
     }
   | { readonly _tag: "refused"; readonly reason: EnvironmentCloseReason };
 
+/** A machine's version, and whether the Hub runs another one. */
+const versionOf = (row: { readonly lastServerVersion?: string | null }) => {
+  const serverVersion = row.lastServerVersion ?? null;
+  return {
+    serverVersion,
+    versionBehind: serverVersion !== null && serverVersion !== packageJson.version,
+  };
+};
+
 interface EnvironmentRow {
   readonly environmentId: string;
   readonly name: string;
@@ -274,6 +284,7 @@ interface EnvironmentRow {
   readonly registeredAt: string;
   readonly lastSeenAt: string | null;
   readonly lastOs: string | null;
+  readonly lastServerVersion?: string | null;
   readonly lastHostname: string | null;
   readonly lastResourcesJson: string | null;
   readonly lastProvidersJson: string | null;
@@ -759,6 +770,7 @@ const make = Effect.fn("EnvironmentRegistry.make")(function* (options: RegistryO
     SELECT environment_id AS "environmentId", name, kind, mode, owner_user_id AS "ownerUserId",
       space_id AS "spaceId",
       registered_at AS "registeredAt", last_seen_at AS "lastSeenAt", last_os AS "lastOs",
+      last_server_version AS "lastServerVersion",
       last_hostname AS "lastHostname", last_resources_json AS "lastResourcesJson",
       last_providers_json AS "lastProvidersJson", revoked_at AS "revokedAt",
       EXISTS (
@@ -896,6 +908,7 @@ const make = Effect.fn("EnvironmentRegistry.make")(function* (options: RegistryO
         registeredAt: row.registeredAt,
         lastSeenAt: row.lastSeenAt,
         os: row.lastOs,
+        ...versionOf(row),
         hostname: row.lastHostname,
         providers: Option.getOrElse(decodeProviders(row.lastProvidersJson), () => []),
         resources: Option.getOrNull(decodeResources(row.lastResourcesJson)),
@@ -933,6 +946,7 @@ const make = Effect.fn("EnvironmentRegistry.make")(function* (options: RegistryO
       registeredAt: row.registeredAt,
       lastSeenAt: row.lastSeenAt,
       os: row.lastOs,
+      ...versionOf(row),
       hostname: row.lastHostname,
       providers: Option.getOrElse(decodeProviders(row.lastProvidersJson), () => []),
       resources: Option.getOrNull(decodeResources(row.lastResourcesJson)),
@@ -1621,6 +1635,7 @@ const make = Effect.fn("EnvironmentRegistry.make")(function* (options: RegistryO
     yield* sql`
         UPDATE environments SET last_seen_at = ${yield* nowIso}, last_os = ${hello.os},
           last_hostname = ${hello.hostname}, last_protocol_version = ${hello.protocolVersion},
+          last_server_version = ${hello.serverVersion ?? null},
           last_resources_json = ${encodeResources({ hostResources: hello.hostResources, disk: hello.disk })},
           last_providers_json = ${encodeProviders(hello.providers)}
         WHERE environment_id = ${environmentId} AND revoked_at IS NULL

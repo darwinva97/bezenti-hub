@@ -113,13 +113,16 @@ export function handoffBudget(input: {
   const native = usage?.usedTokens ?? input.nativeContextEstimate;
   const current =
     Buffer.byteLength(JSON.stringify(input.userText)) + attachmentTokenAllowance(input.attachments);
+  // A measured native session keeps compacting on its own, so it needs room for one turn, not a
+  // quarter of its window.
+  const workReserve = usage == null ? Math.max(16_000, Math.ceil(window / 4)) : 16_000;
   return Math.max(
     0,
     Math.min(
       input.tokenCap,
       // Cap imported history only; adapters own attachment transport limits.
       HANDOFF_BYTE_CAP,
-      window - native - current - Math.max(16_000, Math.ceil(window / 4)),
+      window - native - current - workReserve,
     ),
   );
 }

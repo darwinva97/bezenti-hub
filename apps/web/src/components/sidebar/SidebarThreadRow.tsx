@@ -1083,7 +1083,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     <span
       aria-hidden
       className={cn(
-        "min-w-0 flex-1 text-start text-sm transition-opacity motion-reduce:transition-none",
+        "min-w-0 flex-auto text-start text-sm transition-opacity motion-reduce:transition-none",
         shouldRecede ? "font-normal" : "font-medium",
         variant !== "slim"
           ? cn(
@@ -1111,6 +1111,9 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       {thread.title}
     </span>
   );
+  // The title comes first: in a narrow sidebar where it runs gives way before the title does.
+  const WHERE_IT_RUNS_CLASS =
+    "flex min-w-0 shrink-[100] items-center gap-1 text-muted-foreground text-xs";
   const title = isRenaming ? (
     titleText
   ) : shownEnvironment === null ? (
@@ -1119,12 +1122,8 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     ) : (
       <>
         {titleText}
-        <span
-          aria-hidden
-          data-files-reach={filesReach}
-          className="inline-flex shrink-0 items-center gap-1 truncate text-muted-foreground text-xs"
-        >
-          {reachLabel}
+        <span aria-hidden data-files-reach={filesReach} className={WHERE_IT_RUNS_CLASS}>
+          <span className="truncate">{reachLabel}</span>
         </span>
       </>
     )
@@ -1134,14 +1133,16 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       <span
         aria-hidden
         data-environment-status={shownEnvironment.status}
-        className="inline-flex shrink-0 items-center gap-1 truncate text-muted-foreground text-xs"
+        className={WHERE_IT_RUNS_CLASS}
       >
         <EnvironmentStatusDot status={shownEnvironment.status} />
-        {shownEnvironment.needsEnvironment ? NEEDS_ENVIRONMENT_LABEL : shownEnvironment.name}
-        {shownEnvironment.status === "online" || shownEnvironment.needsEnvironment
-          ? null
-          : ` · ${environmentState === "paused-offline" ? PAUSED_OFFLINE_LABEL : ENVIRONMENT_STATUS_LABELS[shownEnvironment.status]}`}
-        {reachLabel === null ? null : ` · ${reachLabel}`}
+        <span className="truncate">
+          {shownEnvironment.needsEnvironment ? NEEDS_ENVIRONMENT_LABEL : shownEnvironment.name}
+          {shownEnvironment.status === "online" || shownEnvironment.needsEnvironment
+            ? null
+            : ` · ${environmentState === "paused-offline" ? PAUSED_OFFLINE_LABEL : ENVIRONMENT_STATUS_LABELS[shownEnvironment.status]}`}
+          {reachLabel === null ? null : ` · ${reachLabel}`}
+        </span>
       </span>
     </>
   );

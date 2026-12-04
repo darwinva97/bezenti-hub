@@ -10,10 +10,12 @@ import {
   ENVIRONMENT_HELLO_TIMEOUT_MS,
   ENVIRONMENT_RECONNECTING_AFTER_MS,
   type EnvironmentCloseReason,
+  EnvironmentHeartbeatAckFrame,
   type EnvironmentId,
   EnvironmentToHubFrame,
   type EnvironmentWelcomeFrame,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -105,6 +107,9 @@ const makeHandler = Effect.fnUntraced(function* (
         return yield* closeWith("not-sandboxed");
       }
       yield* registry.recordHello(environmentId, hello.value);
+      // A machine that asked hears back after each heartbeat, and so tells a dead connection.
+      const acksHeartbeats = hello.value.heartbeatAck === true;
+      const heard = { atMs: yield* Clock.currentTimeMillis };
       yield* writer.write(
         encodeWelcome({
           type: "welcome",
@@ -114,6 +119,7 @@ const makeHandler = Effect.fnUntraced(function* (
           name: current.name,
           mode: current.mode,
           ...(current.spaceId === null ? {} : { spaceId: current.spaceId }),
+          ...(acksHeartbeats ? { heartbeatAck: true } : {}),
         }),
       );
       // After the welcome, so the machine reads its welcome before any request.
@@ -127,10 +133,24 @@ const makeHandler = Effect.fnUntraced(function* (
       yield* attached.markReady;
       const end = yield* Effect.raceFirst(
         Deferred.await(closeRequested),
-        receive(environmentId, nextFrame, registry, connection),
+        receive(
+          environmentId,
+          nextFrame,
+          registry,
+          connection,
+          heard,
+          acksHeartbeats ? writer.write(HEARTBEAT_ACK).pipe(Effect.ignore) : Effect.void,
+        ),
       );
       // Why the session ended, to tell a proxy's routine drop (`peer-closed`) from the Hub's own.
-      yield* Effect.logInfo("An Environment's connection ended", { environmentId, end });
+      // With how long the machine had been silent and the address family it came by, to tell a
+      // connection that died on the way from a machine that stopped.
+      yield* Effect.logInfo("An Environment's connection ended", {
+        environmentId,
+        end,
+        silentMs: (yield* Clock.currentTimeMillis) - heard.atMs,
+        addressFamily: addressFamilyOf(request.headers),
+      });
       // A removed machine will not come back: its sessions end with the socket.
       if (end === "environment-removed" || end === "owner-inactive") {
         yield* connection?.retireOnClose ?? Effect.void;
@@ -146,11 +166,25 @@ const makeHandler = Effect.fnUntraced(function* (
   ).pipe(Effect.as(HttpServerResponse.empty()));
 });
 
+const HEARTBEAT_ACK = Schema.encodeSync(Schema.fromJsonString(EnvironmentHeartbeatAckFrame))({
+  type: "heartbeat-ack",
+});
+
+/** Which address family the machine reached the Hub by, as the proxy in front reports it. */
+const addressFamilyOf = (headers: Readonly<Record<string, string | undefined>>) => {
+  const address = headers["cf-connecting-ip"] ?? headers["x-forwarded-for"];
+  if (address === undefined || address === "") return "unknown";
+  return address.includes(":") ? "ipv6" : "ipv4";
+};
+
 const receive = Effect.fn("EnvironmentConnection.receive")(function* (
   environmentId: EnvironmentId,
   nextFrame: FrameReader,
   registry: EnvironmentRegistry.EnvironmentRegistry["Service"],
   connection: RemoteEnvironments.RemoteConnection | undefined,
+  /** When the machine was last heard, for whoever reports how the connection ended. */
+  heard: { atMs: number },
+  ackHeartbeat: Effect.Effect<void>,
 ): Effect.fn.Return<SessionEnd, EnvironmentRegistry.EnvironmentStorageError> {
   while (true) {
     const text = yield* nextFrame.pipe(
@@ -159,11 +193,14 @@ const receive = Effect.fn("EnvironmentConnection.receive")(function* (
     );
     if (text === undefined) return "peer-closed" as const;
     if (Option.isNone(text)) return "heartbeat-timeout" as const;
+    heard.atMs = yield* Clock.currentTimeMillis;
     const frame = decodeFrame(text.value);
     if (Option.isNone(frame)) return "protocol-error" as const;
     if (frame.value.type === "heartbeat") {
       yield* registry.recordHeartbeat(environmentId, frame.value);
       yield* connection?.heartbeat(frame.value) ?? Effect.void;
+      // After it is recorded: an ack says this Hub is handling the connection, not only open.
+      yield* ackHeartbeat;
     } else if (frame.value.type !== "hello" && connection !== undefined) {
       yield* connection.receive(frame.value);
     }

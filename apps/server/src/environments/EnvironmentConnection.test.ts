@@ -14,12 +14,20 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
+import * as TestClock from "effect/testing/TestClock";
 
 import { addMember, type Server } from "../auth/UserAuth.testkit.ts";
 import { formatEnvironmentCredential } from "@t3tools/shared/environmentJoin";
 import * as EnvironmentRegistry from "./EnvironmentRegistry.ts";
 import { hubWithOwner, joinMachine, listEnvironments } from "./environments.testkit.ts";
-import { connectOnce, sandboxedServerRefuses } from "./JoinedHub.ts";
+import {
+  type ConnectionTiming,
+  connectOnce,
+  hubSilence,
+  makeHeartbeatTrimmer,
+  sandboxedServerRefuses,
+} from "./JoinedHub.ts";
 
 const hostResources = {
   sampledAt: 0,
@@ -69,6 +77,8 @@ const connect = Effect.fn(function* (
     readonly beforeHello?: Effect.Effect<unknown>;
     /** The hello of a server inside a Sandbox. */
     readonly sandboxed?: boolean;
+    /** The machine asks the Hub to answer its heartbeats, with this timing. */
+    readonly acks?: ConnectionTiming;
   } = {},
 ) {
   const welcomed = yield* Deferred.make<EnvironmentWelcomeFrame>();
@@ -80,10 +90,12 @@ const connect = Effect.fn(function* (
       Effect.as({
         ...hello(options.protocolVersion),
         ...(options.sandboxed === true ? { sandbox: { runtime: "podman" as const } } : {}),
+        ...(options.acks === undefined ? {} : { heartbeatAck: true }),
       }),
     ),
     heartbeat: Effect.succeed({ type: "heartbeat", hostResources, disk: null }),
     onWelcome: (welcome) => Deferred.succeed(welcomed, welcome).pipe(Effect.asVoid),
+    ...(options.acks === undefined ? {} : { timing: options.acks }),
   }).pipe(Effect.forkScoped);
   const outcome = Fiber.join(fiber);
   /** Welcomed, or why the connection ended first. */
@@ -274,3 +286,48 @@ it.effect("the newer connection with the same credential wins, and the older one
     assert.equal((yield* listEnvironments(server, owner))[1]!.status, "online");
   }),
 );
+
+it.live("the Hub answers the heartbeats of a machine that asks, and only of one that asks", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { server, authenticator, owner } = yield* hubWithOwner({ listen: true });
+      // Without an answer to each heartbeat, this machine would end the connection in 400 ms.
+      const timing = { heartbeatIntervalMs: 40, silenceLimitMs: 400 };
+      const asking = yield* joinMachine(server, authenticator, owner);
+      const connection = yield* connect(server, asking, { acks: timing });
+      assert.isTrue((yield* Deferred.await(connection.welcomed)).heartbeatAck);
+      const ended = yield* connection.outcome.pipe(Effect.timeoutOption("1500 millis"));
+      assert.isTrue(Option.isNone(ended));
+
+      const older = yield* joinMachine(server, authenticator, owner);
+      const plain = yield* connect(server, older);
+      assert.isUndefined((yield* Deferred.await(plain.welcomed)).heartbeatAck);
+    }),
+  ),
+);
+
+it.effect("a machine ends a connection whose Hub went silent, and not one it still hears", () =>
+  Effect.gen(function* () {
+    const timing = { heartbeatIntervalMs: 10_000, silenceLimitMs: 30_000 };
+    const heardAtMs = yield* Ref.make(0);
+    const fiber = yield* hubSilence(heardAtMs, timing).pipe(Effect.forkChild);
+    // Heard again at 25 s: at 30 s the Hub has been silent for 5 s only.
+    yield* TestClock.adjust("25 seconds");
+    yield* Ref.set(heardAtMs, 25_000);
+    yield* TestClock.adjust("25 seconds");
+    assert.isUndefined(fiber.pollUnsafe());
+    yield* TestClock.adjust("5 seconds");
+    assert.equal(yield* Fiber.join(fiber), 30_000);
+  }),
+);
+
+it("a heartbeat carries the providers only when they changed since they were last sent", () => {
+  const providers = hello().providers;
+  const trim = makeHeartbeatTrimmer(providers);
+  const frame = { type: "heartbeat" as const, hostResources, disk: null, providers };
+  assert.isUndefined(trim(frame).providers);
+  const changed = [{ ...providers[0]!, version: "1.2.4" }];
+  assert.deepEqual(trim({ ...frame, providers: changed }).providers, changed);
+  assert.isUndefined(trim({ ...frame, providers: changed }).providers);
+  assert.deepEqual(trim(frame).providers, providers);
+});

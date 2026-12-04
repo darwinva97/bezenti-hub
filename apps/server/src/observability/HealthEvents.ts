@@ -150,15 +150,6 @@ export const readHealth = Effect.fn("HealthEvents.readHealth")(function* (
     WHERE h.kind = 'ai-account-failed' AND h.at >= ${since}
     GROUP BY h.subject_id, h.detail
   `;
-  const [gateway] = yield* sql<{
-    readonly requests: number;
-    readonly failed: number;
-    readonly failedOver: number;
-  }>`
-    SELECT COUNT(*) AS requests, COALESCE(SUM(status >= 400), 0) AS failed,
-      COALESCE(SUM(failovers > 0), 0) AS "failedOver"
-    FROM ai_usage WHERE at >= ${since}
-  `;
   return {
     windowHours: WINDOW_HOURS,
     machines: bySubject(ends).map((machine) => ({
@@ -176,10 +167,5 @@ export const readHealth = Effect.fn("HealthEvents.readHealth")(function* (
       statuses: account.details.map(({ detail, count }) => ({ status: detail, count })),
     })),
     pauses: pausesIn(stallLog, since),
-    gateway: {
-      requests: gateway?.requests ?? 0,
-      failed: gateway?.failed ?? 0,
-      failedOver: gateway?.failedOver ?? 0,
-    },
   } satisfies ServerHealthResult;
 });

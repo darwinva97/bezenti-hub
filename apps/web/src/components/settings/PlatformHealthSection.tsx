@@ -89,17 +89,17 @@ export function PlatformHealthSection() {
         )}
       </SettingsSection>
       <SettingsSection title="AI accounts">
-        <SettingsRow
-          title={`${data.gateway.requests} requests in ${window}`}
-          description={`${data.gateway.failed} failed. ${data.gateway.failedOver} were answered by another account after the first one failed.`}
-        />
-        {data.accounts.map((account) => (
-          <SettingsRow
-            key={account.accountId}
-            title={account.name ?? account.accountId}
-            description={accountText(account)}
-          />
-        ))}
+        {data.accounts.length === 0 ? (
+          <SettingsRow title={`No AI account failed in ${window}.`} />
+        ) : (
+          data.accounts.map((account) => (
+            <SettingsRow
+              key={account.accountId}
+              title={account.name ?? account.accountId}
+              description={accountText(account)}
+            />
+          ))
+        )}
       </SettingsSection>
     </SettingsPageContainer>
   );

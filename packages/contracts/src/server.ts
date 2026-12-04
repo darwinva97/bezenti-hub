@@ -419,11 +419,6 @@ export const ServerHealthResult = Schema.Struct({
   pauses: Schema.Array(
     Schema.Struct({ at: Schema.String, kind: Schema.String, ms: NonNegativeInt }),
   ),
-  gateway: Schema.Struct({
-    requests: NonNegativeInt,
-    failed: NonNegativeInt,
-    failedOver: NonNegativeInt,
-  }),
 });
 export type ServerHealthResult = typeof ServerHealthResult.Type;
 

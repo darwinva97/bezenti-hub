@@ -14,6 +14,7 @@ import {
   ENVIRONMENT_CONNECTION_PROTOCOL_VERSION,
   ENVIRONMENT_EXECUTOR_CONTRACT_VERSION,
   ENVIRONMENT_HEARTBEAT_INTERVAL_MS,
+  ENVIRONMENT_HUB_SILENCE_LIMIT_MS,
   type EnvironmentCloseReason,
   environmentCloseReasonOf,
   type EnvironmentDiskSpace,
@@ -95,7 +96,59 @@ export interface ConnectionOutcome {
   readonly message: string;
   /** The WebSocket close code, when the socket closed with one. */
   readonly code?: number;
+  /** How long the Hub had said nothing, when the machine ended the connection for that. */
+  readonly silentMs?: number;
 }
+
+/** How often a machine sends a heartbeat, and how long a Hub's silence it takes. */
+export interface ConnectionTiming {
+  readonly heartbeatIntervalMs: number;
+  readonly silenceLimitMs: number;
+}
+const DEFAULT_TIMING: ConnectionTiming = {
+  heartbeatIntervalMs: ENVIRONMENT_HEARTBEAT_INTERVAL_MS,
+  silenceLimitMs: ENVIRONMENT_HUB_SILENCE_LIMIT_MS,
+};
+
+/**
+ * Ends with how long the Hub has been silent once that passes the limit. A connection can die
+ * on the way with neither end told: the machine's writes then queue for minutes before they fail.
+ */
+export const hubSilence = Effect.fn("JoinedHub.hubSilence")(function* (
+  heardAtMs: Ref.Ref<number>,
+  timing: ConnectionTiming,
+) {
+  while (true) {
+    yield* Effect.sleep(Math.max(1, Math.floor(timing.heartbeatIntervalMs / 2)));
+    const silentMs = (yield* Clock.currentTimeMillis) - (yield* Ref.get(heardAtMs));
+    if (silentMs >= timing.silenceLimitMs) return silentMs;
+  }
+});
+
+/**
+ * The heartbeat as it goes out: its providers only when they changed since this connection last
+ * sent them. They are most of the frame, and the Hub keeps the last ones it got.
+ */
+export const makeHeartbeatTrimmer = (helloProviders: EnvironmentHelloFrame["providers"]) => {
+  let sent = JSON.stringify(helloProviders);
+  return (frame: EnvironmentHeartbeatFrame): EnvironmentHeartbeatFrame => {
+    if (frame.providers === undefined) return frame;
+    const current = JSON.stringify(frame.providers);
+    if (current !== sent) {
+      sent = current;
+      return frame;
+    }
+    return {
+      type: frame.type,
+      hostResources: frame.hostResources,
+      disk: frame.disk,
+      ...(frame.orchestration === undefined ? {} : { orchestration: frame.orchestration }),
+    };
+  };
+};
+
+const isHeartbeatAck = (frame: unknown) =>
+  typeof frame === "object" && frame !== null && "type" in frame && frame.type === "heartbeat-ack";
 
 const encodeHello = Schema.encodeSync(Schema.fromJsonString(EnvironmentHelloFrame));
 const encodeHeartbeat = Schema.encodeSync(Schema.fromJsonString(EnvironmentHeartbeatFrame));
@@ -138,7 +191,10 @@ export const connectOnce = Effect.fn("JoinedHub.connectOnce")(function* (input: 
     never,
     Scope.Scope
   >;
+  /** The contract's timing unless a test shortens it. */
+  readonly timing?: ConnectionTiming;
 }) {
+  const timing = input.timing ?? DEFAULT_TIMING;
   const url = new URL(ENVIRONMENT_CONNECT_PATH, input.hubUrl);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   const welcomed = yield* Ref.make(false);
@@ -150,7 +206,8 @@ export const connectOnce = Effect.fn("JoinedHub.connectOnce")(function* (input: 
     Effect.gen(function* () {
       const nextFrame = makeFrameReader(yield* socket.reader);
       const writer = yield* socket.writer;
-      yield* writer.write(encodeHello(yield* input.hello));
+      const hello = yield* input.hello;
+      yield* writer.write(encodeHello(hello));
       const welcome = decodeWelcome(yield* nextFrame);
       if (Option.isNone(welcome)) {
         return {
@@ -170,10 +227,12 @@ export const connectOnce = Effect.fn("JoinedHub.connectOnce")(function* (input: 
       }
       yield* Ref.set(welcomed, true);
       yield* input.onWelcome(welcome.value);
+      const heardAtMs = yield* Ref.make(yield* Clock.currentTimeMillis);
+      const trimHeartbeat = makeHeartbeatTrimmer(hello.providers);
       yield* Effect.forever(
-        Effect.sleep(ENVIRONMENT_HEARTBEAT_INTERVAL_MS).pipe(
+        Effect.sleep(timing.heartbeatIntervalMs).pipe(
           Effect.andThen(input.heartbeat),
-          Effect.flatMap((frame) => writer.write(encodeHeartbeat(frame))),
+          Effect.flatMap((frame) => writer.write(encodeHeartbeat(trimHeartbeat(frame)))),
         ),
       ).pipe(Effect.forkScoped);
       const served =
@@ -181,13 +240,31 @@ export const connectOnce = Effect.fn("JoinedHub.connectOnce")(function* (input: 
           ? undefined
           : yield* input.serve((text) => writer.write(text).pipe(Effect.ignore));
       // Reading also keeps the close from the Hub coming.
-      return yield* Effect.forever(
+      const read = Effect.forever(
         nextFrame.pipe(
+          Effect.tap(() =>
+            Clock.currentTimeMillis.pipe(Effect.flatMap((now) => Ref.set(heardAtMs, now))),
+          ),
           Effect.flatMap((text) => {
             if (served === undefined) return Effect.void;
             const frame = parseFrame(text);
-            return frame === undefined ? Effect.void : served.receive(frame).pipe(Effect.asVoid);
+            return frame === undefined || isHeartbeatAck(frame)
+              ? Effect.void
+              : served.receive(frame).pipe(Effect.asVoid);
           }),
+        ),
+      );
+      // Only a Hub that answers heartbeats is expected to be heard from.
+      if (welcome.value.heartbeatAck !== true) return yield* read;
+      return yield* Effect.raceFirst(
+        read,
+        hubSilence(heardAtMs, timing).pipe(
+          Effect.map((silentMs): ConnectionOutcome => ({
+            welcomed: true,
+            reason: undefined,
+            message: `The Hub said nothing for ${Math.round(silentMs / 1000)} s; connecting again.`,
+            silentMs,
+          })),
         ),
       );
     }),
@@ -216,6 +293,7 @@ export const connectOnce = Effect.fn("JoinedHub.connectOnce")(function* (input: 
         "hubConnection.reason": outcome.reason ?? "none",
         "hubConnection.code": outcome.code ?? -1,
         "hubConnection.message": outcome.message,
+        "hubConnection.silentMs": outcome.silentMs ?? -1,
       }),
     ),
   );
@@ -276,6 +354,7 @@ const makeReports = Effect.fn("JoinedHub.makeReports")(function* (joined: Joined
       workspaceRoot: report.workspaceRoot,
       orchestration: report.orchestration,
       executorContractVersion: ENVIRONMENT_EXECUTOR_CONTRACT_VERSION,
+      heartbeatAck: true,
       secretFilesRoot: Option.isSome(secretFiles) ? secretFiles.value.root : null,
       // Only a server whose host wrote it into its Sandbox's state says it runs in one.
       ...(joined.sandboxed === true
@@ -424,6 +503,7 @@ const layerConnector = (joined: JoinedHubState, credential: Option.Option<string
             reason: outcome.reason ?? null,
             code: outcome.code ?? null,
             message: outcome.message,
+            silentMs: outcome.silentMs ?? null,
             connectedForMs: (yield* Clock.currentTimeMillis) - dialedAt,
           });
           attempt = outcome.welcomed ? 0 : attempt + 1;

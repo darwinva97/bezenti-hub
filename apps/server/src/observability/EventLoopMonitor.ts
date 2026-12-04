@@ -114,6 +114,15 @@ export const stallMs = ({ delayMaxNs, activeMs }: EventLoopReadings) => {
   return delayMs;
 };
 
+/**
+ * A gap the loop spent idle: the process was not run at all. On a laptop that is a system sleep;
+ * on a server, the process was frozen with its machine or starved of CPU.
+ */
+export const pauseMs = ({ delayMaxNs, activeMs }: EventLoopReadings) => {
+  const delayMs = Math.round(delayMaxNs / 1e6) - RESOLUTION_MS;
+  return delayMs > STALL_THRESHOLD_MS && activeMs < delayMs ? delayMs : undefined;
+};
+
 // Untraced: it runs inside every 30-second tick, which already has the monitor's own span.
 const recordGauges = Effect.fnUntraced(function* (readings: EventLoopReadings) {
   const cpuMs = (readings.usage.userCPUTime + readings.usage.systemCPUTime) / 1000;
@@ -169,7 +178,33 @@ const layerWith = (
         const readings = yield* sample;
         yield* recordGauges(readings);
         const delayMaxMs = stallMs(readings);
-        if (delayMaxMs === undefined) return;
+        if (delayMaxMs === undefined) {
+          // Not a stall of this server, so clients are not told; whoever runs it needs to know.
+          const pausedMs = pauseMs(readings);
+          if (pausedMs === undefined) return;
+          const pause = {
+            pausedMs,
+            involuntaryContextSwitches: readings.usage.involuntaryContextSwitches,
+            ...(readings.loadAverage === undefined
+              ? {}
+              : { loadAverage: Math.round(readings.loadAverage * 10) / 10 }),
+            cpuCount: readings.cpuCount,
+          };
+          yield* Effect.logWarning(`the server did not run for ${pausedMs} ms`, pause);
+          if (stallSink !== undefined) {
+            const time = DateTime.formatIso(yield* DateTime.now);
+            yield* encodeStallLine({ time, kind: "pause", ...pause }).pipe(
+              Effect.flatMap((line) =>
+                Effect.try(() =>
+                  stallSink.write(`${line}
+`),
+                ),
+              ),
+              Effect.ignore,
+            );
+          }
+          return;
+        }
         const { utilization, usage, rssBytes, loadAverage, cpuCount } = readings;
         const now = yield* DateTime.now;
         const detectedAt = DateTime.formatIso(now);

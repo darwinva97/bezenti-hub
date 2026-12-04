@@ -24,6 +24,12 @@ export const ENVIRONMENT_HEARTBEAT_INTERVAL_MS = 10_000;
 /** No frame for this long: the Hub drops the socket (`heartbeat-timeout`). */
 export const ENVIRONMENT_RECONNECTING_AFTER_MS = 30_000;
 /**
+ * A machine that hears nothing from a Hub that answers heartbeats for this long dials again: a
+ * connection can die on the way with neither end told, and the machine would wait minutes for
+ * its own writes to fail.
+ */
+export const ENVIRONMENT_HUB_SILENCE_LIMIT_MS = 30_000;
+/**
  * A machine whose socket dropped but was heard from this recently still shows `online`: behind a
  * proxy such as Cloudflare's, long-lived sockets drop routinely and the machine is back within a
  * few seconds. It covers one heartbeat interval before the drop plus the reconnect.
@@ -125,6 +131,8 @@ export const EnvironmentHelloFrame = Schema.Struct({
    * it has no such folder. The Hub renders `{{ X | path }}` with it and sends files only in memory.
    */
   secretFilesRoot: Schema.optionalKey(Schema.NullOr(SecretFilesRoot)),
+  /** The machine reads `heartbeat-ack` frames: a Hub that sends them says so in its welcome. */
+  heartbeatAck: Schema.optionalKey(Schema.Boolean),
   /**
    * Set only by a server running inside a Sandbox (a Hub's, or a dedicated machine's container),
    * from the state its host wrote: a dedicated machine connects only this way.
@@ -156,6 +164,12 @@ export const EnvironmentWelcomeFrame = Schema.Struct({
   mode: Schema.optionalKey(Schema.Literals(["personal", "dedicated", "sandbox"])),
   /** A dedicated machine's or Sandbox's Space. Absent from older Hubs. */
   spaceId: Schema.optionalKey(SpaceId),
+  /**
+   * The Hub answers each heartbeat of this connection with a `heartbeat-ack`, so the machine can
+   * tell a dead connection by the Hub's silence. Absent from older Hubs, and for a machine that
+   * did not ask.
+   */
+  heartbeatAck: Schema.optionalKey(Schema.Boolean),
 });
 export type EnvironmentWelcomeFrame = typeof EnvironmentWelcomeFrame.Type;
 
@@ -196,9 +210,16 @@ export const EnvironmentToHubFrame = Schema.Union([
 ]);
 export type EnvironmentToHubFrame = typeof EnvironmentToHubFrame.Type;
 
+/** The Hub's answer to a heartbeat it has recorded. */
+export const EnvironmentHeartbeatAckFrame = Schema.Struct({
+  type: Schema.Literal("heartbeat-ack"),
+});
+export type EnvironmentHeartbeatAckFrame = typeof EnvironmentHeartbeatAckFrame.Type;
+
 /** Frames the Hub sends. */
 export const HubToEnvironmentFrame = Schema.Union([
   EnvironmentWelcomeFrame,
+  EnvironmentHeartbeatAckFrame,
   EnvironmentRequestFrame,
   EnvironmentResponseFrame,
   EnvironmentEventFrame,

@@ -33,4 +33,13 @@ describe("EventLoopMonitor", () => {
     assert.isUndefined(EventLoopMonitor.stallMs(asleep));
     assert.strictEqual(EventLoopMonitor.stallMs({ ...asleep, activeMs: 600_000 }), 599_000);
   });
+
+  it("tells a gap the process was not run from a stall and from a quiet interval", () => {
+    const frozen = { ...stalled, delayMaxNs: ms(26_600), activeMs: 400 };
+    assert.strictEqual(EventLoopMonitor.pauseMs(frozen), 25_600);
+    assert.isUndefined(EventLoopMonitor.pauseMs(stalled));
+    assert.isUndefined(
+      EventLoopMonitor.pauseMs({ ...stalled, delayMaxNs: ms(1_200), activeMs: 50 }),
+    );
+  });
 });

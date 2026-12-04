@@ -1135,7 +1135,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         data-environment-status={shownEnvironment.status}
         className={WHERE_IT_RUNS_CLASS}
       >
-        <EnvironmentStatusDot status={shownEnvironment.status} />
+        <EnvironmentStatusDot status={shownEnvironment.status} className="shrink-0" />
         <span className="truncate">
           {shownEnvironment.needsEnvironment ? NEEDS_ENVIRONMENT_LABEL : shownEnvironment.name}
           {shownEnvironment.status === "online" || shownEnvironment.needsEnvironment

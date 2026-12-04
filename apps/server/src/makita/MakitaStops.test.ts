@@ -393,3 +393,38 @@ live(
       );
     }),
 );
+
+live("a configuration's live tasks move to the AI account it names now, as its creator", () =>
+  Effect.gen(function* () {
+    const ctx = yield* running;
+    const { setup } = ctx;
+    const selection = ctx.config.modelSelection;
+    const other = yield* setup.account("Acme Claude B", "claude", { spaceIds: [setup.acmeId] });
+    const [task] = yield* setup.server.sql<{ readonly configId: string }>`
+      SELECT config_id AS "configId" FROM makita_tasks WHERE thread_id = ${ctx.threadId}
+    `;
+    setup.threadSelections.set(ctx.threadId, selection);
+
+    // Nothing changed: nothing is sent.
+    yield* setup.makitaTasks.moveTasksToConfiguration(task!.configId);
+    assert.lengthOf(setup.commands, 0);
+
+    yield* setup.server.sql`
+      UPDATE makita_configs SET model_selection_json = ${JSON.stringify({ ...selection, aiAccountId: other })}
+    `;
+    yield* setup.makitaTasks.moveTasksToConfiguration(task!.configId);
+    assert.lengthOf(setup.commands, 1);
+    const { command, actor } = setup.commands[0]!;
+    assert.deepInclude(command, { type: "thread.model-selection.set", threadId: ctx.threadId });
+    assert.equal(
+      command.type === "thread.model-selection.set" && command.modelSelection.aiAccountId,
+      other,
+    );
+    assert.deepEqual(actor, { _tag: "User", userId: setup.people.member });
+
+    // A task that ended stays where it was.
+    yield* setup.server.sql`UPDATE makita_tasks SET state = 'done'`;
+    yield* setup.makitaTasks.moveTasksToConfiguration(task!.configId);
+    assert.lengthOf(setup.commands, 1);
+  }),
+);

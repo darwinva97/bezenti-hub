@@ -433,6 +433,8 @@ export interface ChatComposerProps {
   aiAccountPicker?: AiAccountPickerResult | null;
   /** The Thread's (or draft's) chosen account; the first allowed that fits when unset. */
   chosenAiAccountId?: AiAccountId | null;
+  /** The Thread's AI account is set elsewhere (a Makita Thread: its configuration). */
+  aiAccountLock?: { readonly reason: string; readonly label: string };
   /** With the composer's provider instance and model, which the switch keeps. */
   onAiAccountChange?: (
     accountId: AiAccountId,
@@ -2341,9 +2343,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const composerControls = (
     <ComposerControlsBar
       aiAccountControl={
-        aiAccountsDecide(selectedProvider, props.aiAccountPicker) &&
-        selectableAiAccounts.length > 0 ? (
+        props.aiAccountLock !== undefined ||
+        (aiAccountsDecide(selectedProvider, props.aiAccountPicker) &&
+          selectableAiAccounts.length > 0) ? (
           <ComposerAiAccountSelect
+            {...(props.aiAccountLock === undefined ? {} : { lock: props.aiAccountLock })}
             accounts={selectableAiAccounts}
             value={selectedAiAccount?.id ?? null}
             disabled={isSendBusy}

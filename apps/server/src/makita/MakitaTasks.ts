@@ -80,6 +80,7 @@ import { LAND_INSTRUCTIONS, landingNote, MERGE_DETAIL } from "./makitaLandingRul
 import { MakitaPushes } from "./MakitaPushes.ts";
 import { queueGate, settleEndedTurns } from "./makitaQueue.ts";
 import {
+  LIVE_TASK_STATES,
   makitaConfigSelection,
   pauseCreatorConfigsWithin,
   permittedIn,
@@ -215,6 +216,11 @@ export class MakitaTasks extends Context.Service<
       threadId: ThreadId,
       input: { readonly commentId: number; readonly kind: ApprovalRequestKind },
     ) => Effect.Effect<MakitaApprovalRequestResult, MakitaError>;
+    /**
+     * A configuration's live tasks move to the agent, model and AI account it names now: a saved
+     * change reaches them at once, not at their next wake. It never fails.
+     */
+    readonly moveTasksToConfiguration: (configId: string) => Effect.Effect<void>;
   }
 >()("t3/makita/MakitaTasks") {}
 
@@ -667,6 +673,30 @@ const make = Effect.gen(function* () {
       });
     }
   });
+
+  const moveTasksToConfiguration = Effect.fn("MakitaTasks.moveTasksToConfiguration")(
+    function* (configId: string) {
+      const tasks = yield* sql<{
+        readonly taskId: string;
+        readonly threadId: string;
+        readonly state: string;
+        readonly creator: string;
+      }>`
+        SELECT t.task_id AS "taskId", t.thread_id AS "threadId", t.state, c.created_by AS creator
+        FROM makita_tasks t JOIN makita_configs c ON c.config_id = t.config_id
+        WHERE t.config_id = ${configId}
+      `;
+      for (const task of tasks) {
+        if (!LIVE_TASK_STATES.includes(task.state)) continue;
+        yield* followConfiguration({ ...task, configId }, UserId.make(task.creator));
+      }
+    },
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Makita could not move a configuration's tasks to its AI account", {
+        cause,
+      }),
+    ),
+  );
 
   /**
    * Ticket 09: an allowed person's mention on an issue with a live task wakes its Thread, queued
@@ -1453,6 +1483,7 @@ const make = Effect.gen(function* () {
     readIssueForThread,
     commentForThread,
     requestApprovalForThread: requestApproval,
+    moveTasksToConfiguration,
   });
 });
 

@@ -57,4 +57,20 @@ describe("ComposerAiAccountSelect", () => {
     );
     await expect.element(screen.getByRole("combobox", { name: "AI account" })).toBeDisabled();
   });
+
+  it("shows an account set elsewhere without letting it change", async () => {
+    await using screen = await render(
+      <ComposerAiAccountSelect
+        accounts={[]}
+        value={null}
+        size="sm"
+        lock={{ reason: "Set in the Makita configuration.", label: "Makita's AI account" }}
+        onChange={vi.fn()}
+      />,
+      { router: false },
+    );
+    const trigger = screen.getByRole("combobox", { name: "AI account" });
+    await expect.element(trigger).toBeDisabled();
+    await expect.element(trigger).toHaveTextContent("Makita's AI account");
+  });
 });

@@ -38,7 +38,7 @@ export interface MakitaThreadTask {
 }
 
 /** The states in which a task still works (or waits to); anything else has ended. */
-const LIVE_TASK_STATES = ["awaiting-approval", "running", "waiting-ci", "waiting-reply"];
+export const LIVE_TASK_STATES = ["awaiting-approval", "running", "waiting-ci", "waiting-reply"];
 
 /**
  * The Makita task whose Thread this is, if any: one indexed read. The row exists before the

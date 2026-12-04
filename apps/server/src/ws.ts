@@ -284,6 +284,7 @@ import * as MakitaAccount from "./makita/MakitaAccount.ts";
 import * as GitHubIdentities from "./makita/GitHubIdentities.ts";
 import * as MakitaActivity from "./makita/MakitaActivity.ts";
 import * as MakitaConfigs from "./makita/MakitaConfigs.ts";
+import * as MakitaTasks from "./makita/MakitaTasks.ts";
 import * as MakitaRepoAdd from "./makita/MakitaRepoAdd.ts";
 import * as MakitaPermissions from "./makita/MakitaPermissions.ts";
 import * as AiGatewayKeys from "./ai/AiGatewayKeys.ts";
@@ -1491,6 +1492,7 @@ export const layerWsRpc = (
       const makitaAccount = yield* MakitaAccount.MakitaAccount;
       const makitaPermissions = yield* MakitaPermissions.MakitaPermissions;
       const makitaConfigs = yield* MakitaConfigs.MakitaConfigs;
+      const makitaTasks = yield* Effect.serviceOption(MakitaTasks.MakitaTasks);
       const makitaRepoAdd = yield* MakitaRepoAdd.MakitaRepoAdd;
       const makitaActivity = yield* MakitaActivity.MakitaActivity;
       const githubIdentities = yield* GitHubIdentities.GitHubIdentities;
@@ -3104,7 +3106,16 @@ export const layerWsRpc = (
         // A Space's Makita configurations: a person's own session, by AccessPolicy `makita.*`.
         [WS_METHODS.makitaConfigsList]: (input) => makitaConfigs.listForSession(input),
         [WS_METHODS.makitaConfigsCreate]: (input) => makitaConfigs.createForSession(input),
-        [WS_METHODS.makitaConfigsUpdate]: (input) => makitaConfigs.updateForSession(input),
+        [WS_METHODS.makitaConfigsUpdate]: (input) =>
+          makitaConfigs.updateForSession(input).pipe(
+            // Its live tasks follow the AI account it names now.
+            Effect.tap(() =>
+              Option.match(makitaTasks, {
+                onNone: () => Effect.void,
+                onSome: (tasks) => tasks.moveTasksToConfiguration(input.configId),
+              }),
+            ),
+          ),
         [WS_METHODS.makitaConfigsDelete]: (input) => makitaConfigs.removeForSession(input),
         [WS_METHODS.makitaConfigsPause]: (input) => makitaConfigs.pauseForSession(input),
         [WS_METHODS.makitaConfigsResume]: (input) => makitaConfigs.resumeForSession(input),

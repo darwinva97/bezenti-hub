@@ -70,7 +70,13 @@ export const makitaHub = Effect.gen(function* () {
   });
   const commands: Array<RecordedCommand> = [];
   const sends: Array<RecordedSend> = [];
+  /** What `getThreadRecords` answers as a Thread's model selection; a test sets it. */
+  const threadSelections = new Map<string, unknown>();
   const threads = Layer.mock(ThreadManagementService.ThreadManagementService)({
+    getThreadRecords: (threadId) =>
+      threadSelections.has(threadId)
+        ? Effect.succeed({ thread: { modelSelection: threadSelections.get(threadId) } } as never)
+        : Effect.die("no Thread records in the test"),
     dispatch: (command) =>
       Effect.gen(function* () {
         commands.push({ command, actor: yield* CommandActor.resolve });
@@ -129,6 +135,7 @@ export const makitaHub = Effect.gen(function* () {
     github,
     launches,
     commands,
+    threadSelections,
     sends,
     launchState,
     creatorSecrets,

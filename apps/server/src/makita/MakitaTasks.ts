@@ -24,6 +24,7 @@ import {
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -78,7 +79,12 @@ import { MakitaLanding } from "./MakitaLanding.ts";
 import { LAND_INSTRUCTIONS, landingNote, MERGE_DETAIL } from "./makitaLandingRules.ts";
 import { MakitaPushes } from "./MakitaPushes.ts";
 import { queueGate, settleEndedTurns } from "./makitaQueue.ts";
-import { pauseCreatorConfigsWithin, permittedIn, stopTasksWithin } from "./makitaRows.ts";
+import {
+  makitaConfigSelection,
+  pauseCreatorConfigsWithin,
+  permittedIn,
+  stopTasksWithin,
+} from "./makitaRows.ts";
 import { liveTasksIn } from "./MakitaTriage.ts";
 import { lookAroundText, reportRefusal } from "./makitaTriageText.ts";
 
@@ -621,6 +627,48 @@ const make = Effect.gen(function* () {
   });
 
   /**
+   * A task woken after its configuration's agent, model or AI account changed moves to them
+   * first: the account it started with may be gone or spent. Whatever fails here, the wake goes on
+   * with what the Thread has.
+   */
+  const followConfiguration = Effect.fn("MakitaTasks.followConfiguration")(function* (
+    live: { readonly taskId: string; readonly configId: string; readonly threadId: string },
+    creator: UserId,
+  ) {
+    const moved = yield* Effect.gen(function* () {
+      const named = yield* makitaConfigSelection(sql, live.configId);
+      if (Option.isNone(named)) return false;
+      const threadId = ThreadId.make(live.threadId);
+      const current = (yield* threads.getThreadRecords(threadId, [])).thread.modelSelection;
+      const sameInstance = named.value.instanceId === current.instanceId;
+      if (
+        sameInstance &&
+        named.value.aiAccountId === current.aiAccountId &&
+        named.value.model === current.model
+      ) {
+        return false;
+      }
+      yield* threads.dispatch({
+        type: sameInstance ? "thread.model-selection.set" : "provider.switch",
+        commandId: CommandId.make(`makita-follow:${live.taskId}:${yield* Clock.currentTimeMillis}`),
+        threadId,
+        modelSelection: named.value,
+      });
+      return true;
+    }).pipe(CommandActor.actAsResolved({ _tag: "User", userId: creator }), Effect.exit);
+    if (moved._tag === "Failure") {
+      yield* Effect.logWarning("Makita could not move a task to its configuration's AI account", {
+        taskId: live.taskId,
+        cause: moved.cause,
+      });
+    } else if (moved.value) {
+      yield* Effect.logInfo("Makita moved a task to its configuration's AI account", {
+        taskId: live.taskId,
+      });
+    }
+  });
+
+  /**
    * Ticket 09: an allowed person's mention on an issue with a live task wakes its Thread, queued
    * after any turn at work, framed as the first message. The loop guard counts from zero again.
    */
@@ -686,6 +734,7 @@ const make = Effect.gen(function* () {
               : { landing: { ...landing, kind: landing.kind } }),
           });
     const text = waiting === undefined ? said : `${said}\n${waiting}`;
+    yield* followConfiguration(live, input.creator);
     const sent = yield* threads
       .sendToThread({
         projectId: ProjectId.make(live.projectId),

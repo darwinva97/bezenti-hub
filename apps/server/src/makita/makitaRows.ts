@@ -3,10 +3,11 @@
  * others (a permission taken back, a User removed): no service of their own, no cycle between
  * MakitaPermissions and MakitaConfigs.
  */
-import { SpaceId, UserId } from "@t3tools/contracts";
+import { ModelSelection, SpaceId, UserId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
 
 import * as AuditLog from "../audit/AuditLog.ts";
@@ -264,3 +265,19 @@ export const pauseCreatorConfigsWithin = Effect.fn("makitaRows.pauseCreatorConfi
     });
   },
 );
+
+const decodeConfigSelection = Schema.decodeUnknownOption(Schema.fromJsonString(ModelSelection));
+
+/** The agent, model and AI account a Makita configuration names now; none once it is deleted. */
+export const makitaConfigSelection = Effect.fn("makitaRows.makitaConfigSelection")(function* (
+  sql: SqlClient.SqlClient,
+  configId: string,
+) {
+  const rows = yield* sql<{ readonly selection: string }>`
+    SELECT model_selection_json AS selection FROM makita_configs
+    WHERE config_id = ${configId} AND deleted_at IS NULL
+  `;
+  return rows[0] === undefined
+    ? Option.none<ModelSelection>()
+    : decodeConfigSelection(rows[0].selection);
+});

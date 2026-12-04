@@ -362,6 +362,18 @@ live(
         model: "gpt-5.5",
       }).pipe(Effect.flip);
       assert.include(provider.message, "keeps the AI account");
+      // Once its configuration names that account, the Thread may move to it, and only to it.
+      yield* setup.server.sql`
+        UPDATE makita_configs SET model_selection_json = ${JSON.stringify({ ...selection, aiAccountId: other })}
+      `;
+      const followed = yield* setSelection(ctx.threadId, { ...selection, aiAccountId: other });
+      assert.equal(
+        followed.type === "thread.model-selection.set" && followed.modelSelection.aiAccountId,
+        other,
+      );
+      yield* setup.server.sql`
+        UPDATE makita_configs SET model_selection_json = ${JSON.stringify(selection)}
+      `;
       const delegated = yield* choice
         .settle({
           type: "delegated_task.request",

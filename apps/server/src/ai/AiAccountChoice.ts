@@ -28,7 +28,7 @@ import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as CommandActor from "../auth/CommandActor.ts";
-import { makitaTaskOfThread } from "../makita/makitaRows.ts";
+import { makitaConfigSelection, makitaTaskOfThread } from "../makita/makitaRows.ts";
 import { threadAccessOf } from "../orchestration-v2/commandAccess.ts";
 import { threadTurnOwner } from "../orchestration-v2/threadTurnOwner.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -299,8 +299,9 @@ const make = Effect.gen(function* () {
         yield* spaces.authorizeItem(actor, access.action, { kind: "thread", id: access.threadId });
       }
     }
-    // Makita ticket 06: a Makita Thread keeps the gateway account it started with, so its
-    // configuration's pause and usage keep holding; it delegates nothing.
+    // Makita ticket 06: a Makita Thread spends the gateway account its configuration names, so
+    // the configuration's pause and usage keep holding; it delegates nothing. It moves only to
+    // what its configuration names now, so a task follows a configuration whose account changed.
     const makitaThreadId =
       command.type === "delegated_task.request"
         ? command.parentThreadId
@@ -324,10 +325,19 @@ const make = Effect.gen(function* () {
       (settled.instanceId !== found.value.current?.instanceId ||
         settled.aiAccountId !== found.value.current?.aiAccountId)
     ) {
-      return yield* refuse(
-        "not-allowed",
-        "A Makita Thread keeps the AI account its configuration started it with.",
+      const named = yield* makitaConfigSelection(sql, makita.value.configId).pipe(
+        Effect.catch(() => refuse("unavailable", "Could not read this Thread. Try again.")),
       );
+      if (
+        Option.isNone(named) ||
+        named.value.instanceId !== settled.instanceId ||
+        named.value.aiAccountId !== settled.aiAccountId
+      ) {
+        return yield* refuse(
+          "not-allowed",
+          "A Makita Thread keeps the AI account its configuration names. Change it in the Makita configuration.",
+        );
+      }
     }
     return settled === selection
       ? command

@@ -566,6 +566,43 @@ it.live.skipIf(!posix || platform === undefined)(
 );
 
 it.live.skipIf(!posix || platform === undefined)(
+  "fails over when an account fails on its own, and answers the failure when none serves",
+  () =>
+    Effect.gen(function* () {
+      const setup = yield* hub;
+      const ids = yield* acmeSetup(setup);
+      const { key, threadId } = yield* setup.thread(setup.people.member, setup.acmeId);
+      const ask = () => call(setup, "/api/ai/anthropic/v1/messages", { key, body: messages() });
+
+      // A is down: B (same provider, allowed) answers, and the Thread shows B.
+      setup.flag(`fake-down-${ids.claudeA}`);
+      const count = setup.upstream().length;
+      const failedOver = yield* ask();
+      assert.equal(failedOver.status, 200);
+      assert.deepEqual(upstreamModels(setup).slice(count), [
+        `acct-${ids.claudeA}/claude-sonnet-5-5`,
+        `acct-${ids.claudeB}/claude-sonnet-5-5`,
+      ]);
+      assert.equal(Option.getOrThrow(yield* setup.activity.inUse(threadId)).accountId, ids.claudeB);
+
+      // B down too: the client gets the failure, which names no account.
+      setup.flag(`fake-down-${ids.claudeB}`);
+      const none = yield* ask();
+      assert.equal(none.status, 503);
+      assert.include(none.text, "The AI gateway failed (HTTP 503).");
+      assert.notInclude(none.text, "owner@example.com");
+
+      // A request the provider refuses for what it asks is not sent to another account.
+      setup.flag(`fake-down-${ids.claudeA}`, false);
+      setup.flag(`fake-down-${ids.claudeB}`, false);
+      setup.flag(`fake-error-${ids.claudeA}`);
+      const before = setup.upstream().length;
+      assert.equal((yield* ask()).status, 400);
+      assert.equal(setup.upstream().length, before + 1);
+    }).pipe(Effect.scoped),
+);
+
+it.live.skipIf(!posix || platform === undefined)(
   "keeps keys, prompts and upstream words out of answers, logs and spans; limits size and load",
   () => {
     const logs: Array<string> = [];

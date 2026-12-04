@@ -649,6 +649,13 @@ const make = Effect.fn("AiGatewayProxy.make")(function* (limits: AiGatewayProxyL
       // when a cap is reached can pass it.
       let capReached: string | null = null;
       let outOfQuota: RoutableAccount | null = null;
+      // An account that failed on its own (its credential refused, its provider down): the next
+      // candidate is tried, and the last such failure is the answer when none serves.
+      let failed: {
+        readonly account: RoutableAccount;
+        readonly status: number;
+        readonly text: string;
+      } | null = null;
       for (const account of plan.candidates) {
         const via = viaOf.get(account.id);
         if (via?.kind === "grant") {
@@ -679,6 +686,21 @@ const make = Effect.fn("AiGatewayProxy.make")(function* (limits: AiGatewayProxyL
         if (response.status === 429) {
           yield* readError(response.stream);
           outOfQuota = account;
+          failovers += 1;
+          continue;
+        }
+        // Nothing of the answer has reached the client, so another account may still serve it.
+        // A request the provider refused for what it asks (other 4xx) would fail there too.
+        if (response.status === 401 || response.status === 403 || response.status >= 500) {
+          const text = yield* readError(response.stream);
+          yield* Effect.logWarning("AI gateway: an account failed; trying the next one").pipe(
+            Effect.annotateLogs({
+              route: route.route,
+              account: account.id,
+              status: response.status,
+            }),
+          );
+          failed = { account, status: response.status, text };
           failovers += 1;
           continue;
         }
@@ -750,6 +772,12 @@ const make = Effect.fn("AiGatewayProxy.make")(function* (limits: AiGatewayProxyL
       failovers = Math.max(0, failovers - 1);
       // A cap reached says which loan and when it resets (shed: no account answered).
       if (capReached !== null) return yield* refuseRecorded(429, capReached);
+      if (failed !== null) {
+        // CLIProxyAPI refusing the Hub's own key is the Hub's problem.
+        const status = failed.status === 401 || failed.status === 403 ? 502 : failed.status;
+        yield* record({ account: failed.account, status, failovers, usage: null });
+        return refuse(shape, status, upstreamErrorMessage(failed.status, failed.text));
+      }
       if (outOfQuota !== null) {
         yield* record({ account: outOfQuota, status: 429, failovers, usage: null });
         return refuse(shape, 429, noQuotaMessage(plan.candidates[0]!.provider));

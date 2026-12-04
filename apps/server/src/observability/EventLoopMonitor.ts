@@ -1,4 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off - only node:perf_hooks exposes the event loop delay histogram, and node:os the load average.
+// @effect-diagnostics nodeBuiltinImport:off - only node:perf_hooks exposes the event loop delay histogram, node:os the load average, and a synchronous read keeps the container's CPU figures in the same sample.
+import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePerfHooks from "node:perf_hooks";
 
@@ -58,7 +59,20 @@ export interface EventLoopReadings {
   /** One-minute load average, undefined on Windows. */
   readonly loadAverage: number | undefined;
   readonly cpuCount: number;
+  /** Time the container was held back by its CPU limit, in ms; undefined outside one. */
+  readonly throttledMs?: number;
 }
+
+/** What the container's CPU limit held this process back, in µs so far (cgroup v2). */
+const readThrottledUs = () => {
+  try {
+    const stat = NodeFS.readFileSync("/sys/fs/cgroup/cpu.stat", "utf8");
+    const found = /^throttled_usec (\d+)$/mu.exec(stat);
+    return found === null ? undefined : Number(found[1]);
+  } catch {
+    return undefined;
+  }
+};
 
 // Node skips the first gap after a reset, so a stall right at a sample boundary can be missed.
 const makeNodeSampler = Effect.gen(function* () {
@@ -73,8 +87,10 @@ const makeNodeSampler = Effect.gen(function* () {
   let elu = NodePerfHooks.performance.eventLoopUtilization();
   let usage = process.resourceUsage();
   let sampledAt = NodePerfHooks.performance.now();
+  let throttledUs = readThrottledUs();
 
   return Effect.sync(() => {
+    const nextThrottledUs = readThrottledUs();
     const nextElu = NodePerfHooks.performance.eventLoopUtilization();
     const nextUsage = process.resourceUsage();
     const nextSampledAt = NodePerfHooks.performance.now();
@@ -98,8 +114,12 @@ const makeNodeSampler = Effect.gen(function* () {
       // Windows has no load average and reports 0, which a running process never sees elsewhere.
       loadAverage: NodeOS.loadavg()[0] || undefined,
       cpuCount: NodeOS.availableParallelism(),
+      ...(nextThrottledUs === undefined || throttledUs === undefined
+        ? {}
+        : { throttledMs: Math.max(0, Math.round((nextThrottledUs - throttledUs) / 1000)) }),
     };
     histogram.reset();
+    throttledUs = nextThrottledUs;
     elu = nextElu;
     usage = nextUsage;
     sampledAt = nextSampledAt;
@@ -189,6 +209,7 @@ const layerWith = (
               ? {}
               : { loadAverage: Math.round(readings.loadAverage * 10) / 10 }),
             cpuCount: readings.cpuCount,
+            ...(readings.throttledMs === undefined ? {} : { throttledMs: readings.throttledMs }),
           };
           yield* Effect.logWarning(`the server did not run for ${pausedMs} ms`, pause);
           if (stallSink !== undefined) {
@@ -230,6 +251,10 @@ const layerWith = (
           minorPageFaults: usage.minorPageFault,
           involuntaryContextSwitches: usage.involuntaryContextSwitches,
           rssMb: Math.round(rssBytes / 1024 / 1024),
+          windowMs: Math.round(readings.elapsedMs),
+          ...(loadAverage === undefined ? {} : { loadAverage: Math.round(loadAverage * 10) / 10 }),
+          cpuCount,
+          ...(readings.throttledMs === undefined ? {} : { throttledMs: readings.throttledMs }),
         };
         yield* Effect.logWarning(`event loop stalled for ${delayMaxMs} ms`).pipe(
           Effect.withSpan("server.eventLoop.stall", { root: true, level: "Warn", attributes }),

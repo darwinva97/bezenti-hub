@@ -417,7 +417,19 @@ export const ServerHealthResult = Schema.Struct({
   ),
   /** Times this server did not run (`pause`) or was too busy to answer (`stall`), newest first. */
   pauses: Schema.Array(
-    Schema.Struct({ at: Schema.String, kind: Schema.String, ms: NonNegativeInt }),
+    Schema.Struct({
+      at: Schema.String,
+      kind: Schema.String,
+      ms: NonNegativeInt,
+      /** CPU this server used in the `windowMs` the sample covers (about 30 s). */
+      cpuMs: Schema.optional(NonNegativeInt),
+      windowMs: Schema.optional(NonNegativeInt),
+      /** How long its container's CPU limit held it back in that window. */
+      throttledMs: Schema.optional(NonNegativeInt),
+      rssMb: Schema.optional(NonNegativeInt),
+      /** Times it had to read its own memory back from disk. */
+      majorPageFaults: Schema.optional(NonNegativeInt),
+    }),
   ),
 });
 export type ServerHealthResult = typeof ServerHealthResult.Type;

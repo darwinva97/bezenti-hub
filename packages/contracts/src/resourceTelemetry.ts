@@ -11,6 +11,10 @@ export const HostResourcesSnapshot = Schema.Struct({
   cpuCount: NonNegativeInt,
   availableMemoryBytes: NonNegativeInt,
   totalMemoryBytes: NonNegativeInt,
+  /** One-minute load average; null where the OS has none (Windows), absent from older servers. */
+  loadAverage: Schema.optionalKey(
+    Schema.NullOr(Schema.Number.check(Schema.isGreaterThanOrEqualTo(0))),
+  ),
 });
 export type HostResourcesSnapshot = typeof HostResourcesSnapshot.Type;
 

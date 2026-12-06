@@ -65,7 +65,7 @@ const SpaceListTool = Tool.make("t3_space_list", {
 const EnvironmentListTool = Tool.make("t3_environment_list", {
   ...shared,
   description:
-    "List the machines your threads can run on, with status. `spaceId` null: not bound to a Space.",
+    "List the machines your threads can run on, with status and load (`pressure` high or critical: short of memory, disk or CPU, so avoid it). `spaceId` null: not bound to a Space.",
   success: Schema.Struct({
     environments: Schema.Array(
       Schema.Struct({
@@ -76,6 +76,8 @@ const EnvironmentListTool = Tool.make("t3_environment_list", {
         spaceId: Schema.NullOr(SpaceId),
         lentBy: Schema.optionalKey(Schema.NullOr(Schema.String)),
         runningThreadCount: Schema.Number,
+        pressure: Schema.Literals(["none", "high", "critical", "unknown"]),
+        load: Schema.NullOr(Schema.String),
       }),
     ),
   }),

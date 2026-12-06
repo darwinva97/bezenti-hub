@@ -195,6 +195,10 @@
       "types": "./src/environmentJoin.ts",
       "import": "./src/environmentJoin.ts"
     },
+    "./machinePressure": {
+      "types": "./src/machinePressure.ts",
+      "import": "./src/machinePressure.ts"
+    },
     "./dpop": {
       "types": "./src/dpop.ts",
       "import": "./src/dpop.ts"

@@ -3533,6 +3533,7 @@ export default function ChatView(props: ChatViewProps) {
               activeDraftId={draftId}
               activeThreadTitle={activeThread.title}
               activeEnvironment={isServerThread ? threadActiveEnvironment : null}
+              activeEnvironmentId={activeThreadShell?.activeEnvironmentId}
               environmentState={threadEnvState}
               filesReach={isServerThread ? threadFilesReach : null}
               activeThreadMove={isServerThread ? (activeThreadShell?.move ?? null) : null}

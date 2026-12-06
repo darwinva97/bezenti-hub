@@ -91,6 +91,7 @@ import { useFabScroll } from "./FabScrollContext";
 import { useWorkspaceTabs } from "../workspace/WorkspaceTabsContext";
 import { ThreadListFilters } from "./ThreadListFilters";
 import { ActiveSpaceBar } from "./ActiveSpaceBar";
+import { AppUpdateNotice } from "./AppUpdateNotice";
 
 interface HomeScreenProps {
   readonly projects: ReadonlyArray<EnvironmentProject>;
@@ -735,6 +736,7 @@ export function HomeScreen(props: HomeScreenProps) {
   const v2ListHeader = (
     <>
       {listHeader}
+      <AppUpdateNotice />
       <ActiveSpaceBar gutter={sidebarSurface ? 8 : 0} />
       {Platform.OS === "ios" && workspace ? (
         <ThreadListFilters

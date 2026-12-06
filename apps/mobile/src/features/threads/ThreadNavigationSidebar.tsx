@@ -52,6 +52,7 @@ import { useThreadListSearchMatches } from "./useThreadListSearchMatches";
 import { useHomeListOptions } from "../home/home-list-options";
 import { buildHomeListFilterMenu } from "../home/home-list-filter-menu";
 import { ActiveSpaceBar } from "../home/ActiveSpaceBar";
+import { AppUpdateNotice } from "../home/AppUpdateNotice";
 import {
   useProjectsInCurrentSpaces,
   useSpaceProjectIds,
@@ -684,8 +685,14 @@ function ThreadNavigationSidebarPane(
     filterMenu,
     onOpenSettings: props.onOpenSettings,
   });
-  // The active Space of each Hub by name, to switch from (the filter keeps Environment and Project).
-  const spaceBar = <ActiveSpaceBar gutter={Platform.OS === "android" ? 0 : 8} />;
+  // A newer app, then the active Space of each Hub by name to switch from (the filter keeps
+  // Environment and Project).
+  const spaceBar = (
+    <>
+      <AppUpdateNotice />
+      <ActiveSpaceBar gutter={Platform.OS === "android" ? 0 : 8} />
+    </>
+  );
   const listEmpty = (
     <Text
       className={

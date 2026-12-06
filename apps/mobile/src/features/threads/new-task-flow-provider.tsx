@@ -10,6 +10,7 @@ import type {
   ProviderInteractionMode,
   ProviderOptionSelection,
   RuntimeMode,
+  ServerConfig,
   ServerProvider,
 } from "@t3tools/contracts";
 import {
@@ -95,6 +96,16 @@ import {
 } from "./new-task-context-presentation";
 import { resolveEnvironmentProjectMatch } from "./new-task-project-selection";
 import { useNewTaskProjectDefaults } from "./use-new-task-project-defaults";
+import {
+  type NewThreadPlacement,
+  useNewThreadPlacement,
+  useNewThreadServerConfig,
+} from "../../state/hub-thread-config";
+import {
+  chooseHubEnvironment,
+  readHubEnvironmentChoice,
+  refreshHubEnvironments,
+} from "../../state/hubEnvironments";
 import { resolveNewThreadRuntimeMode } from "./thread-settings-options";
 import { resolveProjectThreadCreationBranch } from "./projectThreadCreationValidation";
 import {
@@ -164,6 +175,12 @@ type NewTaskFlowContextValue = {
     readonly environmentLabel: string;
   }>;
   readonly selectedProject: EnvironmentProject | null;
+  /** The selected environment's config, its providers those a new Thread there can use. */
+  readonly serverConfig: ServerConfig | null;
+  /** On a Hub, the machine the new Thread will run on and those the User may pick; else null. */
+  readonly hubPlacement: NewThreadPlacement | null;
+  /** Picks the machine the new Thread runs on; null lets the Hub choose. */
+  readonly chooseHubMachine: (machineId: EnvironmentId | null) => void;
   readonly isScratchDraft: boolean;
   readonly modelOptions: ReadonlyArray<ModelOption>;
   readonly selectedModel: ModelSelection | null;
@@ -330,7 +347,25 @@ export function NewTaskFlowProvider(
   const storedStickyModelSelection = useStickyComposerModelSelection();
   const modelSelectionNow = useNowMinuteMs();
   const projectDefaults = useNewTaskProjectDefaults(selectedProject);
-  const selectedEnvironmentServerConfig = projectDefaults.serverConfig;
+  const selectedEnvironmentServerConfig = useNewThreadServerConfig({
+    config: projectDefaults.serverConfig,
+    environmentId: selectedProject?.environmentId ?? null,
+    project: selectedProject,
+    active: props.active !== false,
+    draftKey: selectedProject ? activeDraftKey : null,
+  });
+  const hubPlacement = useNewThreadPlacement({
+    environmentId: selectedProject?.environmentId ?? null,
+    project: selectedProject,
+    draftKey: selectedProject ? activeDraftKey : null,
+    active: props.active !== false,
+  });
+  // A draft on the Hub reads the machine list now: a shared poll may be a minute from its next read.
+  const placementDraftKey = hubPlacement === null ? null : activeDraftKey;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the Hub's machine list over HTTP once when a draft on the Hub opens, so its machine is known without waiting for the poll
+  useEffect(() => {
+    if (placementDraftKey !== null) refreshHubEnvironments();
+  }, [placementDraftKey]);
   const isScratchDraft = projectDefaults.isScratch;
   const serverConfigs = useServerConfigs();
   const { connectedEnvironments } = useRemoteConnectionStatus();
@@ -748,6 +783,9 @@ export function NewTaskFlowProvider(
     }
     const workspaceSelection = resolveWorkspaceSelection(draft.workspaceSelection);
     const mode = workspaceSelection.mode;
+    // On a Hub, the machine the User picked; left alone, the Hub places the Thread itself.
+    const chosenMachineId =
+      hubPlacement === null ? undefined : readHubEnvironmentChoice(selectedProjectDraftKey);
     return {
       environmentId: selectedProject.environmentId,
       threadId: ThreadId.make(metadata.threadId),
@@ -773,6 +811,7 @@ export function NewTaskFlowProvider(
         projectId: selectedProject.id,
         projectTitle: selectedProject.title,
         projectCwd: selectedProject.workspaceRoot,
+        ...(chosenMachineId === undefined ? {} : { environmentId: chosenMachineId }),
         workspaceMode: mode,
         ...(mode === "worktree" && workspaceSelection?.pullRequestReference
           ? { pullRequestReference: workspaceSelection.pullRequestReference }
@@ -881,6 +920,12 @@ export function NewTaskFlowProvider(
     expandedProvider,
     environments,
     selectedProject,
+    serverConfig: selectedEnvironmentServerConfig,
+    hubPlacement,
+    chooseHubMachine: (machineId: EnvironmentId | null) => {
+      if (selectedProjectDraftKey !== null)
+        chooseHubEnvironment(selectedProjectDraftKey, machineId);
+    },
     isScratchDraft,
     modelOptions,
     selectedModel,

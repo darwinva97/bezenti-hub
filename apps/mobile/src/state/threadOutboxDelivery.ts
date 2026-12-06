@@ -40,6 +40,7 @@ import {
   forgetAcknowledgedThreadMessage,
 } from "./acknowledged-thread-messages";
 import { appAtomRegistry } from "./atom-registry";
+import { readThreadServerConfig } from "./hub-thread-config";
 import { restoredNewTaskDraftKey } from "./new-task-draft-key";
 import {
   clearPendingThreadCreationOutcome,
@@ -762,9 +763,10 @@ export function createThreadOutboxDelivery(): {
     );
     if (!serverConfig) return false;
     const settings = resolveQueuedThreadSettings(queuedMessage, thread, serverConfig.providers);
-    if (isModelSelectionUnavailable(serverConfig, settings.modelSelection, thread.projectId)) {
+    const modelConfig = readThreadServerConfig(serverConfig, queuedMessage.environmentId, thread);
+    if (isModelSelectionUnavailable(modelConfig, settings.modelSelection, thread.projectId)) {
       const { title, detail } = describeUnavailableModelSelection(
-        serverConfig,
+        modelConfig,
         settings.modelSelection,
         thread.projectId,
       );
@@ -847,9 +849,16 @@ export function createThreadOutboxDelivery(): {
       serverEnvironment.configValueAtom(queuedMessage.environmentId),
     );
     if (!currentConfig) return false;
-    if (isModelSelectionUnavailable(currentConfig, settings.modelSelection, thread.projectId)) {
+    const currentModelConfig = readThreadServerConfig(
+      currentConfig,
+      queuedMessage.environmentId,
+      thread,
+    );
+    if (
+      isModelSelectionUnavailable(currentModelConfig, settings.modelSelection, thread.projectId)
+    ) {
       const { title, detail } = describeUnavailableModelSelection(
-        currentConfig,
+        currentModelConfig,
         settings.modelSelection,
         thread.projectId,
       );
@@ -937,9 +946,13 @@ export function createThreadOutboxDelivery(): {
       },
       serverConfig.providers,
     );
-    if (isModelSelectionUnavailable(serverConfig, settings.modelSelection, creation.projectId)) {
+    // Not placed yet: the machine the User picked, else none, so the Hub machine's state never gates it.
+    const modelConfig = readThreadServerConfig(serverConfig, queuedMessage.environmentId, {
+      activeEnvironmentId: creation.environmentId ?? null,
+    });
+    if (isModelSelectionUnavailable(modelConfig, settings.modelSelection, creation.projectId)) {
       const { title, detail } = describeUnavailableModelSelection(
-        serverConfig,
+        modelConfig,
         settings.modelSelection,
         creation.projectId,
       );
@@ -985,9 +998,14 @@ export function createThreadOutboxDelivery(): {
       serverEnvironment.configValueAtom(queuedMessage.environmentId),
     );
     if (!currentConfig) return false;
-    if (isModelSelectionUnavailable(currentConfig, settings.modelSelection, creation.projectId)) {
+    const currentModelConfig = readThreadServerConfig(currentConfig, queuedMessage.environmentId, {
+      activeEnvironmentId: creation.environmentId ?? null,
+    });
+    if (
+      isModelSelectionUnavailable(currentModelConfig, settings.modelSelection, creation.projectId)
+    ) {
       const { title, detail } = describeUnavailableModelSelection(
-        currentConfig,
+        currentModelConfig,
         settings.modelSelection,
         creation.projectId,
       );
@@ -1055,6 +1073,7 @@ export function createThreadOutboxDelivery(): {
         workspaceMode: workspace.workspaceMode,
         branch: workspace.branch,
         worktreePath: workspace.worktreePath,
+        ...(creation.environmentId === undefined ? {} : { environmentId: creation.environmentId }),
         startFromOrigin: workspace.startFromOrigin ?? false,
         worktreeBranchName: buildTemporaryWorktreeBranchName(randomHex),
       }),

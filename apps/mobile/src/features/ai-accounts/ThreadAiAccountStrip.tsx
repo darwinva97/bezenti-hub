@@ -10,19 +10,19 @@ import {
 } from "@t3tools/client-runtime/ai-account-picker";
 import type {
   AiAccountId,
-  AiAccountPickerResult,
   EnvironmentId,
   ModelSelection,
   ServerProvider,
   SpaceId,
   ThreadId,
 } from "@t3tools/contracts";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useState } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { aiGatewayEnvironment } from "../../state/aiGateway";
+import { useAiAccountPicker } from "../../state/use-ai-account-picker";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { commandFailureMessage } from "./failureMessage";
 
@@ -44,7 +44,7 @@ export function ThreadAiAccountStrip(props: {
   readonly onChooseDraft: (accountId: AiAccountId) => void;
 }) {
   const { environmentId, spaceId, threadEnvironmentId } = props;
-  const pick = useAtomCommand(aiGatewayEnvironment.pickerAccounts, "read your AI accounts");
+  const picker = useAiAccountPicker({ environmentId, spaceId, threadEnvironmentId });
   const switchAccount = useAtomCommand(
     aiGatewayEnvironment.setThreadAccount,
     "switch the Thread's AI account",
@@ -52,34 +52,8 @@ export function ThreadAiAccountStrip(props: {
   const mayChange = useAtomValue(
     aiGatewayEnvironment.setThreadAccount.permissionAtom(environmentId),
   );
-  const [answer, setAnswer] = useState<{
-    readonly key: string;
-    readonly result: AiAccountPickerResult;
-  } | null>(null);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const key = `${environmentId}|${spaceId ?? ""}|${threadEnvironmentId ?? ""}`;
-  const load = useEffectEvent((space: SpaceId) =>
-    pick({
-      environmentId,
-      input: {
-        spaceId: space,
-        ...(threadEnvironmentId == null ? {} : { environmentId: threadEnvironmentId }),
-      },
-    }),
-  );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads from the Hub, once per Space and machine, which AI accounts this Thread may use.
-  useEffect(() => {
-    if (spaceId == null) return;
-    let cancelled = false;
-    void load(spaceId).then((result) => {
-      if (!cancelled && result._tag === "Success") setAnswer({ key, result: result.value });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [spaceId, key]);
-  const picker = answer !== null && answer.key === key ? answer.result : null;
 
   const driver = props.providers.find(
     (provider) => provider.instanceId === props.modelSelection.instanceId,

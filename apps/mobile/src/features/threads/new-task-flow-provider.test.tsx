@@ -111,6 +111,15 @@ vi.mock("../../state/workspace", () => ({
 }));
 vi.mock("../../state/shell", () => ({ useEnvironmentShellReadiness: () => ({}) }));
 vi.mock("../../lib/clock", () => ({ useNowMinuteMs: () => 0 }));
+vi.mock("../../state/hub-thread-config", () => ({
+  useNewThreadServerConfig: (input: { config: unknown }) => input.config,
+  useNewThreadPlacement: () => null,
+}));
+vi.mock("../../state/hubEnvironments", () => ({
+  chooseHubEnvironment: () => undefined,
+  readHubEnvironmentChoice: () => undefined,
+  refreshHubEnvironments: () => undefined,
+}));
 
 import { NewTaskFlowProvider, useNewTaskFlow } from "./new-task-flow-provider";
 

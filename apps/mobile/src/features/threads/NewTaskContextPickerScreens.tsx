@@ -42,6 +42,7 @@ import {
 } from "../layout/native-mail-search-toolbar";
 import { useNativeMailSearchToolbar } from "../../native/use-native-mail-search-toolbar";
 import { branchBadgeLabel, useNewTaskFlow } from "./new-task-flow-provider";
+import { hubMachineRows } from "./hub-thread-providers";
 import { checkoutNewTaskBranch } from "./checkout-new-task-branch";
 import { filterNewTaskBranches } from "./new-task-context-presentation";
 import { useDebouncedValue, usePaginatedBranches } from "../../state/queries";
@@ -190,6 +191,17 @@ export function NewTaskEnvironmentPickerRouteScreen() {
   const flow = useNewTaskFlow();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
+  // On a Hub, which of the User's machines runs the new Thread, as web's «Run on Environment».
+  const placement = flow.hubPlacement;
+  const machineRows =
+    placement === null
+      ? []
+      : hubMachineRows({
+          machines: placement.machines,
+          defaultId: placement.defaultId,
+          placedId: placement.placed?.id ?? null,
+          providerInstanceId: flow.selectedModel?.instanceId ?? null,
+        });
   return (
     <View className="flex-1 bg-sheet" collapsable={false}>
       <NativeStackScreenOptions
@@ -229,6 +241,38 @@ export function NewTaskEnvironmentPickerRouteScreen() {
               />
             ))}
           </PickerSurface>
+          {machineRows.length > 0 ? (
+            <>
+              <Text className="mt-6 mb-2 px-4 text-xs font-t3-medium uppercase text-foreground-muted">
+                Run on
+              </Text>
+              <PickerSurface>
+                {machineRows.map((machine, index) => (
+                  <SelectionRow
+                    key={machine.id}
+                    leading={
+                      <EnvironmentMachineSymbol
+                        kind={machine.kind}
+                        size={17}
+                        tintColorClassName="accent-icon-muted"
+                      />
+                    }
+                    disabled={machine.disabled}
+                    isFirst={index === 0}
+                    isLast={index === machineRows.length - 1}
+                    onPress={() => {
+                      void Haptics.selectionAsync();
+                      flow.chooseHubMachine(machine.id);
+                      navigation.goBack();
+                    }}
+                    selected={machine.selected}
+                    subtitle={machine.subtitle}
+                    title={machine.title}
+                  />
+                ))}
+              </PickerSurface>
+            </>
+          ) : null}
         </ScrollView>
       </ScreenContent>
     </View>

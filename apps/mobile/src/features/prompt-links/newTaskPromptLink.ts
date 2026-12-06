@@ -31,6 +31,7 @@ import { findLinkedRoute, findStackRoute, updateLinkedRoute } from "../../lib/ap
 import { rootNavigationRef } from "../../lib/rootNavigation";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { loadNewThreadProviders } from "../../state/hub-thread-config";
 import { environmentProjects, projectEnvironment } from "../../state/projects";
 import { composerPullRequests } from "../../state/pull-requests";
 import { environmentServerConfigsAtom } from "../../state/server";
@@ -148,15 +149,16 @@ function runQuery<A, E>(atom: Atom.Atom<AsyncResult.AsyncResult<A, E>>) {
   });
 }
 
-function writeDraft(
+async function writeDraft(
   draftKey: string,
-  environmentId: EnvironmentId,
+  project: EnvironmentProject,
   request: LinkedDraftRequest,
-): boolean {
+): Promise<boolean> {
   if (request.prompt) setComposerDraftText(draftKey, request.prompt.text);
   if (request.provider === null) return false;
+  // The providers a new Thread there can use: on a Hub, those of the machine it will run on.
   const resolved = resolvePromptLinkModelSelection(
-    appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.providers ?? [],
+    await loadNewThreadProviders(project.environmentId, project),
     { provider: request.provider, model: request.model },
   );
   if (resolved) updateComposerDraftSettings(draftKey, { modelSelection: resolved.selection });
@@ -258,7 +260,7 @@ async function openProjectDraft(project: EnvironmentProject, request: LinkedDraf
       pullRequestUnavailable = request.pullRequest.number;
     }
   }
-  const modelUnavailable = writeDraft(draftKey, project.environmentId, request);
+  const modelUnavailable = await writeDraft(draftKey, project, request);
   dispatchFromNewTask(
     StackActions.push("Thread", {
       draft: {

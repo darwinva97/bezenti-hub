@@ -12,8 +12,10 @@ import {
   NO_ENVIRONMENT_ADVICE,
   type OrchestrationV2ThreadMove,
   type OrchestrationV2ThreadMoveStep,
+  previewThreadPlacement,
   type ProviderInstanceId,
   type ServerProvider,
+  type UserId,
 } from "@t3tools/contracts";
 import { environmentPressure, type MachinePressure } from "@t3tools/shared/machinePressure";
 import * as Effect from "effect/Effect";
@@ -651,6 +653,44 @@ export function placeableEnvironments(
       (environment.kind !== "sandbox" && environment.mode !== "dedicated") ||
       (spaceId != null && environment.spaceId === spaceId),
   );
+}
+
+/**
+ * Where the Hub will start a new Thread nobody placed (`previewThreadPlacement`), among the
+ * `placeableEnvironments` of its Space. The Hub machine is listed only while it runs Threads.
+ * A null provider asks where it runs before one is chosen. Null: nowhere.
+ */
+export function previewDefaultEnvironment(input: {
+  readonly environments: ReadonlyArray<HubEnvironmentSummary>;
+  readonly preferredEnvironmentId: EnvironmentId | null;
+  readonly providerInstanceId: ProviderInstanceId | null;
+  readonly userId: UserId | null;
+  /** Why the Hub runs no Sandboxes (its list says); a Sandbox then takes nothing, as on the Hub. */
+  readonly sandboxesUnavailable?: string | null;
+}): EnvironmentId | null {
+  const preferred = input.environments.find(
+    (environment) => environment.id === input.preferredEnvironmentId,
+  );
+  const spaceSandbox = input.environments.find((environment) => environment.kind === "sandbox");
+  return previewThreadPlacement({
+    preferred:
+      preferred === undefined
+        ? undefined
+        : {
+            ...preferred,
+            // A machine dedicated to the Space is used like its Sandbox (`placeableEnvironments`
+            // already kept only the Space's own); the Hub checks `environment.use` either way.
+            usable:
+              preferred.kind === "hub" ||
+              preferred.kind === "sandbox" ||
+              preferred.mode === "dedicated" ||
+              preferred.ownerUserId === input.userId,
+          },
+    providerInstanceId: input.providerInstanceId,
+    hubMachine: input.environments.some((environment) => environment.kind === "hub"),
+    spaceSandbox,
+    sandboxesRun: input.sandboxesUnavailable == null,
+  });
 }
 
 /**

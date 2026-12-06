@@ -90,6 +90,7 @@ import { SwipeableScrollGateProvider, useSwipeableScrollGate } from "./thread-sw
 import { useFabScroll } from "./FabScrollContext";
 import { useWorkspaceTabs } from "../workspace/WorkspaceTabsContext";
 import { ThreadListFilters } from "./ThreadListFilters";
+import { ActiveSpaceBar } from "./ActiveSpaceBar";
 
 interface HomeScreenProps {
   readonly projects: ReadonlyArray<EnvironmentProject>;
@@ -691,6 +692,10 @@ export function HomeScreen(props: HomeScreenProps) {
             }}
           >
             <View className="w-full max-w-[430px]">
+              {/* A Space without Threads still shows which Space it is, to switch back from. */}
+              <View className="mb-4 items-center">
+                <ActiveSpaceBar gutter={0} />
+              </View>
               <EmptyState
                 title={emptyState.title}
                 detail={emptyState.detail}
@@ -730,6 +735,7 @@ export function HomeScreen(props: HomeScreenProps) {
   const v2ListHeader = (
     <>
       {listHeader}
+      <ActiveSpaceBar gutter={sidebarSurface ? 8 : 0} />
       {Platform.OS === "ios" && workspace ? (
         <ThreadListFilters
           gutter={sidebarSurface ? 8 : 0}
@@ -781,6 +787,7 @@ export function HomeScreen(props: HomeScreenProps) {
           className="flex-1 items-center justify-center px-4"
           style={{ paddingBottom: insets.bottom }}
         >
+          <ActiveSpaceBar gutter={0} />
           {v2ListEmpty}
         </View>
       </ScreenContent>

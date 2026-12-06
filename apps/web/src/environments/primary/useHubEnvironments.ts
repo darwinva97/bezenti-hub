@@ -2,6 +2,7 @@ import {
   type ActiveEnvironmentView,
   type ThreadFilesReach,
   activeEnvironmentOf,
+  activeEnvironmentPressureOf,
   makeHubEnvironmentsPoller,
   threadFilesReach,
   uploadIssueOf,
@@ -15,6 +16,7 @@ import {
   previewThreadPlacement,
   type UserId,
 } from "@t3tools/contracts";
+import { MACHINE_PRESSURE_LABELS, type MachinePressureKind } from "@t3tools/shared/machinePressure";
 import { useSyncExternalStore } from "react";
 
 import { fetchHubEnvironments } from "./hubEnvironments";
@@ -62,6 +64,56 @@ export function useActiveEnvironment(
   const read = () => JSON.stringify(activeEnvironmentOf(poller.snapshot(), environmentId));
   const key = useSyncExternalStore(poller.subscribe, read, read);
   return JSON.parse(key) as ActiveEnvironmentView | null;
+}
+
+/** A Thread's machine that is short of memory, disk or CPU: how badly, what, and the figures. */
+export interface ActiveEnvironmentPressureView {
+  readonly level: "high" | "critical";
+  readonly kinds: ReadonlyArray<MachinePressureKind>;
+  readonly lines: ReadonlyArray<string>;
+}
+
+function activeEnvironmentPressureView(
+  environmentId: EnvironmentId | null | undefined,
+): ActiveEnvironmentPressureView | null {
+  const pressure = activeEnvironmentPressureOf(poller.snapshot(), environmentId, Date.now());
+  if (pressure === null || (pressure.level !== "high" && pressure.level !== "critical")) {
+    return null;
+  }
+  return {
+    level: pressure.level,
+    kinds: pressure.reasons.map((reason) => reason.kind),
+    lines: pressure.reasons.map((reason) => reason.text),
+  };
+}
+
+/**
+ * What is short on a Thread's machine, kept live like `useActiveEnvironment`. Its figures move
+ * with every heartbeat, so only the warning itself should read it. Null while nothing is short or
+ * nothing fresh is known.
+ */
+export function useActiveEnvironmentPressure(
+  environmentId: EnvironmentId | null | undefined,
+): ActiveEnvironmentPressureView | null {
+  const read = () => JSON.stringify(activeEnvironmentPressureView(environmentId));
+  const key = useSyncExternalStore(poller.subscribe, read, read);
+  return JSON.parse(key) as ActiveEnvironmentPressureView | null;
+}
+
+/**
+ * «Memory almost full» for a Thread row's accessible name: changes only with what is short, not
+ * with the figures, so rows do not re-render on every heartbeat.
+ */
+export function useActiveEnvironmentPressureLabel(
+  environmentId: EnvironmentId | null | undefined,
+): string | null {
+  const read = () => {
+    const view = activeEnvironmentPressureView(environmentId);
+    return view === null
+      ? null
+      : view.kinds.map((kind) => MACHINE_PRESSURE_LABELS[kind]).join(", ");
+  };
+  return useSyncExternalStore(poller.subscribe, read, read);
 }
 
 /** Who reaches a Thread's files (`threadFilesReach`), kept live like `useActiveEnvironment`. */

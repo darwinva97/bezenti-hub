@@ -15,6 +15,7 @@ import {
   type ProviderInstanceId,
   type ServerProvider,
 } from "@t3tools/contracts";
+import { environmentPressure, type MachinePressure } from "@t3tools/shared/machinePressure";
 import * as Effect from "effect/Effect";
 
 import { executeEnvironmentHttpRequest, makeEnvironmentHttpApiGroupClient } from "../rpc/http.ts";
@@ -442,6 +443,21 @@ export function activeEnvironmentOf(
     isSandbox: environment.kind === "sandbox",
     startError: environment.startError ?? null,
   };
+}
+
+/**
+ * How short of memory, disk or CPU a Thread's Active environment is, as its row and header warn;
+ * a Thread that names none runs on the Hub machine. Null with no machine or one the User can't see.
+ */
+export function activeEnvironmentPressureOf(
+  list: ReadonlyArray<HubEnvironmentSummary>,
+  environmentId: EnvironmentId | null | undefined,
+  nowMs: number,
+): MachinePressure | null {
+  if (environmentId === null) return null;
+  const id = environmentId ?? HUB_MACHINE_ENVIRONMENT_ID;
+  const environment = list.find((entry) => entry.id === id);
+  return environment === undefined ? null : environmentPressure(environment, nowMs);
 }
 
 /**

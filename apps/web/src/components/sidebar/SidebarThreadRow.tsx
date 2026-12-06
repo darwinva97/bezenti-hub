@@ -121,6 +121,7 @@ import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuShortcut, MenuTrigger } f
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { EnvironmentStatusDot } from "../EnvironmentStatusDot";
+import { MachinePressureIcon } from "../MachinePressureIcon";
 import {
   ENVIRONMENT_STATUS_LABELS,
   NEEDS_ENVIRONMENT_LABEL,
@@ -130,6 +131,7 @@ import {
   activeEnvironmentLabel,
   threadEnvironmentState,
   useActiveEnvironment,
+  useActiveEnvironmentPressureLabel,
   useHasJoinedEnvironments,
   useThreadFilesReach,
 } from "../../environments/primary/useHubEnvironments";
@@ -672,6 +674,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   const threadKey = scopedThreadKey(threadRef);
   const activeEnvironment = useActiveEnvironment(thread.activeEnvironmentId);
+  const pressureLabel = useActiveEnvironmentPressureLabel(thread.activeEnvironmentId);
   const viewerUserId = useCurrentSpace((state) => state.view?.userId ?? null);
   const filesReach = useThreadFilesReach({
     environmentId: thread.activeEnvironmentId,
@@ -1065,8 +1068,8 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
           : `${thread.title}, ${
               environmentState === "paused-offline" ? `${PAUSED_OFFLINE_LABEL.toLowerCase()}, ` : ""
             }runs on ${activeEnvironmentLabel(shownEnvironment)}${
-              reachLabel === null ? "" : `, ${reachLabel.toLowerCase()}`
-            }`,
+              pressureLabel === null ? "" : `, ${pressureLabel}`
+            }${reachLabel === null ? "" : `, ${reachLabel.toLowerCase()}`}`,
     statusLabel: topStatus?.label ?? null,
     projectDisplayName: props.projectDisplayName,
     isActive: props.isActive,
@@ -1138,6 +1141,9 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       >
         <EnvironmentStatusDot status={shownEnvironment.status} />
         {shownEnvironment.needsEnvironment ? NEEDS_ENVIRONMENT_LABEL : shownEnvironment.name}
+        {pressureLabel === null ? null : (
+          <MachinePressureIcon environmentId={thread.activeEnvironmentId} />
+        )}
         {shownEnvironment.status === "online" || shownEnvironment.needsEnvironment
           ? null
           : ` · ${environmentState === "paused-offline" ? PAUSED_OFFLINE_LABEL : ENVIRONMENT_STATUS_LABELS[shownEnvironment.status]}`}

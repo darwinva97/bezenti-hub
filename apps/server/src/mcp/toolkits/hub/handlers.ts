@@ -4,6 +4,8 @@ import {
   type ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
+import { environmentPressure } from "@t3tools/shared/machinePressure";
+import * as Clock from "effect/Clock";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -144,20 +146,26 @@ export const layer = McpToolAccess.toLayer(HubToolkit, {
         .list(scope.userId)
         .pipe(Effect.mapError(unavailable));
       const limit = scope.spaceLimit;
+      const nowMs = yield* Clock.currentTimeMillis;
       return {
         environments: listed
           .filter(isListedMachine)
           // A limited client sees the machines its Space's Threads may run on, never another's.
           .filter((machine) => limit === undefined || (machine.spaceId ?? limit) === limit)
-          .map((machine) => ({
-            id: machine.id,
-            name: machine.name,
-            kind: machine.kind,
-            status: machine.status,
-            spaceId: machine.spaceId ?? null,
-            ...(machine.lent === undefined ? {} : { lentBy: machine.lent.lenderName }),
-            runningThreadCount: machine.runningThreadCount,
-          })),
+          .map((machine) => {
+            const pressure = environmentPressure(machine, nowMs);
+            return {
+              id: machine.id,
+              name: machine.name,
+              kind: machine.kind,
+              status: machine.status,
+              spaceId: machine.spaceId ?? null,
+              ...(machine.lent === undefined ? {} : { lentBy: machine.lent.lenderName }),
+              runningThreadCount: machine.runningThreadCount,
+              pressure: pressure.level,
+              load: pressure.load,
+            };
+          }),
       };
     }),
   ),

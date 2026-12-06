@@ -70,12 +70,18 @@ const make = Effect.fn("makeHostResources")(function* () {
         );
       availableMemoryBytes = darwinAvailableMemory(output) ?? availableMemoryBytes;
     }
+    // Windows has no load average: Node reports zeros there, which would read as an idle machine.
+    const loadAverage = platform === "win32" ? null : (NodeOS.loadavg()[0] ?? null);
     return {
       sampledAt: DateTime.toEpochMillis(yield* DateTime.now),
       cpuUtilization,
       cpuCount: cpu.count,
       availableMemoryBytes: Math.min(totalMemoryBytes, Math.max(0, availableMemoryBytes)),
       totalMemoryBytes,
+      loadAverage:
+        loadAverage !== null && Number.isFinite(loadAverage) && loadAverage >= 0
+          ? loadAverage
+          : null,
     };
   });
 

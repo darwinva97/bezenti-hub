@@ -79,6 +79,19 @@ const machine = (
   runningThreadCount: 0,
 });
 
+/** The Hub machine nearly out of memory, sampled at the test clock's start. */
+const hubResources: HubEnvironmentSummary["resources"] = {
+  hostResources: {
+    sampledAt: 0,
+    cpuUtilization: 0.5,
+    cpuCount: 4,
+    availableMemoryBytes: 500_000_000,
+    totalMemoryBytes: 16_000_000_000,
+    loadAverage: 1,
+  },
+  disk: { totalBytes: 100_000_000_000, availableBytes: 50_000_000_000 },
+};
+
 const clientScope = (
   spaceLimit: SpaceId | undefined,
   access: AuthMcpClientAccess = "read-only",
@@ -147,7 +160,7 @@ const run = (
         sandboxesTurnedOff: false,
         list: () =>
           Effect.succeed([
-            machine("hub", null, "hub"),
+            { ...machine("hub", null, "hub"), resources: hubResources },
             machine("sandbox:a", teamA, "sandbox"),
             machine("sandbox:b", teamB, "sandbox"),
           ]),
@@ -263,6 +276,27 @@ it.effect("a client limited to one Space lists only it and the machines its Thre
         (environment) => environment.id,
       ),
     ).toEqual(["hub", "sandbox:a", "sandbox:b"]);
+  }),
+);
+
+it.effect("lists each machine's load, so an agent can avoid a saturated one", () =>
+  Effect.gen(function* () {
+    const { result } = yield* run(clientScope(undefined), [["t3_environment_list", {}]]);
+    const listed = (
+      result[0] as {
+        environments: ReadonlyArray<{ id: string; pressure: string; load: string | null }>;
+      }
+    ).environments.map(({ id, pressure, load }) => ({ id, pressure, load }));
+    expect(listed).toEqual([
+      {
+        id: "hub",
+        pressure: "critical",
+        load: "memory 15.5 of 16.0 GB used (critical), disk 50.0 GB free of 100.0 GB, cpu load 1.0 on 4 cores",
+      },
+      // No reading: unknown, never fine.
+      { id: "sandbox:a", pressure: "unknown", load: null },
+      { id: "sandbox:b", pressure: "unknown", load: null },
+    ]);
   }),
 );
 

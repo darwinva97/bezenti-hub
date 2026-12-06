@@ -4,8 +4,9 @@ import {
   uploadIssueText,
 } from "@t3tools/client-runtime/environment/hub-environments";
 import { type HubEnvironmentSummary, isListedMachine, type SpaceId } from "@t3tools/contracts";
+import { environmentPressure, type MachinePressureKind } from "@t3tools/shared/machinePressure";
 import { Link } from "@tanstack/react-router";
-import { EllipsisIcon } from "lucide-react";
+import { EllipsisIcon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { usePrimaryActsForInstallation, usePrimarySessionState } from "../../environments/primary";
@@ -64,6 +65,8 @@ function ResourceMeter(props: {
   readonly detail: string;
   /** What a screen reader says for the bar; the detail when absent. */
   readonly valueText?: string;
+  /** Set while this resource is short (`machinePressure`): the bar turns amber or red. */
+  readonly pressure?: "high" | "critical" | undefined;
 }) {
   const percent =
     props.used === null ? null : Math.min(100, Math.max(0, Math.round(props.used * 100)));
@@ -88,7 +91,11 @@ function ResourceMeter(props: {
           <span
             className={cn(
               "block h-full rounded-full",
-              percent >= 90 ? "bg-warning" : "bg-muted-foreground/70",
+              props.pressure === "critical"
+                ? "bg-destructive"
+                : props.pressure === "high" || percent >= 90
+                  ? "bg-warning"
+                  : "bg-muted-foreground/70",
             )}
             style={{ width: `${percent}%` }}
           />
@@ -129,6 +136,9 @@ function describe(
       : `${environment.runningThreadCount} running Threads`,
   ];
   const resources = environment.resources;
+  const pressure = environmentPressure(environment, Date.now());
+  const pressureOf = (kind: MachinePressureKind) =>
+    pressure.reasons.find((reason) => reason.kind === kind)?.level;
   const providers = environment.providers
     .filter((provider) => provider.installed)
     .map((provider) =>
@@ -149,6 +159,7 @@ function describe(
             valueText={`${resources.hostResources.cpuCount} CPUs, ${Math.round(
               (resources.hostResources.cpuUtilization ?? 0) * 100,
             )}% busy`}
+            pressure={pressureOf("cpu")}
           />
           <ResourceMeter
             label="Memory"
@@ -156,15 +167,30 @@ function describe(
               resources.hostResources.totalMemoryBytes,
               resources.hostResources.availableMemoryBytes,
             )}
+            pressure={pressureOf("memory")}
           />
           {resources.disk === null ? null : (
             <ResourceMeter
               label="Disk"
               {...usedOf(resources.disk.totalBytes, resources.disk.availableBytes)}
+              pressure={pressureOf("disk")}
             />
           )}
         </span>
       ) : null}
+      {pressure.reasons.map((reason) => (
+        <span
+          key={reason.kind}
+          className={cn(
+            "mt-1 flex items-center gap-1",
+            reason.level === "critical" ? "text-destructive-foreground" : "text-warning-foreground",
+          )}
+          data-machine-pressure={reason.level}
+        >
+          <TriangleAlertIcon aria-hidden className="size-3 shrink-0" />
+          {reason.text}
+        </span>
+      ))}
       {providers.length > 0 ? (
         <span className="mt-2 block">{`Providers: ${providers.join(", ")}`}</span>
       ) : null}

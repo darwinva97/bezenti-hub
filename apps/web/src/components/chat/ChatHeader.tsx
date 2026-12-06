@@ -16,7 +16,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { ChevronDownIcon, CornerLeftUpIcon } from "lucide-react";
+import { ChevronDownIcon, CornerLeftUpIcon, TriangleAlertIcon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -61,7 +61,9 @@ import {
   UNUSABLE_MACHINE_LABEL,
   PAUSED_OFFLINE_LABEL,
   activeEnvironmentLabel,
+  useActiveEnvironmentPressure,
 } from "../../environments/primary/useHubEnvironments";
+import { machinePressureIconClass } from "../MachinePressureIcon";
 
 interface ChatHeaderProps {
   activeThreadEnvironmentId: EnvironmentId;
@@ -69,6 +71,8 @@ interface ChatHeaderProps {
   activeThreadTitle: string;
   /** The Environment the Thread runs on, by name and live status. */
   activeEnvironment?: ActiveEnvironmentView | null | undefined;
+  /** That Environment's id, for its load warning; undefined is the Hub machine. */
+  activeEnvironmentId?: EnvironmentId | null | undefined;
   /** «Needs an environment», or «paused, environment offline» while its turn waits. */
   environmentState?: ThreadEnvironmentState | null | undefined;
   /** Whether others can't reach its files, or only the viewer can (`threadFilesReach`). */
@@ -104,6 +108,53 @@ function resolveRenameCommit(input: {
   return { action: "commit", title: trimmed };
 }
 
+/**
+ * Where the Thread runs, by name and status, with a warning while that machine is short of memory,
+ * disk or CPU. Its own component: the figures change with every heartbeat, the header need not.
+ */
+function ActiveEnvironmentBadge({
+  environment,
+  environmentId,
+}: {
+  environment: ActiveEnvironmentView;
+  environmentId: EnvironmentId | null | undefined;
+}) {
+  const pressure = useActiveEnvironmentPressure(environmentId);
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Badge
+            variant="outline"
+            size="sm"
+            data-environment-status={environment.status}
+            data-machine-pressure={pressure?.level}
+            aria-label={`Active environment: ${activeEnvironmentLabel(environment)}${
+              pressure === null ? "" : `. ${pressure.lines.join(". ")}`
+            }`}
+          />
+        }
+      >
+        <EnvironmentStatusDot status={environment.status} />
+        {environment.name}
+        {pressure === null ? null : (
+          <TriangleAlertIcon
+            aria-hidden
+            className={cn("size-3", machinePressureIconClass(pressure.level))}
+          />
+        )}
+        {environment.status === "online" ? null : ` · ${activeEnvironmentStatusLabel(environment)}`}
+      </TooltipTrigger>
+      <TooltipPopup side="top">
+        Runs on {environment.name} · {activeEnvironmentStatusLabel(environment)}
+        {pressure?.lines.map((line) => (
+          <div key={line}>{line}</div>
+        ))}
+      </TooltipPopup>
+    </Tooltip>
+  );
+}
+
 // Delay the input-swallowing native menu through the double-click rename interval.
 const TITLE_MENU_OPEN_DELAY_MS = 500;
 export const ChatHeader = memo(function ChatHeader({
@@ -111,6 +162,7 @@ export const ChatHeader = memo(function ChatHeader({
   activeThreadId,
   activeThreadTitle,
   activeEnvironment,
+  activeEnvironmentId,
   environmentState,
   filesReach,
   activeThreadMove,
@@ -420,27 +472,10 @@ export const ChatHeader = memo(function ChatHeader({
         </Tooltip>
       ) : null}
       {renamingTitle === null && activeEnvironment && !activeEnvironment.needsEnvironment ? (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Badge
-                variant="outline"
-                size="sm"
-                data-environment-status={activeEnvironment.status}
-                aria-label={`Active environment: ${activeEnvironmentLabel(activeEnvironment)}`}
-              />
-            }
-          >
-            <EnvironmentStatusDot status={activeEnvironment.status} />
-            {activeEnvironment.name}
-            {activeEnvironment.status === "online"
-              ? null
-              : ` · ${activeEnvironmentStatusLabel(activeEnvironment)}`}
-          </TooltipTrigger>
-          <TooltipPopup side="top">
-            Runs on {activeEnvironment.name} · {activeEnvironmentStatusLabel(activeEnvironment)}
-          </TooltipPopup>
-        </Tooltip>
+        <ActiveEnvironmentBadge
+          environment={activeEnvironment}
+          environmentId={activeEnvironmentId}
+        />
       ) : null}
       {renamingTitle === null && filesReach === "unusable" ? (
         <Tooltip>

@@ -150,3 +150,32 @@ export function hubMachineRows(input: {
     };
   });
 }
+
+type NewThreadPlacementView = {
+  readonly placed: HubEnvironmentSummary | null;
+  readonly machines: ReadonlyArray<HubEnvironmentSummary>;
+  readonly defaultId: EnvironmentId | null;
+};
+
+/** The machine that will run a new Thread on a Hub: picked, else the Hub's default; null: unknown. */
+export function newThreadMachine(
+  placement: NewThreadPlacementView | null,
+): HubEnvironmentSummary | null {
+  if (placement === null) return null;
+  return (
+    placement.placed ??
+    placement.machines.find((candidate) => candidate.id === placement.defaultId) ??
+    null
+  );
+}
+
+/**
+ * The name the new-thread screen's «on …» control gives on a Hub: the machine that will run the
+ * Thread (`newThreadMachine`); the Hub's own name only while that machine is unknown.
+ */
+export function newThreadMachineLabel(
+  placement: NewThreadPlacementView | null,
+  hubLabel: string,
+): string {
+  return newThreadMachine(placement)?.name ?? hubLabel;
+}

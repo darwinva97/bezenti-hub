@@ -1,5 +1,5 @@
 import { DraftEnvironmentControl } from "./DraftEnvironmentControl";
-import { hubMachineKind } from "./hub-thread-providers";
+import { hubMachineKind, newThreadMachine, newThreadMachineLabel } from "./hub-thread-providers";
 import { NativeScrollEdgeEffectsContext } from "../../native/NativeScrollViewMarker";
 import { DraftThreadHeader } from "./DraftThreadHeader";
 import { threadHeaderAppearance } from "./thread-header-appearance";
@@ -550,8 +550,8 @@ export function NewTaskDraftScreen(props: {
       (environment) => environment.environmentId === flow.selectedEnvironmentId,
     )?.environmentLabel ?? "Environment";
   // On a Hub, the machine that will run the Thread, not the Hub it is sent to.
-  const placedMachine = flow.hubPlacement?.placed ?? null;
-  const runsOnLabel = placedMachine?.name ?? selectedEnvironmentLabel;
+  const placedMachine = newThreadMachine(flow.hubPlacement);
+  const runsOnLabel = newThreadMachineLabel(flow.hubPlacement, selectedEnvironmentLabel);
   const availableCurrentBranchName =
     flow.availableBranches.find((branch) => branch.current)?.name ??
     flow.availableBranches.find((branch) => branch.isDefault)?.name ??

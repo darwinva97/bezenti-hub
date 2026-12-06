@@ -118,6 +118,7 @@ vi.mock("../../state/hub-thread-config", () => ({
 vi.mock("../../state/hubEnvironments", () => ({
   chooseHubEnvironment: () => undefined,
   readHubEnvironmentChoice: () => undefined,
+  refreshHubEnvironments: () => undefined,
 }));
 
 import { NewTaskFlowProvider, useNewTaskFlow } from "./new-task-flow-provider";

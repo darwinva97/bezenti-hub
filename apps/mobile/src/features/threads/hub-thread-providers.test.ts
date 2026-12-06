@@ -17,6 +17,7 @@ import {
   hubNewThreadPlacement,
   hubNewThreadProviders,
   hubThreadProviders,
+  newThreadMachineLabel,
   withHubAiAccounts,
 } from "./hub-thread-providers";
 
@@ -195,6 +196,20 @@ describe("the machine a new Thread on a Hub runs on", () => {
         kind: "desktop",
       },
     ]);
+  });
+
+  it("names the machine that will run the Thread, the Hub only while it is unknown", () => {
+    const placement = (chosenEnvironmentId?: EnvironmentId) => {
+      const decided = decide(chosenEnvironmentId);
+      const placed = [laptop, offline].find((m) => m.id === decided.placedId) ?? null;
+      return { ...decided, placed };
+    };
+    expect(newThreadMachineLabel(placement(), "Hub")).toBe("Laptop");
+    expect(newThreadMachineLabel(placement(offline.id), "Hub")).toBe("Old desktop");
+    expect(newThreadMachineLabel({ placed: null, machines: [], defaultId: null }, "Hub")).toBe(
+      "Hub",
+    );
+    expect(newThreadMachineLabel(null, "Hub")).toBe("Hub");
   });
 
   it("offers no choice for a single machine the Hub would pick anyway", () => {

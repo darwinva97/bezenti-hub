@@ -101,7 +101,11 @@ import {
   useNewThreadPlacement,
   useNewThreadServerConfig,
 } from "../../state/hub-thread-config";
-import { chooseHubEnvironment, readHubEnvironmentChoice } from "../../state/hubEnvironments";
+import {
+  chooseHubEnvironment,
+  readHubEnvironmentChoice,
+  refreshHubEnvironments,
+} from "../../state/hubEnvironments";
 import { resolveNewThreadRuntimeMode } from "./thread-settings-options";
 import { resolveProjectThreadCreationBranch } from "./projectThreadCreationValidation";
 import {
@@ -356,6 +360,12 @@ export function NewTaskFlowProvider(
     draftKey: selectedProject ? activeDraftKey : null,
     active: props.active !== false,
   });
+  // A draft on the Hub reads the machine list now: a shared poll may be a minute from its next read.
+  const placementDraftKey = hubPlacement === null ? null : activeDraftKey;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the Hub's machine list over HTTP once when a draft on the Hub opens, so its machine is known without waiting for the poll
+  useEffect(() => {
+    if (placementDraftKey !== null) refreshHubEnvironments();
+  }, [placementDraftKey]);
   const isScratchDraft = projectDefaults.isScratch;
   const serverConfigs = useServerConfigs();
   const { connectedEnvironments } = useRemoteConnectionStatus();

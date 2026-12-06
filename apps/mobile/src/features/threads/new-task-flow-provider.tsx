@@ -10,6 +10,7 @@ import type {
   ProviderInteractionMode,
   ProviderOptionSelection,
   RuntimeMode,
+  ServerConfig,
   ServerProvider,
 } from "@t3tools/contracts";
 import {
@@ -95,6 +96,7 @@ import {
 } from "./new-task-context-presentation";
 import { resolveEnvironmentProjectMatch } from "./new-task-project-selection";
 import { useNewTaskProjectDefaults } from "./use-new-task-project-defaults";
+import { useNewThreadServerConfig } from "./use-new-thread-server-config";
 import { resolveNewThreadRuntimeMode } from "./thread-settings-options";
 import { resolveProjectThreadCreationBranch } from "./projectThreadCreationValidation";
 import {
@@ -164,6 +166,8 @@ type NewTaskFlowContextValue = {
     readonly environmentLabel: string;
   }>;
   readonly selectedProject: EnvironmentProject | null;
+  /** The selected environment's config, its providers those a new Thread there can use. */
+  readonly serverConfig: ServerConfig | null;
   readonly isScratchDraft: boolean;
   readonly modelOptions: ReadonlyArray<ModelOption>;
   readonly selectedModel: ModelSelection | null;
@@ -330,7 +334,11 @@ export function NewTaskFlowProvider(
   const storedStickyModelSelection = useStickyComposerModelSelection();
   const modelSelectionNow = useNowMinuteMs();
   const projectDefaults = useNewTaskProjectDefaults(selectedProject);
-  const selectedEnvironmentServerConfig = projectDefaults.serverConfig;
+  const selectedEnvironmentServerConfig = useNewThreadServerConfig({
+    config: projectDefaults.serverConfig,
+    project: selectedProject,
+    active: props.active !== false,
+  });
   const isScratchDraft = projectDefaults.isScratch;
   const serverConfigs = useServerConfigs();
   const { connectedEnvironments } = useRemoteConnectionStatus();
@@ -881,6 +889,7 @@ export function NewTaskFlowProvider(
     expandedProvider,
     environments,
     selectedProject,
+    serverConfig: selectedEnvironmentServerConfig,
     isScratchDraft,
     modelOptions,
     selectedModel,

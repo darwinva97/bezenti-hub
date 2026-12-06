@@ -72,6 +72,26 @@ export function useHubEnvironments(): ReadonlyArray<HubEnvironmentSummary> {
   return useSyncExternalStore(poller.subscribe, poller.snapshot, poller.snapshot);
 }
 
+const subscribeNothing = () => () => {};
+
+/**
+ * The list and why the Hub runs no Sandboxes, kept fresh only while `enabled`: a view mounted for
+ * the whole app must not keep the poll running. Disabled, it returns the last list read.
+ */
+export function useHubPlacementList(enabled: boolean): {
+  readonly environments: ReadonlyArray<HubEnvironmentSummary>;
+  readonly sandboxesUnavailable: string | null;
+} {
+  const subscribe = enabled ? poller.subscribe : subscribeNothing;
+  const environments = useSyncExternalStore(subscribe, poller.snapshot, poller.snapshot);
+  const sandboxesUnavailable = useSyncExternalStore(
+    subscribe,
+    poller.sandboxesUnavailable,
+    poller.sandboxesUnavailable,
+  );
+  return { environments, sandboxesUnavailable };
+}
+
 /** Whether the list was read yet, and whether the last read failed. */
 export function useHubEnvironmentsStatus(): HubEnvironmentsStatus {
   return useSyncExternalStore(poller.subscribe, poller.status, poller.status);

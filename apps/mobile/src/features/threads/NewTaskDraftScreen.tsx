@@ -32,7 +32,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
-import { KeyboardController } from "react-native-keyboard-controller";
+import { KeyboardAvoidingView, KeyboardController } from "react-native-keyboard-controller";
 
 import {
   AuthOrchestrationOperateScope,
@@ -64,7 +64,7 @@ import {
   updateComposerDraftSettings,
   scheduleUnusedComposerAttachmentCleanup,
 } from "../../state/use-composer-drafts";
-import { useEnvironmentServerConfig, useProjects } from "../../state/entities";
+import { useProjects } from "../../state/entities";
 import { useProjectClone } from "../../state/projectClones";
 import { projectEnvironment } from "../../state/projects";
 import { sourceControlEnvironment } from "../../state/sourceControl";
@@ -213,9 +213,7 @@ export function NewTaskDraftScreen(props: {
   const { onReconnectEnvironment } = useRemoteConnections();
   const environmentRuntime = useRemoteEnvironmentRuntime(selectedProject?.environmentId ?? null);
   const connectionState = environmentRuntime?.connectionState ?? "offline";
-  const selectedEnvironmentServerConfig = useEnvironmentServerConfig(
-    selectedProject?.environmentId ?? null,
-  );
+  const selectedEnvironmentServerConfig = flow.serverConfig;
   const environmentConnected = connectionState === "connected";
   const canOperate = useEnvironmentScope(
     selectedProject?.environmentId ?? null,
@@ -893,25 +891,27 @@ export function NewTaskDraftScreen(props: {
           />
         }
       >
-        <View className="flex-1 justify-end gap-3 p-4">
-          {environmentControl}
-          {flow.selectedEnvironmentId === null ? (
-            <Text className="text-foreground-muted">{DRAFT_SAVED_NOTICE}</Text>
-          ) : (
-            <DraftConnectionNotice
-              environmentId={flow.selectedEnvironmentId}
-              onShowEnvironment={() => openContextPicker("NewTaskEnvironment")}
+        <KeyboardAvoidingView automaticOffset behavior="padding" className="flex-1">
+          <View className="flex-1 justify-end gap-3 p-4">
+            {environmentControl}
+            {flow.selectedEnvironmentId === null ? (
+              <Text className="text-foreground-muted">{DRAFT_SAVED_NOTICE}</Text>
+            ) : (
+              <DraftConnectionNotice
+                environmentId={flow.selectedEnvironmentId}
+                onShowEnvironment={() => openContextPicker("NewTaskEnvironment")}
+              />
+            )}
+            <ComposerEditor
+              draftKey={flow.draftKey}
+              value={flow.prompt}
+              onChangeText={flow.setPrompt}
+              placeholder="Ask anything"
+              multiline
+              style={{ minHeight: 64 }}
             />
-          )}
-          <ComposerEditor
-            draftKey={flow.draftKey}
-            value={flow.prompt}
-            onChangeText={flow.setPrompt}
-            placeholder="Ask anything"
-            multiline
-            style={{ minHeight: 64 }}
-          />
-        </View>
+          </View>
+        </KeyboardAvoidingView>
       </ThreadScreenFallback>
     );
   }

@@ -96,7 +96,12 @@ import {
 } from "./new-task-context-presentation";
 import { resolveEnvironmentProjectMatch } from "./new-task-project-selection";
 import { useNewTaskProjectDefaults } from "./use-new-task-project-defaults";
-import { useNewThreadServerConfig } from "../../state/hub-thread-config";
+import {
+  type NewThreadPlacement,
+  useNewThreadPlacement,
+  useNewThreadServerConfig,
+} from "../../state/hub-thread-config";
+import { chooseHubEnvironment, readHubEnvironmentChoice } from "../../state/hubEnvironments";
 import { resolveNewThreadRuntimeMode } from "./thread-settings-options";
 import { resolveProjectThreadCreationBranch } from "./projectThreadCreationValidation";
 import {
@@ -168,6 +173,10 @@ type NewTaskFlowContextValue = {
   readonly selectedProject: EnvironmentProject | null;
   /** The selected environment's config, its providers those a new Thread there can use. */
   readonly serverConfig: ServerConfig | null;
+  /** On a Hub, the machine the new Thread will run on and those the User may pick; else null. */
+  readonly hubPlacement: NewThreadPlacement | null;
+  /** Picks the machine the new Thread runs on; null lets the Hub choose. */
+  readonly chooseHubMachine: (machineId: EnvironmentId | null) => void;
   readonly isScratchDraft: boolean;
   readonly modelOptions: ReadonlyArray<ModelOption>;
   readonly selectedModel: ModelSelection | null;
@@ -338,6 +347,13 @@ export function NewTaskFlowProvider(
     config: projectDefaults.serverConfig,
     environmentId: selectedProject?.environmentId ?? null,
     project: selectedProject,
+    active: props.active !== false,
+    draftKey: selectedProject ? activeDraftKey : null,
+  });
+  const hubPlacement = useNewThreadPlacement({
+    environmentId: selectedProject?.environmentId ?? null,
+    project: selectedProject,
+    draftKey: selectedProject ? activeDraftKey : null,
     active: props.active !== false,
   });
   const isScratchDraft = projectDefaults.isScratch;
@@ -757,6 +773,9 @@ export function NewTaskFlowProvider(
     }
     const workspaceSelection = resolveWorkspaceSelection(draft.workspaceSelection);
     const mode = workspaceSelection.mode;
+    // On a Hub, the machine the User picked; left alone, the Hub places the Thread itself.
+    const chosenMachineId =
+      hubPlacement === null ? undefined : readHubEnvironmentChoice(selectedProjectDraftKey);
     return {
       environmentId: selectedProject.environmentId,
       threadId: ThreadId.make(metadata.threadId),
@@ -782,6 +801,7 @@ export function NewTaskFlowProvider(
         projectId: selectedProject.id,
         projectTitle: selectedProject.title,
         projectCwd: selectedProject.workspaceRoot,
+        ...(chosenMachineId === undefined ? {} : { environmentId: chosenMachineId }),
         workspaceMode: mode,
         ...(mode === "worktree" && workspaceSelection?.pullRequestReference
           ? { pullRequestReference: workspaceSelection.pullRequestReference }
@@ -891,6 +911,11 @@ export function NewTaskFlowProvider(
     environments,
     selectedProject,
     serverConfig: selectedEnvironmentServerConfig,
+    hubPlacement,
+    chooseHubMachine: (machineId: EnvironmentId | null) => {
+      if (selectedProjectDraftKey !== null)
+        chooseHubEnvironment(selectedProjectDraftKey, machineId);
+    },
     isScratchDraft,
     modelOptions,
     selectedModel,

@@ -1,4 +1,5 @@
 import { DraftEnvironmentControl } from "./DraftEnvironmentControl";
+import { hubMachineKind } from "./hub-thread-providers";
 import { NativeScrollEdgeEffectsContext } from "../../native/NativeScrollViewMarker";
 import { DraftThreadHeader } from "./DraftThreadHeader";
 import { threadHeaderAppearance } from "./thread-header-appearance";
@@ -548,6 +549,9 @@ export function NewTaskDraftScreen(props: {
     flow.environments.find(
       (environment) => environment.environmentId === flow.selectedEnvironmentId,
     )?.environmentLabel ?? "Environment";
+  // On a Hub, the machine that will run the Thread, not the Hub it is sent to.
+  const placedMachine = flow.hubPlacement?.placed ?? null;
+  const runsOnLabel = placedMachine?.name ?? selectedEnvironmentLabel;
   const availableCurrentBranchName =
     flow.availableBranches.find((branch) => branch.current)?.name ??
     flow.availableBranches.find((branch) => branch.isDefault)?.name ??
@@ -744,8 +748,12 @@ export function NewTaskDraftScreen(props: {
   const environmentControl = (
     <DraftEnvironmentControl
       connectionState={connectionState}
-      label={selectedEnvironmentLabel}
-      machineKind={resolveEnvironmentMachineKind(selectedEnvironmentServerConfig)}
+      label={runsOnLabel}
+      machineKind={
+        flow.hubPlacement === null
+          ? resolveEnvironmentMachineKind(selectedEnvironmentServerConfig)
+          : hubMachineKind(placedMachine)
+      }
       disabled={isComposerInteractionLocked}
       onChooseEnvironment={() => openContextPicker("NewTaskEnvironment")}
     />

@@ -157,3 +157,30 @@ export function useHasJoinedEnvironments(): boolean {
   const read = () => poller.snapshot().length > 1;
   return useSyncExternalStore(poller.subscribe, read, read);
 }
+
+// The machine the User picked for each new Thread draft, until it is sent; as on web.
+const choices = new Map<string, EnvironmentId>();
+const choiceListeners = new Set<() => void>();
+const subscribeChoices = (listener: () => void) => {
+  choiceListeners.add(listener);
+  return () => {
+    choiceListeners.delete(listener);
+  };
+};
+
+/** Picks the machine a new Thread draft runs on; null lets the Hub choose again. */
+export function chooseHubEnvironment(draftKey: string, environmentId: EnvironmentId | null): void {
+  if (environmentId === null) choices.delete(draftKey);
+  else choices.set(draftKey, environmentId);
+  for (const listener of choiceListeners) listener();
+}
+
+/** The machine the User picked for a new Thread draft; undefined lets the Hub choose. */
+export function readHubEnvironmentChoice(draftKey: string): EnvironmentId | undefined {
+  return choices.get(draftKey);
+}
+
+export function useHubEnvironmentChoice(draftKey: string | null): EnvironmentId | undefined {
+  const read = () => (draftKey === null ? undefined : choices.get(draftKey));
+  return useSyncExternalStore(subscribeChoices, read, read);
+}

@@ -1,4 +1,6 @@
 import {
+  type AiAccountId,
+  type AiAccountPickerResult,
   EnvironmentId,
   HUB_MACHINE_ENVIRONMENT_ID,
   type HubEnvironmentSummary,
@@ -10,7 +12,13 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import { buildModelOptions } from "../../lib/modelOptions";
-import { hubNewThreadProviders, hubThreadProviders } from "./hub-thread-providers";
+import {
+  hubMachineRows,
+  hubNewThreadPlacement,
+  hubNewThreadProviders,
+  hubThreadProviders,
+  withHubAiAccounts,
+} from "./hub-thread-providers";
 
 // What a Hub reports for its own machine, where no agent CLI is installed.
 const hubProvider = (instanceId: string, overrides: Partial<ServerProvider> = {}) =>
@@ -126,5 +134,109 @@ describe("hubThreadProviders", () => {
 
   it("reads a Thread that names no machine as running on the Hub machine", () => {
     expect(running(undefined)).toEqual([]);
+  });
+});
+
+describe("the machine a new Thread on a Hub runs on", () => {
+  const laptop = machine({ id: EnvironmentId.make("env-laptop"), name: "Laptop" });
+  const offline = machine({
+    id: EnvironmentId.make("env-offline"),
+    name: "Old desktop",
+    status: "offline",
+  });
+  const decide = (chosenEnvironmentId?: EnvironmentId) =>
+    hubNewThreadPlacement({
+      environments: [laptop, offline],
+      spaceId: null,
+      preferredEnvironmentId: laptop.id,
+      userId: null,
+      sandboxesUnavailable: null,
+      chosenEnvironmentId,
+    });
+
+  it("is the Hub's default until the User picks one, and then the pick", () => {
+    expect(decide().placedId).toBe(laptop.id);
+    expect(decide(offline.id)).toMatchObject({ defaultId: laptop.id, placedId: offline.id });
+  });
+
+  it("offers the providers of the picked machine", () => {
+    const withClaude = { ...laptop, providers: dedicated.providers };
+    const offered = hubNewThreadProviders({
+      providers,
+      environments: [withClaude, dedicated],
+      spaceId: null,
+      preferredEnvironmentId: null,
+      userId: null,
+      sandboxesUnavailable: null,
+      chosenEnvironmentId: withClaude.id,
+    });
+    expect(offeredModels(offered)).toEqual(["claudeAgent:claudeAgent-model"]);
+  });
+
+  it("lists the machines to pick from, one that can't take the Thread saying why", () => {
+    const { machines, defaultId } = decide();
+    expect(
+      hubMachineRows({ machines, defaultId, placedId: laptop.id, providerInstanceId: null }),
+    ).toEqual([
+      {
+        id: laptop.id,
+        title: "Laptop",
+        subtitle: "Default",
+        disabled: false,
+        selected: true,
+        kind: "desktop",
+      },
+      {
+        id: offline.id,
+        title: "Old desktop",
+        subtitle: "Offline",
+        disabled: true,
+        selected: false,
+        kind: "desktop",
+      },
+    ]);
+  });
+
+  it("offers no choice for a single machine the Hub would pick anyway", () => {
+    expect(
+      hubMachineRows({
+        machines: [laptop],
+        defaultId: laptop.id,
+        placedId: laptop.id,
+        providerInstanceId: null,
+      }),
+    ).toEqual([]);
+  });
+});
+
+describe("withHubAiAccounts", () => {
+  const claude = hubProvider("claudeAgent", { installed: true, auth: { status: "unknown" } });
+  const codex = hubProvider("codex", { installed: true, auth: { status: "unknown" } });
+  const picker = (accounts: AiAccountPickerResult["accounts"]): AiAccountPickerResult => ({
+    applies: true,
+    spaceName: "Team",
+    accounts,
+  });
+  const claudeAccount = {
+    id: "acct-team-claude" as AiAccountId,
+    name: "Team Claude",
+    type: "subscription",
+    provider: "claude",
+    priority: 1,
+    models: ["claudeAgent-model"],
+  } as const;
+
+  it("leaves out a provider no AI account allowed in the Space serves", () => {
+    const offered = withHubAiAccounts([claude, codex], picker([claudeAccount]));
+    expect(offeredModels(offered)).toEqual(["claudeAgent:claudeAgent-model"]);
+  });
+
+  it("keeps the providers as they are while the accounts are unknown or do not apply", () => {
+    expect(withHubAiAccounts([claude, codex], null)).toEqual([claude, codex]);
+    const off = { ...picker([]), applies: false };
+    expect(offeredModels(withHubAiAccounts([claude, codex], off))).toEqual([
+      "claudeAgent:claudeAgent-model",
+      "codex:codex-model",
+    ]);
   });
 });

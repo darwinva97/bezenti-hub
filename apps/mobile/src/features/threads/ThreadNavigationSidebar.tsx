@@ -51,8 +51,8 @@ import { requestThreadMessageJump } from "./threadMessageJump";
 import { useThreadListSearchMatches } from "./useThreadListSearchMatches";
 import { useHomeListOptions } from "../home/home-list-options";
 import { buildHomeListFilterMenu } from "../home/home-list-filter-menu";
-import { selectSpace } from "../../state/spaces";
-import { useCreateOrganization, useSpaceChoices } from "../../state/use-space-choices";
+import { ActiveSpaceBar } from "../home/ActiveSpaceBar";
+import { AppUpdateNotice } from "../home/AppUpdateNotice";
 import {
   useProjectsInCurrentSpaces,
   useSpaceProjectIds,
@@ -164,8 +164,6 @@ function ThreadNavigationSidebarPane(
   const threads = useThreadsInCurrentSpaces(useNavigationThreadShells(), allProjects);
   const { environments: workspaceEnvironments, state: catalogState } = useWorkspaceState();
   const { savedConnectionsById } = useSavedRemoteConnections();
-  const spaceChoices = useSpaceChoices();
-  const createOrganizationIn = useCreateOrganization();
   const searchInputRef = useRef<TextInputInstance>(null);
   const searchBarRef = useRef<SearchBarCommands>(null);
   const openSwipeableRef = useRef<SwipeableMethods | null>(null);
@@ -677,9 +675,6 @@ function ThreadNavigationSidebarPane(
   const filterMenu = buildHomeListFilterMenu({
     environments,
     projects: projectFilterOptions,
-    spaceChoices,
-    onSpaceChange: selectSpace,
-    onCreateOrganization: createOrganizationIn,
     selectedEnvironmentId: options.selectedEnvironmentId,
     selectedProjectKey,
     onEnvironmentChange: setSelectedEnvironmentId,
@@ -690,6 +685,14 @@ function ThreadNavigationSidebarPane(
     filterMenu,
     onOpenSettings: props.onOpenSettings,
   });
+  // A newer app, then the active Space of each Hub by name to switch from (the filter keeps
+  // Environment and Project).
+  const spaceBar = (
+    <>
+      <AppUpdateNotice />
+      <ActiveSpaceBar gutter={Platform.OS === "android" ? 0 : 8} />
+    </>
+  );
   const listEmpty = (
     <Text
       className={
@@ -775,6 +778,7 @@ function ThreadNavigationSidebarPane(
                 scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}
                 style={styles.threadList}
+                ListHeaderComponent={spaceBar}
                 ListEmptyComponent={listEmpty}
               />
             </GestureDetector>
@@ -810,7 +814,10 @@ function ThreadNavigationSidebarPane(
         }
       >
         {Platform.OS === "android" && listItems.length === 0 ? (
-          <View className="flex-1 items-center justify-center">{listEmpty}</View>
+          <View className="flex-1">
+            {spaceBar}
+            <View className="flex-1 items-center justify-center">{listEmpty}</View>
+          </View>
         ) : (
           <SwipeableScrollGateProvider enabled={swipeEnabled}>
             <GestureDetector gesture={sidebarScrollGesture}>
@@ -845,6 +852,7 @@ function ThreadNavigationSidebarPane(
                 scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}
                 style={styles.threadList}
+                ListHeaderComponent={spaceBar}
                 ListEmptyComponent={listEmpty}
               />
             </GestureDetector>

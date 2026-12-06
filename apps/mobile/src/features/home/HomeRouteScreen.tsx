@@ -36,8 +36,6 @@ import { useThreadListActions } from "./useThreadListActions";
 import { getConnectionAwareBrandHeaderOptions } from "./WorkspaceConnectionTitle";
 import { useWorkspaceTabs } from "../workspace/WorkspaceTabsContext";
 import { openSettings } from "../settings/settings-navigation";
-import { selectSpace } from "../../state/spaces";
-import { useCreateOrganization, useSpaceChoices } from "../../state/use-space-choices";
 import { useProjectsInCurrentSpaces, useThreadsInCurrentSpaces } from "../../state/space-scope";
 import { useSelectWorkspaceTab } from "../workspace/useSelectWorkspaceTab";
 import { useSelectWorkspaceDetail } from "../workspace/useSelectWorkspaceDetail";
@@ -66,8 +64,6 @@ export function HomeRouteScreen() {
   const selectTab = useSelectWorkspaceTab();
   const workspace = useWorkspaceTabs();
   const [localSearchQuery, setLocalSearchQuery] = useState("");
-  const spaceChoices = useSpaceChoices();
-  const createOrganizationIn = useCreateOrganization();
   const searchQuery =
     Platform.OS === "android"
       ? primarySidebarSearchQuery
@@ -235,9 +231,6 @@ export function HomeRouteScreen() {
           selectedProjectKey={selectedProjectKey}
           onEnvironmentChange={setSelectedEnvironmentId}
           onProjectChange={setSelectedProjectKey}
-          spaceChoices={spaceChoices}
-          onSpaceChange={selectSpace}
-          onCreateOrganization={createOrganizationIn}
           onOpenEnvironments={() => openSettings(navigation, "SettingsEnvironments")}
           onOpenSettings={() => selectTab("settings")}
           onSearchQueryChange={setSearchQuery}

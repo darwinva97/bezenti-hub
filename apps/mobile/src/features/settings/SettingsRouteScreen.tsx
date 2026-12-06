@@ -13,7 +13,7 @@ import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScroll
 import { EmptyState } from "../../components/ui/EmptyState";
 import { useNavigationState } from "@react-navigation/native";
 import { use, type ComponentProps } from "react";
-import { Platform, View } from "react-native";
+import { Linking, Platform, View } from "react-native";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
 import type { SettingsModalId } from "@t3tools/client-runtime/settings/modal-visibility";
 import { deriveProjectGroupLabel } from "@t3tools/client-runtime/state/project-grouping";
@@ -36,6 +36,7 @@ import {
   visibleSettingsModals,
 } from "./settings-modals";
 import { useSettingsModalContext } from "./useSettingsModalContext";
+import { useAppUpdate } from "../../state/app-update";
 import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
 
 export function SettingsRouteScreen() {
@@ -129,8 +130,14 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
   const query = workspace?.state.tabs.settings.query ?? "";
   const overflowRows = useOverflowRows();
   const indexSections = useSettingsIndexSections(query);
+  const updateRows = useAppUpdateRows();
   const sections = filterSettingsSections(
-    [{ rows: overflowRows }, ...indexSections, { title: "Connections", rows: props.connections }],
+    [
+      ...(updateRows.length > 0 ? [{ title: "App", rows: updateRows }] : []),
+      { rows: overflowRows },
+      ...indexSections,
+      { title: "Connections", rows: props.connections },
+    ],
     query,
   );
 
@@ -225,6 +232,28 @@ function useSettingsIndexSections(query: string): SettingsListSection[] {
         : {}),
     })),
   }));
+}
+
+/** «A newer app is available» while the Hub runs a later release; tapping opens the download. */
+function useAppUpdateRows(): SettingsListRow[] {
+  const update = useAppUpdate();
+  if (update === null) return [];
+  const downloadUrl = update.downloadUrl;
+  return [
+    {
+      id: "app-update",
+      icon: "arrow.down.circle",
+      label: "A newer app is available",
+      value:
+        downloadUrl === null
+          ? `Your Hub runs version ${update.hubVersion}`
+          : `Download version ${update.hubVersion}`,
+      valuePosition: "below",
+      ...(downloadUrl === null
+        ? {}
+        : { onPress: () => void Linking.openURL(downloadUrl).catch(() => undefined) }),
+    },
+  ];
 }
 
 function useOverflowRows(): SettingsListRow[] {

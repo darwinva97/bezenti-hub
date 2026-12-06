@@ -6,6 +6,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { buildModelOptions, groupByProvider } from "../../lib/modelOptions";
 import { resolveProviderOptionDescriptors } from "../../lib/providerOptions";
 import { useEnvironmentServerConfig, useProjects } from "../../state/entities";
+import { useNewThreadServerConfig } from "../../state/hub-thread-config";
 import { useDebouncedValue, usePaginatedBranches } from "../../state/queries";
 import { BranchPickerScreen } from "../threads/NewTaskContextPickerScreens";
 import { ThreadSettingsPickerScreen } from "../threads/ThreadSettingsSheet";
@@ -23,9 +24,19 @@ function MissingTaskDraft() {
 export function ScheduledTaskModelPickerRouteScreen() {
   const navigation = useNavigation();
   const { editor, setEditor } = useScheduledTaskEditor();
-  const config = useEnvironmentServerConfig(editor?.environmentId ?? null);
   const selectedModel = editor?.draft.modelSelection ?? null;
   const projectId = editor?.draft.projectId ?? null;
+  const environmentId = editor?.environmentId ?? null;
+  // A run starts a new Thread: on a Hub, the providers of the machine it will run on.
+  const config = useNewThreadServerConfig({
+    config: useEnvironmentServerConfig(environmentId),
+    environmentId,
+    project:
+      useProjects().find(
+        (project) => project.environmentId === environmentId && project.id === projectId,
+      ) ?? null,
+    active: true,
+  });
   const models = useMemo(
     () => buildModelOptions(config, selectedModel, undefined, projectId),
     [config, selectedModel, projectId],
@@ -52,6 +63,7 @@ export function ScheduledTaskModelPickerRouteScreen() {
       environmentId={editor.environmentId}
       projectId={projectId}
       providerGroups={providerGroups}
+      providerConfig={config}
       selectedModel={selectedModel}
       prompt={editor.draft.prompt}
       onPromptChange={(prompt) =>

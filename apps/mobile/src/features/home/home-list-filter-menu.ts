@@ -55,9 +55,54 @@ export function spaceChoiceTitle(space: HomeListSpaceChoice["spaces"][number]): 
     : space.name;
 }
 
-/** "Space", or "Space · <Hub>" when several Hubs each have their own. */
-export function spaceMenuTitle(choice: HomeListSpaceChoice, choiceCount: number): string {
-  return choiceCount > 1 ? `Space · ${choice.environmentLabel}` : "Space";
+/** The Space switcher of one Hub, shown in the thread list header with the active Space's name. */
+export interface ActiveSpaceMenu {
+  readonly label: string;
+  readonly accessibilityLabel: string;
+  readonly actions: ReadonlyArray<{
+    readonly id: string;
+    readonly title: string;
+    readonly state?: "on" | "off";
+  }>;
+}
+
+const CREATE_ORGANIZATION_ACTION = "create";
+
+/**
+ * The active Space's name ("No Space" when none), and a menu of the Hub's Spaces to switch to.
+ * With several Hubs each switcher names its Hub. Action ids carry indexes, since Space ids may
+ * contain ":".
+ */
+export function activeSpaceMenu(choice: HomeListSpaceChoice, choiceCount: number): ActiveSpaceMenu {
+  // As web: a Hub that names no current Space puts new work in its first one.
+  const current =
+    choice.spaces.find((space) => space.id === choice.currentSpaceId) ?? choice.spaces[0];
+  return {
+    label: current?.name ?? "No Space",
+    accessibilityLabel:
+      choiceCount > 1 ? `Switch Space · ${choice.environmentLabel}` : "Switch Space",
+    actions: [
+      ...choice.spaces.map((space, index) => ({
+        id: `space:${index}`,
+        title: spaceChoiceTitle(space),
+        state: space.id === current?.id ? ("on" as const) : ("off" as const),
+      })),
+      ...(choice.canCreateOrganization === true
+        ? [{ id: CREATE_ORGANIZATION_ACTION, title: "Create organization" }]
+        : []),
+    ],
+  };
+}
+
+/** What an `activeSpaceMenu` action picks. */
+export function activeSpacePick(
+  choice: HomeListSpaceChoice,
+  actionId: string,
+): { readonly type: "space"; readonly spaceId: SpaceId } | { readonly type: "create" } | null {
+  if (actionId === CREATE_ORGANIZATION_ACTION) return { type: "create" };
+  const match = /^space:(\d+)$/u.exec(actionId);
+  const space = match ? choice.spaces[Number(match[1])] : undefined;
+  return space === undefined ? null : { type: "space", spaceId: space.id };
 }
 
 export interface HomeListFilterMenuProject {
@@ -91,39 +136,8 @@ export function buildHomeListFilterMenu(props: {
   readonly selectedProjectKey: string | null;
   readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
   readonly onProjectChange: (projectKey: string | null) => void;
-  readonly spaceChoices?: ReadonlyArray<HomeListSpaceChoice>;
-  readonly onSpaceChange?: (environmentId: EnvironmentId, spaceId: SpaceId) => void;
-  readonly onCreateOrganization?: (environmentId: EnvironmentId) => void;
 }): HomeListFilterMenu {
   const items: Array<HomeListFilterMenuAction | HomeListFilterMenuSubmenu> = [];
-
-  // The Space selector: where new Projects and Threads go on each Hub.
-  const spaceChoices = props.spaceChoices ?? [];
-  for (const choice of spaceChoices) {
-    items.push({
-      type: "submenu",
-      title: spaceMenuTitle(choice, spaceChoices.length),
-      items: [
-        ...choice.spaces.map((space) => ({
-          type: "action" as const,
-          title: spaceChoiceTitle(space),
-          subtitle: "New projects and threads go here",
-          state: choice.currentSpaceId === space.id ? ("on" as const) : ("off" as const),
-          onPress: () => props.onSpaceChange?.(choice.environmentId, space.id),
-        })),
-        ...(choice.canCreateOrganization === true && props.onCreateOrganization !== undefined
-          ? [
-              {
-                type: "action" as const,
-                title: "Create organization",
-                subtitle: "A new Space you run",
-                onPress: () => props.onCreateOrganization?.(choice.environmentId),
-              },
-            ]
-          : []),
-      ],
-    });
-  }
 
   items.push({
     type: "submenu",

@@ -2,7 +2,6 @@ import type { MenuAction } from "@react-native-menu/menu";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { ThreadListToolbar } from "./ThreadListToolbar";
 import type { HomeHeaderProps } from "./HomeHeader.types";
-import { spaceChoiceTitle, spaceMenuTitle } from "./home-list-filter-menu";
 
 export type { HomeHeaderEnvironment } from "./HomeHeader.types";
 
@@ -13,23 +12,8 @@ function checkedMenuState(checked: boolean) {
 export function HomeHeader(props: HomeHeaderProps) {
   const hasCustomListOptions =
     props.selectedEnvironmentId !== null || props.selectedProjectKey !== null;
-  const spaceChoices = props.spaceChoices ?? [];
+  // The Space switcher sits in the thread list header (ActiveSpaceBar).
   const menuActions: MenuAction[] = [
-    // Ids carry indexes, not ids, since environment and Space ids may contain ":".
-    ...spaceChoices.map((choice, choiceIndex) => ({
-      id: `space:${choiceIndex}`,
-      title: spaceMenuTitle(choice, spaceChoices.length),
-      subactions: [
-        ...choice.spaces.map((space, spaceIndex) => ({
-          id: `space:${choiceIndex}:${spaceIndex}`,
-          title: spaceChoiceTitle(space),
-          state: checkedMenuState(choice.currentSpaceId === space.id),
-        })),
-        ...(choice.canCreateOrganization === true && props.onCreateOrganization !== undefined
-          ? [{ id: `space:${choiceIndex}:create`, title: "Create organization" }]
-          : []),
-      ],
-    })),
     {
       id: "environment",
       title: "Environment",
@@ -69,19 +53,6 @@ export function HomeHeader(props: HomeHeaderProps) {
   ];
   const handleMenuAction = (event: { nativeEvent: { event: string } }) => {
     const id = event.nativeEvent.event;
-    const createPick = /^space:(\d+):create$/u.exec(id);
-    if (createPick) {
-      const choice = spaceChoices[Number(createPick[1])];
-      if (choice) props.onCreateOrganization?.(choice.environmentId);
-      return;
-    }
-    const spacePick = /^space:(\d+):(\d+)$/u.exec(id);
-    if (spacePick) {
-      const choice = spaceChoices[Number(spacePick[1])];
-      const space = choice?.spaces[Number(spacePick[2])];
-      if (choice && space) props.onSpaceChange?.(choice.environmentId, space.id);
-      return;
-    }
     if (id === "environment:all") {
       props.onEnvironmentChange(null);
       return;

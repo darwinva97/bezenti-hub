@@ -72,6 +72,47 @@ export function useHubEnvironments(): ReadonlyArray<HubEnvironmentSummary> {
   return useSyncExternalStore(poller.subscribe, poller.snapshot, poller.snapshot);
 }
 
+const subscribeNothing = () => () => {};
+
+/**
+ * The list and why the Hub runs no Sandboxes, kept fresh only while `enabled`: a view mounted for
+ * the whole app must not keep the poll running. Disabled, it returns the last list read.
+ */
+export function useHubPlacementList(enabled: boolean): {
+  readonly environments: ReadonlyArray<HubEnvironmentSummary>;
+  readonly sandboxesUnavailable: string | null;
+} {
+  const subscribe = enabled ? poller.subscribe : subscribeNothing;
+  const environments = useSyncExternalStore(subscribe, poller.snapshot, poller.snapshot);
+  const sandboxesUnavailable = useSyncExternalStore(
+    subscribe,
+    poller.sandboxesUnavailable,
+    poller.sandboxesUnavailable,
+  );
+  return { environments, sandboxesUnavailable };
+}
+
+/** The last list, for code outside React; empty until something read it. */
+export function readHubEnvironments(): ReadonlyArray<HubEnvironmentSummary> {
+  return poller.snapshot();
+}
+
+/** The list read afresh for code outside React, or the last one when the read fails. */
+export async function loadHubPlacementList(): Promise<{
+  readonly environments: ReadonlyArray<HubEnvironmentSummary>;
+  readonly sandboxesUnavailable: string | null;
+}> {
+  try {
+    const list = await fetchHubEnvironments();
+    return {
+      environments: list.environments,
+      sandboxesUnavailable: list.sandboxesUnavailable ?? null,
+    };
+  } catch {
+    return { environments: poller.snapshot(), sandboxesUnavailable: poller.sandboxesUnavailable() };
+  }
+}
+
 /** Whether the list was read yet, and whether the last read failed. */
 export function useHubEnvironmentsStatus(): HubEnvironmentsStatus {
   return useSyncExternalStore(poller.subscribe, poller.status, poller.status);
@@ -115,4 +156,31 @@ export function useHubEnvironmentCount(): number {
 export function useHasJoinedEnvironments(): boolean {
   const read = () => poller.snapshot().length > 1;
   return useSyncExternalStore(poller.subscribe, read, read);
+}
+
+// The machine the User picked for each new Thread draft, until it is sent; as on web.
+const choices = new Map<string, EnvironmentId>();
+const choiceListeners = new Set<() => void>();
+const subscribeChoices = (listener: () => void) => {
+  choiceListeners.add(listener);
+  return () => {
+    choiceListeners.delete(listener);
+  };
+};
+
+/** Picks the machine a new Thread draft runs on; null lets the Hub choose again. */
+export function chooseHubEnvironment(draftKey: string, environmentId: EnvironmentId | null): void {
+  if (environmentId === null) choices.delete(draftKey);
+  else choices.set(draftKey, environmentId);
+  for (const listener of choiceListeners) listener();
+}
+
+/** The machine the User picked for a new Thread draft; undefined lets the Hub choose. */
+export function readHubEnvironmentChoice(draftKey: string): EnvironmentId | undefined {
+  return choices.get(draftKey);
+}
+
+export function useHubEnvironmentChoice(draftKey: string | null): EnvironmentId | undefined {
+  const read = () => (draftKey === null ? undefined : choices.get(draftKey));
+  return useSyncExternalStore(subscribeChoices, read, read);
 }

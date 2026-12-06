@@ -3,6 +3,7 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import { useMemo, useCallback, type Dispatch, type SetStateAction } from "react";
 
 import { useProjects, useServerConfigs } from "../../state/entities";
+import { useNewThreadConfigResolver } from "../../state/hub-thread-config";
 import { createDraft, scheduledTaskDefaultModel } from "./scheduledTaskDraft";
 import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
 import { settingsTargetsForProject } from "./settings-environment-filter.logic";
@@ -21,6 +22,8 @@ export function useScheduledTaskEditor() {
   const { selectedTargets, selectedProjectKey, projectGroups } = useSettingsEnvironmentFilter();
   const selectedGroup = projectGroups.find((group) => group.key === selectedProjectKey);
   const configs = useServerConfigs();
+  // A run starts a new Thread: on a Hub, the providers of the machine it will run on.
+  const newThreadConfig = useNewThreadConfigResolver(false);
   const projects = useProjects();
   const defaultTarget = settingsTargetsForProject(
     selectedTargets,
@@ -44,10 +47,13 @@ export function useScheduledTaskEditor() {
         environmentProjects.find((project) => project.archivedAt == null);
       return createDraft(
         project?.id ?? null,
-        scheduledTaskDefaultModel(configs.get(environmentId) ?? null, project ?? null),
+        scheduledTaskDefaultModel(
+          newThreadConfig(configs.get(environmentId) ?? null, environmentId, project ?? null),
+          project ?? null,
+        ),
       );
     },
-    [configs, projects, selectedGroup],
+    [configs, newThreadConfig, projects, selectedGroup],
   );
   // Direct links can open the new-task form before environments have connected.
   const defaultEditor = useMemo(

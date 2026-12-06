@@ -156,6 +156,8 @@ jobs:
         env:
           APP_VARIANT: production
           EXPO_PUBLIC_T3CODE_PUBLIC_URL: ${{ env.HUB_URL }}
+          EXPO_PUBLIC_T3CODE_BUILD_VERSION: ${{ steps.release.outputs.version }}
+          EXPO_PUBLIC_T3CODE_APP_DOWNLOAD_URL: ${{ github.server_url }}/${{ github.repository }}/releases/latest
           NODE_ENV: production
           CI: "1"
         # ML Kit (genai-speech-recognition, del dictado por voz) arrastra genai-common 1.0.0-beta5, compilado

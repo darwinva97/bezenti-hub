@@ -3,6 +3,7 @@ import {
   MessageId,
   ThreadId,
   type ChatAttachment,
+  type EnvironmentId,
   type ModelSelection,
   type OrchestrationMessageContext,
   type ProjectId,
@@ -35,6 +36,8 @@ export interface ProjectThreadStartTurnSpec {
   readonly worktreePath: string | null;
   readonly startFromOrigin: boolean;
   readonly worktreeBranchName: string;
+  /** On a Hub, the machine the User picked to run the Thread; absent lets the Hub choose. */
+  readonly environmentId?: EnvironmentId;
 }
 
 export function buildProjectThreadStartTurnInput(spec: ProjectThreadStartTurnSpec) {
@@ -68,6 +71,7 @@ export function buildProjectThreadStartTurnInput(spec: ProjectThreadStartTurnSpe
         branch: spec.branch,
         worktreePath: isWorktree ? null : spec.worktreePath,
         createdAt: spec.createdAt,
+        ...(spec.environmentId === undefined ? {} : { environmentId: spec.environmentId }),
       },
       ...(isWorktree
         ? {

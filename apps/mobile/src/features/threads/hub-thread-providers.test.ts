@@ -10,7 +10,7 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import { buildModelOptions } from "../../lib/modelOptions";
-import { hubNewThreadProviders } from "./hub-new-thread-providers";
+import { hubNewThreadProviders, hubThreadProviders } from "./hub-thread-providers";
 
 // What a Hub reports for its own machine, where no agent CLI is installed.
 const hubProvider = (instanceId: string, overrides: Partial<ServerProvider> = {}) =>
@@ -102,5 +102,29 @@ describe("hubNewThreadProviders", () => {
   it("keeps the Hub machine's own state while it runs Threads", () => {
     const hub = machine({ id: HUB_MACHINE_ENVIRONMENT_ID, name: "Hub machine", kind: "hub" });
     expect(place({ environments: [hub] })).toBe(providers);
+  });
+});
+
+describe("hubThreadProviders", () => {
+  const hub = machine({ id: HUB_MACHINE_ENVIRONMENT_ID, name: "Hub machine", kind: "hub" });
+  const running = (activeEnvironmentId: EnvironmentId | null | undefined) =>
+    offeredModels(
+      hubThreadProviders({ providers, environments: [hub, dedicated], activeEnvironmentId }),
+    );
+
+  it("offers what the machine running the Thread has", () => {
+    expect(running(dedicated.id)).toEqual(["claudeAgent:claudeAgent-model"]);
+  });
+
+  it("does not gate on the Hub machine's own state when the machine is unknown or removed", () => {
+    expect(running(EnvironmentId.make("env-gone"))).toEqual([
+      "claudeAgent:claudeAgent-model",
+      "codex:codex-model",
+    ]);
+    expect(running(null)).toEqual(["claudeAgent:claudeAgent-model", "codex:codex-model"]);
+  });
+
+  it("reads a Thread that names no machine as running on the Hub machine", () => {
+    expect(running(undefined)).toEqual([]);
   });
 });

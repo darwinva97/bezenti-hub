@@ -96,7 +96,7 @@ import {
 } from "./new-task-context-presentation";
 import { resolveEnvironmentProjectMatch } from "./new-task-project-selection";
 import { useNewTaskProjectDefaults } from "./use-new-task-project-defaults";
-import { useNewThreadServerConfig } from "./use-new-thread-server-config";
+import { useNewThreadServerConfig } from "../../state/hub-thread-config";
 import { resolveNewThreadRuntimeMode } from "./thread-settings-options";
 import { resolveProjectThreadCreationBranch } from "./projectThreadCreationValidation";
 import {
@@ -336,6 +336,7 @@ export function NewTaskFlowProvider(
   const projectDefaults = useNewTaskProjectDefaults(selectedProject);
   const selectedEnvironmentServerConfig = useNewThreadServerConfig({
     config: projectDefaults.serverConfig,
+    environmentId: selectedProject?.environmentId ?? null,
     project: selectedProject,
     active: props.active !== false,
   });

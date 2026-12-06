@@ -92,6 +92,8 @@ vi.mock("./server", async () => {
 });
 
 vi.mock("./git", () => ({ gitEnvironment: {} }));
+// The Hub machine list it reads pulls in native modules; off a Hub the config passes through.
+vi.mock("./hub-thread-config", () => ({ readThreadServerConfig: (config: unknown) => config }));
 
 vi.mock("./threads", async () => {
   const { Atom } = await import("effect/reactivity");

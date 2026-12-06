@@ -111,7 +111,7 @@ vi.mock("../../state/workspace", () => ({
 }));
 vi.mock("../../state/shell", () => ({ useEnvironmentShellReadiness: () => ({}) }));
 vi.mock("../../lib/clock", () => ({ useNowMinuteMs: () => 0 }));
-vi.mock("./use-new-thread-server-config", () => ({
+vi.mock("../../state/hub-thread-config", () => ({
   useNewThreadServerConfig: (input: { config: unknown }) => input.config,
 }));
 

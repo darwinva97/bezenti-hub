@@ -106,6 +106,8 @@ vi.mock("./threads", async () => {
 vi.mock("./git", () => ({ gitEnvironment: { preparePullRequestThread: state.checkout } }));
 vi.mock("../lib/modelOptions", () => ({ isModelSelectionUnavailable: state.modelUnavailable }));
 vi.mock("../lib/uuid", () => ({ uuidv4: () => "uuid", randomHex: () => "abcd" }));
+// The Hub machine list it reads pulls in native modules; off a Hub the config passes through.
+vi.mock("./hub-thread-config", () => ({ readThreadServerConfig: (config: unknown) => config }));
 vi.mock("../lib/attachmentUpload", () => ({ prepareTurnAttachments: state.prepare }));
 vi.mock("./thread-outbox", async () => {
   const { createThreadOutboxManager } = await import("./thread-outbox-manager");

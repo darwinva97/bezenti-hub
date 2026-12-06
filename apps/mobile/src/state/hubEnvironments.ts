@@ -92,6 +92,27 @@ export function useHubPlacementList(enabled: boolean): {
   return { environments, sandboxesUnavailable };
 }
 
+/** The last list, for code outside React; empty until something read it. */
+export function readHubEnvironments(): ReadonlyArray<HubEnvironmentSummary> {
+  return poller.snapshot();
+}
+
+/** The list read afresh for code outside React, or the last one when the read fails. */
+export async function loadHubPlacementList(): Promise<{
+  readonly environments: ReadonlyArray<HubEnvironmentSummary>;
+  readonly sandboxesUnavailable: string | null;
+}> {
+  try {
+    const list = await fetchHubEnvironments();
+    return {
+      environments: list.environments,
+      sandboxesUnavailable: list.sandboxesUnavailable ?? null,
+    };
+  } catch {
+    return { environments: poller.snapshot(), sandboxesUnavailable: poller.sandboxesUnavailable() };
+  }
+}
+
 /** Whether the list was read yet, and whether the last read failed. */
 export function useHubEnvironmentsStatus(): HubEnvironmentsStatus {
   return useSyncExternalStore(poller.subscribe, poller.status, poller.status);

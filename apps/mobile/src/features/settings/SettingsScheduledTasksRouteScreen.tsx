@@ -58,6 +58,7 @@ import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { usePreparedConnection } from "../../state/session";
 import { buildModelOptions } from "../../lib/modelOptions";
 import { useProjects, useEnvironmentServerConfig } from "../../state/entities";
+import { useNewThreadServerConfig } from "../../state/hub-thread-config";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -692,7 +693,14 @@ function TaskForm({
     )
     .sort((left, right) => Number(right.pinnedAt != null) - Number(left.pinnedAt != null));
   const config = useEnvironmentServerConfig(environmentId);
-  const modelOptions = buildModelOptions(config, null, undefined, draft.projectId);
+  // A run starts a new Thread: on a Hub, the providers of the machine it will run on.
+  const modelConfig = useNewThreadServerConfig({
+    config,
+    environmentId,
+    project: projects.find((project) => project.id === draft.projectId) ?? null,
+    active: true,
+  });
+  const modelOptions = buildModelOptions(modelConfig, null, undefined, draft.projectId);
   // Existing webhook tasks keep the option so they can still switch to a timer.
   const webhookDenial = managedCapabilityDenial(config?.managedPolicy, "webhookTasks");
   const canOperate = useAtomValue(

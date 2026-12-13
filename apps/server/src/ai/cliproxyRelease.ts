@@ -38,6 +38,15 @@ export const PINNED_CLIPROXY_RELEASES: ReadonlyArray<PinnedCliproxyRelease> = [
       "darwin-arm64": "ea5bc14e874f422b0049ada5bcc0552636340fab0fac791d7dda6af4fe70fccf",
     },
   },
+  {
+    version: "8.1.23",
+    sha256: {
+      "linux-amd64": "b770b14006209ac1516d2c77e2557cad15a0afc098869ff50664e0e93429b2b4",
+      "linux-arm64": "656c74c77b85f3b1e67ac5d1c384e8fa4d2c4cbb3bdbf43db58b3cc0fdc062cf",
+      "darwin-amd64": "9dfebec66113bc611c247cf805aef5d5c62194475e16c016c83cf25cc2a17d2f",
+      "darwin-arm64": "f519c572bfaa06244e9ce9c2146255e6b628bd5f034138d8c983b2eb4b610619",
+    },
+  },
 ];
 
 /** The executable inside each archive. */

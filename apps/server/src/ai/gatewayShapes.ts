@@ -18,7 +18,13 @@ export type GatewayShape = "openai" | "anthropic" | "gemini";
 
 /** What a path of `/api/ai/*` is: a model list the Hub answers itself, or a call it proxies. */
 export type GatewayRoute =
-  | { readonly _tag: "models"; readonly shape: GatewayShape; readonly route: string }
+  | {
+      readonly _tag: "models";
+      readonly shape: GatewayShape;
+      readonly route: string;
+      /** One model asked for (`GET …/models/{id}`), else the whole list. */
+      readonly model: string | undefined;
+    }
   | {
       readonly _tag: "proxy";
       readonly shape: GatewayShape;
@@ -44,11 +50,17 @@ const BODY_ROUTES: Readonly<Record<string, { shape: GatewayShape; upstream: stri
   },
 };
 
+/** Each base URL the Hub shows, and that base without its version, as clients append `/models`. */
 const MODEL_ROUTES: Readonly<Record<string, GatewayShape>> = {
   "/openai/v1/models": "openai",
+  "/openai/models": "openai",
   "/anthropic/v1/models": "anthropic",
+  "/anthropic/models": "anthropic",
   "/gemini/v1beta/models": "gemini",
 };
+
+/** One model of a list: never forwarded upstream, only looked up in what the key may list. */
+const ONE_MODEL = /^(\/[a-z]+(?:\/v1|\/v1beta)?\/models)\/([A-Za-z0-9][A-Za-z0-9._@/-]{0,255})$/u;
 
 /** A Gemini model in the path: a plain name, never a prefix, an encoding or a dot segment. */
 const GEMINI_CALL =
@@ -70,7 +82,12 @@ export const matchGatewayRoute = (method: string, pathname: string): GatewayRout
   const models = MODEL_ROUTES[rest];
   if (models !== undefined) {
     return method === "GET"
-      ? { _tag: "models", shape: models, route: `${AI_GATEWAY_ROUTE_PREFIX}${rest}` }
+      ? {
+          _tag: "models",
+          shape: models,
+          route: `${AI_GATEWAY_ROUTE_PREFIX}${rest}`,
+          model: undefined,
+        }
       : { _tag: "method-not-allowed", shape: models };
   }
   const body = BODY_ROUTES[rest];
@@ -97,6 +114,18 @@ export const matchGatewayRoute = (method: string, pathname: string): GatewayRout
       pathModel: gemini[1]!,
       streams: action === "streamGenerateContent",
     };
+  }
+  const one = ONE_MODEL.exec(rest);
+  const oneShape = one === null ? undefined : MODEL_ROUTES[one[1]!];
+  if (one !== null && oneShape !== undefined) {
+    return method === "GET"
+      ? {
+          _tag: "models",
+          shape: oneShape,
+          route: `${AI_GATEWAY_ROUTE_PREFIX}${one[1]}/{model}`,
+          model: one[2]!,
+        }
+      : { _tag: "method-not-allowed", shape: oneShape };
   }
   return { _tag: "not-found", shape };
 };
@@ -351,35 +380,38 @@ export const FORWARDED_REQUEST_HEADERS: ReadonlyArray<string> = [
   "user-agent",
 ];
 
+/** One model in the client's shape, as its API's `GET …/models/{id}` answers. */
+export const modelBody = (shape: GatewayShape, id: string) => {
+  switch (shape) {
+    case "openai":
+      return { id, object: "model", created: 0, owned_by: "t3code" };
+    case "anthropic":
+      return { type: "model", id, display_name: id, created_at: "1970-01-01T00:00:00Z" };
+    case "gemini":
+      return {
+        name: `models/${id}`,
+        displayName: id,
+        supportedGenerationMethods: ["generateContent", "streamGenerateContent"],
+      };
+  }
+};
+
 /** A model list in the client's shape, plain names only (never another account's prefix). */
 export const modelListBody = (shape: GatewayShape, models: ReadonlyArray<string>) => {
   const sorted = [...new Set(models)].toSorted();
+  const data = sorted.map((id) => modelBody(shape, id));
   switch (shape) {
     case "openai":
-      return {
-        object: "list",
-        data: sorted.map((id) => ({ id, object: "model", created: 0, owned_by: "t3code" })),
-      };
+      return { object: "list", data };
     case "anthropic":
       return {
-        data: sorted.map((id) => ({
-          type: "model",
-          id,
-          display_name: id,
-          created_at: "1970-01-01T00:00:00Z",
-        })),
+        data,
         has_more: false,
         first_id: sorted[0] ?? null,
         last_id: sorted.at(-1) ?? null,
       };
     case "gemini":
-      return {
-        models: sorted.map((id) => ({
-          name: `models/${id}`,
-          displayName: id,
-          supportedGenerationMethods: ["generateContent", "streamGenerateContent"],
-        })),
-      };
+      return { models: data };
   }
 };
 

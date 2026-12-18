@@ -126,6 +126,9 @@ it.live.skipIf(!posix || platform === undefined)(
         ["/api/ai/openai/v1/models", "authorization"],
         ["/api/ai/anthropic/v1/models", "x-api-key"],
         ["/api/ai/gemini/v1beta/models", "x-goog-api-key"],
+        // Clients that add `/models` to the base URL the Hub shows.
+        ["/api/ai/openai/models", "authorization"],
+        ["/api/ai/anthropic/models", "x-api-key"],
       ] as const) {
         const listed = yield* call(setup, path, { key, keyHeader: header });
         assert.equal(listed.status, 200, path);
@@ -134,6 +137,30 @@ it.live.skipIf(!posix || platform === undefined)(
         assert.notInclude(listed.text, "deepseek-chat", path);
         assert.notInclude(listed.text, "claude-sonnet-*", path);
       }
+      // One model: what the list has; a model the key may not use is not found, as an unknown one.
+      for (const [path, header] of [
+        ["/api/ai/openai/v1/models", "authorization"],
+        ["/api/ai/openai/models", "authorization"],
+        ["/api/ai/anthropic/v1/models", "x-api-key"],
+        ["/api/ai/anthropic/models", "x-api-key"],
+        ["/api/ai/gemini/v1beta/models", "x-goog-api-key"],
+      ] as const) {
+        const one = yield* call(setup, `${path}/claude-sonnet-5-5`, { key, keyHeader: header });
+        assert.equal(one.status, 200, path);
+        assert.include(
+          ["claude-sonnet-5-5", "models/claude-sonnet-5-5"],
+          one.json!.id ?? one.json!.name,
+          path,
+        );
+        for (const hidden of ["claude-opus-5-5", "no-such-model"]) {
+          const refused = yield* call(setup, `${path}/${hidden}`, { key, keyHeader: header });
+          assert.equal(refused.status, 404, `${path}/${hidden}`);
+          assert.notInclude(refused.text, "claude-sonnet-5-5", path);
+        }
+      }
+      const noKey = yield* call(setup, "/api/ai/anthropic/models", {});
+      assert.equal(noKey.status, 401);
+      assert.equal(setup.upstream().length, before, "a model list reached an account");
       // «All models» lists Opus: the router serves it.
       const all = yield* keyWith(setup, ["*"]);
       const everything = yield* call(setup, "/api/ai/openai/v1/models", {

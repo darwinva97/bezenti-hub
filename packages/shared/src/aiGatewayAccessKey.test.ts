@@ -38,6 +38,8 @@ describe("accessKeySetup", () => {
     expect(setup.other).toContain("https://hub.example.com/api/ai/openai/v1");
     expect(setup.other).toContain("https://hub.example.com/api/ai/anthropic");
     expect(setup.other).toContain("https://hub.example.com/api/ai/gemini");
+    expect(setup.other).toContain("https://hub.example.com/api/ai/anthropic/v1/models");
+    expect(setup.other).toContain("https://hub.example.com/api/ai/gemini/v1beta/models");
     expect(setup.other).toContain(KEY);
   });
 

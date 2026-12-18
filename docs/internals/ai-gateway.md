@@ -327,6 +327,8 @@ rest, so any other door (ticket 06's relay included) reuses it.
   Each maps to one fixed CLIProxyAPI path; anything else under `/api/ai/` (its management API,
   `/v0`, dot segments, `%2F`, embeddings…) is 404 and reaches nothing. The model lists are answered
   by the Hub: plain names of what the key may use (the Thread's account, or every allowed one).
+  They also answer at `/api/ai/{openai,anthropic}/models` (clients that add `/models` to the base
+  URL) and per model at `…/models/<model>`, never forwarded: a model the key may not list is 404.
 - **Gateway keys** (`ai/AiGatewayKeys.ts`, migration 113 `ai_gateway_keys`): `t3gk_` + 32 random
   bytes, stored only as SHA-256, revocable. A **Thread key** is for (the Thread's turn owner, its
   Space, the Thread); `issueForThread` revokes the Thread's earlier keys (one per provider session,

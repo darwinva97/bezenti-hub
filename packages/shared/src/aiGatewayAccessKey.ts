@@ -113,6 +113,11 @@ export function accessKeySetup(
     `Anthropic-compatible base URL: ${hubOrigin}/api/ai/anthropic`,
     `Gemini base URL:               ${hubOrigin}/api/ai/gemini`,
     `API key:                       ${secret}`,
+    "",
+    "Model lists (GET, only what this key may use):",
+    `  OpenAI:    ${hubOrigin}/api/ai/openai/v1/models`,
+    `  Anthropic: ${hubOrigin}/api/ai/anthropic/v1/models`,
+    `  Gemini:    ${hubOrigin}/api/ai/gemini/v1beta/models`,
     ...(models.length === 0
       ? []
       : [`Models:                        ${[...new Set(models)].join(", ")}`]),

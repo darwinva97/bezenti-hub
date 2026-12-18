@@ -37,6 +37,7 @@ import {
   type GatewayRoute,
   type GatewayShape,
   type GatewayUsage,
+  modelBody,
   modelListBody,
   modelNotAllowedMessage,
   noQuotaMessage,
@@ -383,6 +384,16 @@ const make = Effect.fn("AiGatewayProxy.make")(function* (limits: AiGatewayProxyL
           allowedModels === null
             ? models.flat()
             : models.flat().filter((name) => accessKeyModelAllowed(allowedModels, name));
+        if (route.model !== undefined) {
+          // A model the key may not use is not found, exactly as one that does not exist.
+          return usable.includes(route.model)
+            ? ({
+                _tag: "json",
+                status: 200,
+                body: modelBody(shape, route.model),
+              } satisfies ProxyAnswer)
+            : refuse(shape, 404, "Not found.");
+        }
         return {
           _tag: "json",
           status: 200,

@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Bezenti Hub Browser Agent",
+  "version": "0.1.0",
+  "description": "An agent that operates the current tab with a Hub Access key or any OpenAI- or Anthropic-compatible provider.",
+  "minimum_chrome_version": "116",
+  "permissions": ["storage", "sidePanel", "activeTab", "scripting"],
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "background": { "service_worker": "src/background.js", "type": "module" },
+  "action": { "default_title": "Open the browser agent" },
+  "side_panel": { "default_path": "src/sidepanel.html" },
+  "options_ui": { "page": "src/options.html", "open_in_tab": true }
+}

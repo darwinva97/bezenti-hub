@@ -1,0 +1,44 @@
+body {
+  font:
+    14px/1.4 system-ui,
+    sans-serif;
+  margin: 16px;
+  color: #1f2328;
+}
+label {
+  display: block;
+  margin: 12px 0 4px;
+  font-weight: 600;
+}
+input,
+select,
+textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px;
+  font: inherit;
+}
+button {
+  margin: 12px 8px 0 0;
+  padding: 6px 12px;
+  font: inherit;
+}
+.note {
+  color: #59636e;
+  font-size: 12px;
+}
+.error {
+  color: #cf222e;
+}
+#log {
+  margin-top: 12px;
+  white-space: pre-wrap;
+}
+#log .tool {
+  color: #59636e;
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+}
+#log .say {
+  margin: 8px 0;
+}

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Browser agent settings</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <h1>Browser agent settings</h1>
+    <p class="note">
+      For a Bezenti Hub, copy the base URL and the key from Settings → Access keys → Other clients.
+      Any OpenAI- or Anthropic-compatible provider works too.
+    </p>
+    <form id="form">
+      <label for="shape">API</label>
+      <select id="shape">
+        <option value="anthropic">Anthropic (Messages)</option>
+        <option value="openai">OpenAI (Chat Completions)</option>
+      </select>
+      <label for="baseUrl">Base URL</label>
+      <input
+        id="baseUrl"
+        type="url"
+        required
+        placeholder="https://hub.example.com/api/ai/anthropic"
+      />
+      <label for="apiKey">Key</label>
+      <input id="apiKey" type="password" autocomplete="off" />
+      <p class="note">
+        Kept only in this browser's extension storage and sent only to the base URL.
+      </p>
+      <button type="submit">Save</button>
+      <button type="button" id="forget">Forget key</button>
+    </form>
+    <label for="model">Model</label>
+    <select id="model"></select>
+    <button type="button" id="fetch">Fetch models</button>
+    <p id="status" class="note"></p>
+    <script type="module" src="options.js"></script>
+  </body>
+</html>

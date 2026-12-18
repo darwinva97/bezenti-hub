@@ -59,9 +59,12 @@ usarse con una Access key del Hub.
 - Es un directorio nuevo sin dependencias del resto: borrarlo lo revierte. No hay migraciones ni
   rutas nuevas.
 
-## Preguntas abiertas
+## Decisiones
 
-1. ¿Vale `apps/browser-extension/` sin build ni workspace, o la queréis como paquete del monorepo
-   (TypeScript, lint y typecheck en CI)? Lo primero es más pequeño; lo segundo suma configuración.
-2. ¿Hace falta CORS para clientes que corren en una página web normal (no extensión)? Esta parte no
-   lo necesita, así que no lo añado salvo que lo pidáis.
+1. Directorio sin build ni workspace (`apps/browser-extension/`): no entra en el typecheck; las
+   pruebas de `provider.js` corren en el proyecto raíz de Vitest, y fmt y lint lo cubren como al
+   resto.
+2. Sin CORS en el gateway: la extensión no lo necesita. Se añade si un cliente de página web lo
+   pide.
+3. Sin el permiso `tabs`: Chrome oculta la URL de una pestaña en sitios sin acceso, así que la
+   tarea recuerda la última URL que leyó o abrió para saber qué sitio pedir.

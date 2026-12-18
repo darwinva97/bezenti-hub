@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Browser agent</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <p id="config" class="note"></p>
+    <div id="consent" hidden>
+      <p>
+        What the agent reads on a page is sent to the configured provider, and a page can try to
+        mislead it. Watch what it does and stop it if needed.
+      </p>
+      <button type="button" id="accept">I understand</button>
+    </div>
+    <div id="main" hidden>
+      <label for="task">Task for the current tab</label>
+      <textarea id="task" rows="4"></textarea>
+      <button type="button" id="run">Run</button>
+      <button type="button" id="stop" disabled>Stop</button>
+      <button type="button" id="allow" hidden></button>
+      <div id="log"></div>
+    </div>
+    <script type="module" src="sidepanel.js"></script>
+  </body>
+</html>

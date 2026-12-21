@@ -78,7 +78,7 @@ RUN apt-get update \
  && groupadd -g 1000 t3 \
  && useradd -u 1000 -g 1000 -d /home/t3 -m -s /usr/sbin/nologin t3
 
-# Las CLIs de Source control (gh, glab, tea), las mismas versiones fijadas que el Sandbox.
+# Las CLIs de Source control (gh, glab, gt), las mismas versiones fijadas que el Sandbox.
 COPY apps/server/sandbox-image/source-control-clis.sh apps/server/sandbox-image/source-control-clis.json /tmp/
 RUN sh /tmp/source-control-clis.sh && rm /tmp/source-control-clis.sh /tmp/source-control-clis.json
 

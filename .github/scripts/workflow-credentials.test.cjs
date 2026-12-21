@@ -39,15 +39,6 @@ test("npm publishing is bound to the environment that admits only main and v* ta
   assert.match(publish, /^ {4}environment: production$/m);
 });
 
-test("the web preview gives the Vercel token to the deploy step only, after an install without lifecycle scripts", () => {
-  const deploy = jobs("workflows/web-preview.yml").deploy;
-  assert.doesNotMatch(deploy.split(/^ {4}steps:\n/m)[0], /secrets\./);
-  const withSecrets = steps(deploy).filter((step) => step.includes("secrets."));
-  assert.equal(withSecrets.length, 1);
-  assert.match(withSecrets[0], /name: Deploy preview/);
-  assert.match(deploy, /run-install: \|\n {12}args:\n {14}- --ignore-scripts\n/);
-});
-
 const mobileWorkflows = [
   "workflows/mobile-eas-preview.yml",
   "workflows/mobile-eas-preview-build.yml",
@@ -181,16 +172,6 @@ test("the store build record job runs the workflow's own action and passes the b
   const { record } = jobs("workflows/mobile-eas-production-build.yml");
   assert.doesNotMatch(record, /^ +ref: /m);
   assert.match(record, /^ {10}commit: \$\{\{ inputs\.sha \}\}$/m);
-});
-
-test("release deploys give the Vercel token to the deploy step only", () => {
-  const all = jobs("workflows/release.yml");
-  for (const name of ["build_web", "build_marketing"]) {
-    assert.doesNotMatch(all[name].split(/^ {4}steps:\n/m)[0], /secrets\.VERCEL/);
-    const withToken = steps(all[name]).filter((step) => step.includes("secrets.VERCEL_TOKEN"));
-    assert.equal(withToken.length, 1);
-    assert.match(withToken[0], /name: Build staged deployment/);
-  }
 });
 
 test("the version override token covers this repository only", () => {

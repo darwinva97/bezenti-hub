@@ -122,7 +122,7 @@ function scrollResultIntoView(row: HTMLElement | null) {
 function SettingsSectionIcon({ item }: { item: SettingsSearchItem }) {
   const Icon = MODAL_SECTION_ICONS[item.modal][item.section];
   if (Icon === undefined) return null;
-  return <Icon className="size-4 shrink-0 text-(--sidebar-icon-color)" />;
+  return <Icon className="size-4 h-5 shrink-0 text-(--sidebar-icon-color)" />;
 }
 
 export function SettingsSidebarNav({ pathname }: { pathname: string }) {
@@ -215,6 +215,10 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
     if (modal !== null) preloadSettingsModal(modal);
   }, [modal]);
 
+  const preloadResult = (item: SettingsSearchItem) => {
+    preloadSettingsSection(item.modal, item.section);
+  };
+
   const preloadEntry = (entry: SettingsNavEntry) => {
     const [entryModal, section] = entry.key.split("/");
     if (section !== undefined) preloadSettingsSection(entryModal as SettingsModalId, section);
@@ -260,7 +264,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
 
   const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-    if (event.key === "Escape" && isSearching) {
+    if (event.key === "Escape" && (query || event.repeat)) {
       event.preventDefault();
       event.stopPropagation();
       clearSearch();
@@ -269,12 +273,18 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
     if (results.length === 0) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      setActiveResultIndex((activeResultIndex + 1) % results.length);
+      const next = (activeResultIndex + 1) % results.length;
+      setActiveResultIndex(next);
+      const result = results[next];
+      if (result) preloadResult(result);
       return;
     }
     if (event.key === "ArrowUp") {
       event.preventDefault();
-      setActiveResultIndex((activeResultIndex - 1 + results.length) % results.length);
+      const next = (activeResultIndex - 1 + results.length) % results.length;
+      setActiveResultIndex(next);
+      const result = results[next];
+      if (result) preloadResult(result);
       return;
     }
     if (event.key === "Enter") {
@@ -379,6 +389,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                       isActive={index === activeResultIndex}
                       className="h-auto min-h-10 items-start"
                       onMouseMove={() => setActiveResultIndex(index)}
+                      onPointerEnter={() => preloadResult(item)}
                       onClick={() => handleSearchResultClick(item)}
                     >
                       <SettingsSectionIcon item={item} />

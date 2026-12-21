@@ -1,55 +1,63 @@
-import { pipe } from "effect/Function";
 import {
-  SECRET_REQUEST_DEFAULT_PLACEHOLDER,
   secretRequestAnswerInput,
   secretRequestDisplay,
   secretRequestFailureMessage,
+  secretRequestInputs,
   secretRequestLink,
   secretRequestPrivacyNote,
   secretRequestReference,
   secretRequestSources,
   secretRequestTargetLabel,
+  secretRequestValue,
   secretRequestVaultNameProblem,
   secretRequestVaultValueProblem,
   type SecretRequestItem,
   type SecretRequestReply,
+  type SecretRequestSource,
 } from "@t3tools/client-runtime/secret-request";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type {
-  EnvironmentId,
-  OrchestrationV2ProjectedTurnItem,
-  SecretProviderId,
-  SecretRequestVaultTargets,
-  VaultGroupId,
+import {
+  AuthProvidersManageScope,
+  type EnvironmentId,
+  type OrchestrationV2ProjectedTurnItem,
+  type SecretProviderId,
+  type SecretRequestVaultTargets,
+  type VaultGroupId,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
+import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { View, type ColorValue } from "react-native";
 
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
+import { SecretTextInput } from "../../components/ui/SecretTextInput";
+import type { SecretTextInputHandle } from "../../components/ui/SecretTextInput.types";
 import { serverEnvironment } from "../../state/server";
+import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { Button } from "../../components/ui/Button";
+import { Chip } from "../../components/ui/Chip";
 import { ListToggleRow } from "../../components/ui/ListToggleRow";
 import { SecretValueInput } from "../vaults/SecretValueInput";
-import { Chip } from "../../components/ui/Chip";
 
 const LOCK_SYMBOL: AppSymbolName = { ios: "lock", android: "lock" };
 const PRIVATE_SYMBOL: AppSymbolName = { ios: "checkmark.shield", android: "lock" };
+const NO_SOURCES: ReadonlyArray<SecretRequestSource> = [];
 
 export function SecretRequestCard(props: {
   readonly environmentId: EnvironmentId;
   readonly projectedItem: OrchestrationV2ProjectedTurnItem;
   readonly iconColor: ColorValue;
 }) {
+  const m = useMessages();
   const { item, visibility } = props.projectedItem;
   if (item.type !== "secret_request") return null;
-  const display = secretRequestDisplay(item, visibility);
+  const display = secretRequestDisplay(item, visibility, m);
   if (display.kind === "pending") {
     return (
       <PendingSecretRequestForm
@@ -80,6 +88,8 @@ function PendingSecretRequestForm(props: {
   readonly item: SecretRequestItem;
   readonly iconColor: ColorValue;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const { item } = props;
   const answer = useAtomCommand(serverEnvironment.answerSecretRequest, {
     label: "answer secret request",
@@ -87,6 +97,25 @@ function PendingSecretRequestForm(props: {
     reportFailure: false,
     reportDefect: false,
   });
+  const inputs = secretRequestInputs(item, m);
+  const multiple = item.fields !== undefined;
+  const config = useAtomValue(serverEnvironment.configValueAtom(props.environmentId));
+  // The server accepts a reference answer only with this scope; without it the card is typed.
+  const canUseReferences = useEnvironmentScope(props.environmentId, AuthProvidersManageScope);
+  // A reference answers one value, so a card with fields is always typed.
+  const sources =
+    multiple || !canUseReferences
+      ? NO_SOURCES
+      : secretRequestSources(config, config?.settings.secretProviders ?? {}, m);
+  const [sourceId, setSourceId] = useState<SecretProviderId | null>(null);
+  const source = sources.find((candidate) => candidate.id === sourceId) ?? null;
+  const [values, setValues] = useState<Readonly<Record<string, string>>>({});
+  const [reference, setReference] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // Submit then a tap can both run before a re-render; this guard is synchronous.
+  const inFlight = useRef(false);
+  const inputRefs = useRef<Array<SecretTextInputHandle | null>>([]);
   // «Also save to Vault»: only the Vaults the Hub offers this User for this Thread (none for a
   // Member or a Guest). The Hub checks the choice again.
   const loadTargets = useAtomCommand(serverEnvironment.secretRequestVaultTargets, {
@@ -118,21 +147,13 @@ function PendingSecretRequestForm(props: {
   useEffect(() => {
     askTargets();
   }, []);
-  const config = useAtomValue(serverEnvironment.configValueAtom(props.environmentId));
-  const sources = secretRequestSources(config, config?.settings.secretProviders ?? {});
-  const [sourceId, setSourceId] = useState<SecretProviderId | null>(null);
-  const source = sources.find((candidate) => candidate.id === sourceId) ?? null;
-  const [secret, setSecret] = useState("");
-  const [reference, setReference] = useState("");
-  // A reference names where the secret lives; only a pasted value can also go to a Vault.
-  const vaultSave = source === null && saveToVault;
+  // A reference names where the secret lives, and a card with fields saves several values; only
+  // one pasted value can also go to a Vault.
+  const vaultSave = source === null && !multiple && saveToVault;
   const saveProblem = vaultSave
-    ? (secretRequestVaultNameProblem(vaultName) ?? secretRequestVaultValueProblem(secret))
+    ? (secretRequestVaultNameProblem(vaultName) ??
+      secretRequestVaultValueProblem(secretRequestValue(values, inputs[0]?.key ?? "")))
     : null;
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  // Submit then a tap can both run before a re-render; this guard is synchronous.
-  const inFlight = useRef(false);
 
   const send = async (reply: SecretRequestReply) => {
     const input = secretRequestAnswerInput(item, reply);
@@ -140,26 +161,30 @@ function PendingSecretRequestForm(props: {
     inFlight.current = true;
     setSubmitting(true);
     setError(null);
+    // iOS offers to save a masked field that leaves the screen with text in it as a login
+    // password, so the card is emptied before it closes; a failed answer puts the values back.
+    const typed = reply.type === "save" ? reply.values : values;
+    setValues({});
     const result = await answer({ environmentId: props.environmentId, input }).finally(() => {
       inFlight.current = false;
       setSubmitting(false);
     });
     if (result._tag === "Success") {
-      setSecret("");
       setReference("");
       return;
     }
+    setValues(typed);
     if (!isAtomCommandInterrupted(result)) {
-      pipe(squashAtomCommandFailure(result), secretRequestFailureMessage, setError);
+      setError(secretRequestFailureMessage(squashAtomCommandFailure(result), m));
     }
   };
-  const save = () => {
+  const save = (typed: Readonly<Record<string, string>>) => {
     if (source === null) {
       if (vaultSave && (vaultId === null || saveProblem !== null)) return;
       void send(
         vaultSave && vaultId !== null
-          ? { type: "save", secret, saveToVault: { vaultId, name: vaultName } }
-          : { type: "save", secret },
+          ? { type: "save", values: typed, saveToVault: { vaultId, name: vaultName } }
+          : { type: "save", values: typed },
       );
     } else if (secretRequestReference(source, reference) === undefined) {
       setError(source.invalidReferenceMessage);
@@ -167,7 +192,10 @@ function PendingSecretRequestForm(props: {
       void send({ type: "reference", source, reference });
     }
   };
-  const draft = source === null ? secret : reference;
+  const canSave =
+    source === null
+      ? secretRequestAnswerInput(item, { type: "save", values }) !== null
+      : reference.trim().length > 0;
   const link = secretRequestLink(item);
 
   return (
@@ -183,7 +211,7 @@ function PendingSecretRequestForm(props: {
       {link !== null ? (
         <View className="gap-1.5">
           <Button
-            label={`Open ${link.host}`}
+            label={gt("Open {host}", { host: link.host })}
             tone="secondary"
             fullWidth
             onPress={() => void tryOpenExternalUrl(link.href, "secret-request")}
@@ -199,7 +227,7 @@ function PendingSecretRequestForm(props: {
       {sources.length > 0 ? (
         <View className="flex-row flex-wrap gap-2">
           <Chip
-            label="Value"
+            label={gt("Value", { $context: "noun, enter the secret value directly" })}
             size="small"
             selected={source === null}
             disabled={submitting}
@@ -223,20 +251,20 @@ function PendingSecretRequestForm(props: {
           ))}
         </View>
       ) : null}
-      {source === null ? (
+      {source === null && !multiple ? (
         <>
           <SecretValueInput
             accessibilityLabel={item.label}
-            placeholder={item.placeholder ?? SECRET_REQUEST_DEFAULT_PLACEHOLDER}
-            value={secret}
-            onChangeText={setSecret}
+            placeholder={inputs[0]?.placeholder ?? ""}
+            value={secretRequestValue(values, inputs[0]?.key ?? "")}
+            onChangeText={(value) => setValues({ [inputs[0]?.key ?? ""]: value })}
             editable={!submitting}
-            onSubmitEditing={save}
+            onSubmitEditing={() => save(values)}
           />
           {targets.length === 0 ? null : (
             <View className="gap-2">
               <ListToggleRow
-                label="Also save to Vault"
+                label={gt("Also save to Vault")}
                 value={saveToVault}
                 disabled={submitting}
                 onValueChange={setSaveToVault}
@@ -247,7 +275,7 @@ function PendingSecretRequestForm(props: {
                     <Button
                       key={target.id}
                       label={secretRequestTargetLabel(target)}
-                      accessibilityLabel={`Vault ${target.name}`}
+                      accessibilityLabel={gt("Vault {name}", { name: target.name })}
                       tone={target.id === vaultId ? "primary" : "secondary"}
                       size="compact"
                       disabled={submitting}
@@ -255,7 +283,7 @@ function PendingSecretRequestForm(props: {
                     />
                   ))}
                   <TextInput
-                    accessibilityLabel="Secret name"
+                    accessibilityLabel={gt("Secret name")}
                     placeholder="NAME"
                     value={vaultName}
                     onChangeText={(text) => setVaultName(text.toUpperCase())}
@@ -272,17 +300,55 @@ function PendingSecretRequestForm(props: {
                     }
                   >
                     {saveProblem ??
-                      `Threads that receive this Vault get it as ${vaultName.trim()}.`}
+                      gt("Threads that receive this Vault get it as {name}.", {
+                        name: vaultName.trim(),
+                      })}
                   </Text>
                 </View>
               ) : null}
             </View>
           )}
         </>
+      ) : source === null ? (
+        inputs.map((input, index) => {
+          const last = index === inputs.length - 1;
+          const field = (
+            <SecretTextInput
+              key={input.key}
+              // A single input is labelled by the card title.
+              accessibilityLabel={multiple ? input.label : item.label}
+              secret={input.secret}
+              onMount={(handle) => {
+                inputRefs.current[index] = handle;
+              }}
+              placeholder={input.placeholder}
+              value={secretRequestValue(values, input.key)}
+              onChangeText={(value) => setValues((current) => ({ ...current, [input.key]: value }))}
+              editable={!submitting}
+              returnKeyType={last ? "done" : "next"}
+              onSubmitEditing={(value) =>
+                last
+                  ? save({ ...values, [input.key]: value })
+                  : inputRefs.current[index + 1]?.focus()
+              }
+            />
+          );
+          return multiple ? (
+            <View key={input.key} className="gap-1.5">
+              <Text className="font-t3-medium text-sm text-foreground-muted">{input.label}</Text>
+              {field}
+            </View>
+          ) : (
+            field
+          );
+        })
       ) : (
         <TextInput
           key={source.id}
-          accessibilityLabel={`${item.label} reference in ${source.label}`}
+          accessibilityLabel={gt("{label} reference in {source}", {
+            label: item.label,
+            source: source.label,
+          })}
           placeholder={source.referencePlaceholder}
           value={reference}
           onChangeText={(next) => {
@@ -297,7 +363,7 @@ function PendingSecretRequestForm(props: {
           importantForAutofill="no"
           spellCheck={false}
           returnKeyType="done"
-          onSubmitEditing={save}
+          onSubmitEditing={() => save(values)}
         />
       )}
       {error !== null ? (
@@ -310,11 +376,11 @@ function PendingSecretRequestForm(props: {
         </Text>
       ) : null}
       <Button
-        label="Save securely"
+        label={gt("Save securely")}
         tone="primary"
         fullWidth
-        disabled={submitting || draft.trim().length === 0 || saveProblem !== null}
-        onPress={save}
+        disabled={submitting || !canSave || saveProblem !== null}
+        onPress={() => save(values)}
       />
       <View className="flex-row items-center justify-between gap-2">
         <View className="flex-1 flex-row items-center gap-1.5">
@@ -325,11 +391,11 @@ function PendingSecretRequestForm(props: {
             type="monochrome"
           />
           <Text className="flex-1 font-sans text-xs text-foreground-muted">
-            {secretRequestPrivacyNote(item)}
+            {secretRequestPrivacyNote(item, m)}
           </Text>
         </View>
         <Button
-          label="Decline"
+          label={gt("Decline", { $context: "verb, refuses the secret request" })}
           tone="text"
           disabled={submitting}
           onPress={() => void send({ type: "decline" })}

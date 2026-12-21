@@ -1,4 +1,6 @@
 import type { ThreadContextRecord } from "@t3tools/contracts";
+import { msg } from "gt-react";
+import { m, type MessageResolver } from "../../i18n/messages";
 import { collectInlineContextIds } from "../../lib/composerContextReferences";
 import type { ComposerThreadDraftState } from "../../composerDraftStore";
 
@@ -58,22 +60,25 @@ export function multipleModelSendBlock(input: {
 }
 
 /** Why a message sent over pending approvals did not go out, or null to stop quietly. */
-export function approvalRedirectNotice(input: {
-  readonly draftChanged: boolean;
-  readonly declined: boolean;
-  readonly approvalResponding: boolean;
-  readonly approvalArrived: boolean;
-}): string | null {
+export function approvalRedirectNotice(
+  input: {
+    readonly draftChanged: boolean;
+    readonly declined: boolean;
+    readonly approvalResponding: boolean;
+    readonly approvalArrived: boolean;
+  },
+  resolve: MessageResolver = m,
+): string | null {
   if (input.draftChanged) {
     return input.declined
-      ? "Approval declined. Your message changed, so it wasn't sent."
-      : "Your message changed, so it wasn't sent.";
+      ? resolve(msg("Approval declined. Your message changed, so it wasn't sent."))
+      : resolve(msg("Your message changed, so it wasn't sent."));
   }
   if (input.approvalResponding) {
-    return "An approval is already being answered, so your message wasn't sent.";
+    return resolve(msg("An approval is already being answered, so your message wasn't sent."));
   }
   if (input.declined && input.approvalArrived) {
-    return "Another approval arrived, so your message wasn't sent.";
+    return resolve(msg("Another approval arrived, so your message wasn't sent."));
   }
   return null;
 }

@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { useGT, useMessages } from "gt-react-native";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
@@ -36,7 +37,8 @@ type AgentTiming = Pick<OrchestrationV2Subagent, "status" | "startedAt" | "compl
 function SubagentElapsed({ agents }: { readonly agents: ReadonlyArray<AgentTiming> }) {
   const live = agents.some((agent) => isActiveSubagentStatus(agent.status));
   const nowMs = useVisibleSecondClock(live);
-  const elapsed = subagentCardElapsed(agents, nowMs);
+  const messages = useMessages();
+  const elapsed = subagentCardElapsed(agents, nowMs, messages);
   return elapsed ? (
     <Text className="shrink-0 text-xs tabular-nums text-foreground-muted">{elapsed}</Text>
   ) : null;
@@ -102,6 +104,8 @@ export function ThreadSubagentGroup(props: {
   readonly iconSubtleColor: ColorValue;
   readonly onToggleRow: (rowId: string, anchorKey: string) => void;
 }) {
+  const gt = useGT();
+  const messages = useMessages();
   const config = useAtomValue(serverEnvironment.configValueAtom(props.environmentId));
   const navigation = useNavigation();
   const openInspector = useOpenThreadInspector();
@@ -127,15 +131,20 @@ export function ThreadSubagentGroup(props: {
     };
   });
   const grouped = agents.length > 1;
-  const label = `${agents.length} subagents`;
-  const summary = summarizeSubagentStatuses(agents.map((agent) => agent.status));
+  const label = gt("{count, plural, one {{count} subagent} other {{count} subagents}}", {
+    count: agents.length,
+  });
+  const summary = summarizeSubagentStatuses(
+    agents.map((agent) => agent.status),
+    messages,
+  );
   const expanded = props.expandedRows[props.anchorKey] ?? false;
   return (
     <WorkLogBlock>
       {grouped ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`${label}, ${summary}`}
+          accessibilityLabel={gt("{label}, {summary}", { label, summary })}
           accessibilityState={{ expanded }}
           onPress={() => props.onToggleRow(props.anchorKey, props.anchorKey)}
           className="min-h-14 flex-row items-center gap-3 rounded-lg py-2 active:bg-subtle"
@@ -187,7 +196,7 @@ export function ThreadSubagentGroup(props: {
                 accessible
                 accessibilityRole={target === null ? undefined : "link"}
                 accessibilityHint={
-                  target !== null ? "Opens this agent's thread" : "Provider-managed agent"
+                  target !== null ? gt("Opens this agent's thread") : gt("Provider-managed agent")
                 }
                 disabled={target === null}
                 onPress={() => {

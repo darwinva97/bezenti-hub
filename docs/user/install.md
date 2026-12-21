@@ -54,7 +54,7 @@ To try T3 Code once without installing it, run `npx t3@latest` instead (needs
 Node.js for `npx`). It offers to install the `t3` command first. If you say no,
 it asks again at the next minor release, and `npx t3 install` installs it later.
 `npx t3` always runs the version npm picked, even when a `t3` is installed. On
-the nightly train, run your installed `t3` (for example `t3 connect`), not
+the nightly train, run your installed `t3` (for example `t3 serve`), not
 `npx t3`, which runs the latest stable release.
 
 ### Intel Macs
@@ -197,18 +197,19 @@ and enable the provider you want. Installation, login, and configuration belong
 to that environment's machine, even when you connect from a phone or another
 computer.
 
-| Provider    | Install and authenticate                                                                                                                                     |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Codex       | [Connect with ChatGPT](./providers-codex.md#connect-with-chatgpt), or install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`.    |
-| Claude      | Install [Claude Code](https://claude.com/product/claude-code), then run `claude auth login`.                                                                 |
-| Cursor      | Install [Cursor CLI](https://cursor.com/cli), then run `agent login`.                                                                                        |
-| Grok Build  | Install [Grok Build CLI](https://x.ai/cli), then run `grok login`.                                                                                           |
-| Kiro        | Install [Kiro CLI](https://kiro.dev/docs/cli/), then run `kiro-cli login`.                                                                                   |
-| OpenCode    | Install [OpenCode](https://opencode.ai), then run `opencode auth login`.                                                                                     |
-| Antigravity | Install and sign in with Google from T3 Code's provider settings.                                                                                            |
-| Pi          | Install [Pi](./providers-pi.md#set-up-pi) with Node.js 22.19 or newer, then run `pi` and `/login`.                                                           |
-| Muse Code   | Install [Muse Code](https://dev.meta.ai/docs/muse-code) on the server, run `muse login`, then enable it in User settings → Machines → ‹machine› → Providers. |
-| fx          | Install [fx](https://fx.sh) with `curl -fsSL https://fx.sh/setup.sh \| bash`, then run `fx login`.                                                           |
+| Provider     | Install and authenticate                                                                                                                                     |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Codex        | [Connect with ChatGPT](./providers-codex.md#connect-with-chatgpt), or install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`.    |
+| Claude       | Install [Claude Code](https://claude.com/product/claude-code), then run `claude auth login`.                                                                 |
+| Cursor       | Sign in from provider settings, or install [Cursor CLI](https://cursor.com/cli) and run `agent login`.                                                       |
+| Grok Build   | Install [Grok Build CLI](https://x.ai/cli), then run `grok login`.                                                                                           |
+| Kiro         | Install [Kiro CLI](https://kiro.dev/docs/cli/), then run `kiro-cli login`.                                                                                   |
+| OpenCode     | Install [OpenCode](https://opencode.ai), then run `opencode auth login`.                                                                                     |
+| Antigravity  | Install and sign in with Google from T3 Code's provider settings.                                                                                            |
+| Pi           | Install [Pi](./providers-pi.md#set-up-pi) with Node.js 22.19 or newer, then run `pi` and `/login`.                                                           |
+| Muse Code    | Install [Muse Code](https://dev.meta.ai/docs/muse-code) on the server, run `muse login`, then enable it in User settings → Machines → ‹machine› → Providers. |
+| fx           | Install [fx](https://fx.sh) with `curl -fsSL https://fx.sh/setup.sh \| bash`, then run `fx login`.                                                           |
+| ACP Registry | Add GitHub Copilot and other agents in User settings → Machines → ‹machine› → Providers → **Add provider → Show more** ([ACP](./providers-acp.md)).          |
 
 Provider CLIs must be on the server's `PATH`. If T3 Code cannot find one, set its
 **Binary path** in provider settings, especially when using a version manager.
@@ -238,7 +239,7 @@ npm release; update Claude installed with Chocolatey through Chocolatey.
 
 The managed runtimes for Antigravity and for Codex connected through ChatGPT
 first install the release T3 Code tested. When T3 Code finds a newer compatible
-release, their setup in **Settings → Providers** offers an update.
+release, their setup in **User settings → Machines → ‹machine› → Providers** offers an update.
 
 Add another provider instance for a separate account or configuration. Each
 instance can have its own environment variables, such as API keys or a custom
@@ -329,7 +330,7 @@ Keep them in your launcher or service configuration to retain them across
 updates, then restart the server. For systemd, add
 `Environment=T3CODE_CODEX_PROBE_TIMEOUT_MS=60000` under `[Service]` in a service
 override, reload systemd, and restart the service. Provider instances can also
-set their own overrides in Settings → Providers.
+set their own overrides in User settings → Machines → ‹machine› → Providers.
 
 Each variable extends that provider's readiness-probe deadlines; a phase whose
 default is already longer keeps its default. Providers with several phases can

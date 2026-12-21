@@ -1,3 +1,4 @@
+import { useGT } from "gt-react-native";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import * as Haptics from "expo-haptics";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
@@ -12,7 +13,11 @@ import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { AppText as Text, AppTextInput, type AppTextInputProps } from "../../components/ui/AppText";
 import { parsePairingUrl } from "./pairing";
 import { pairEnvironment, signInToHub } from "../../state/use-remote-environment-registry";
-import { autoConnectReport, devAutoConnectAttemptAtom } from "./devAutoConnect";
+import {
+  autoConnectReport,
+  devAutoConnectAttemptAtom,
+  pairingLinksAllowed,
+} from "./devAutoConnect";
 import { leaveSettingsPage } from "../settings/settings-navigation";
 import { workspaceHasColumns } from "../layout/workspace/workspace-selection-store";
 
@@ -27,8 +32,8 @@ export function ConnectionsNewRouteScreen({
   route,
 }: StaticScreenProps<ConnectionsNewRouteParams | undefined>) {
   const params = route.params ?? {};
-  // Dev-only prefill prevents production links from supplying an attacker-chosen host and token.
-  const routePairingUrl = __DEV__ ? (params.pairingUrl?.trim() ?? "") : "";
+  // Store builds ignore the prefill so a link can never supply an attacker-chosen host and token.
+  const routePairingUrl = pairingLinksAllowed() ? (params.pairingUrl?.trim() ?? "") : "";
   // A new prefill link replaces whatever the form held.
   return (
     <PairingForm
@@ -46,6 +51,7 @@ function PairingForm({
   readonly routePairingUrl: string;
   readonly routeFor: EnvironmentId | undefined;
 }) {
+  const gt = useGT();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   // A dev link prefills the address; its pairing code still pairs in a development build.
@@ -99,9 +105,13 @@ function PairingForm({
 
   const handleSubmit = async () => {
     const address = addressInput.trim();
-    // This app signs in to its Hub. Only a development build still pairs, from the dev link that
-    // prefilled the form, so test runs can connect a local Hub without a browser.
-    if (__DEV__ && address === routePairingUrl && parsePairingUrl(address).code !== "") {
+    // This app signs in to its Hub. Only a build that allows pairing links still pairs, from the
+    // link that prefilled the form, so test runs can connect a local Hub without a browser.
+    if (
+      pairingLinksAllowed() &&
+      address === routePairingUrl &&
+      parsePairingUrl(address).code !== ""
+    ) {
       await pair(address);
       return;
     }
@@ -118,10 +128,10 @@ function PairingForm({
 
   return (
     <SettingsScreen
-      title="Add a Hub"
+      title={gt("Add a Hub")}
       actions={[
         {
-          accessibilityLabel: connecting ? "Signing in" : "Sign in",
+          accessibilityLabel: connecting ? gt("Signing in") : gt("Sign in"),
           loading: connecting,
           icon: "checkmark",
           tintColor: headerIconColor,
@@ -138,10 +148,10 @@ function PairingForm({
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         className="flex-1"
-        contentInset={{ bottom: Math.max(insets.bottom, 18) + 18 }}
         contentContainerStyle={{
           paddingHorizontal: 16,
           paddingTop: 4,
+          paddingBottom: Math.max(insets.bottom, 18) + 18,
         }}
       >
         <View collapsable={false} className="gap-6.5">
@@ -154,7 +164,7 @@ function PairingForm({
               )}
             >
               <PairingInputRow
-                label="Hub"
+                label={gt("Hub")}
                 keyboardType="url"
                 placeholder="hub.example.com"
                 returnKeyType="go"
@@ -173,7 +183,9 @@ function PairingForm({
               )}
             >
               {pairingConnectionError ??
-                "Enter your Hub's address. You sign in with your passkey or password in the browser, then come back here."}
+                gt(
+                  "Enter your Hub's address. You sign in with your passkey or password in the browser, then come back here.",
+                )}
             </Text>
           </View>
         </View>
@@ -189,7 +201,7 @@ function PairingInputRow({
   readonly label: string;
 }) {
   return (
-    <View collapsable={false} className="h-13 flex-row items-center gap-3 px-4">
+    <View collapsable={false} className="min-h-[48px] flex-row items-center gap-3 px-4">
       <Text
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
@@ -202,7 +214,8 @@ function PairingInputRow({
         accessibilityLabel={label}
         autoCapitalize="none"
         autoCorrect={false}
-        className="min-h-0 flex-1 rounded-none border-0 bg-transparent p-0 text-base leading-[23px]"
+        textAlignVertical="center"
+        className="min-h-[48px] flex-1 self-stretch rounded-none border-0 bg-transparent p-0 text-base leading-[23px]"
       />
     </View>
   );

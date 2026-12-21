@@ -33,5 +33,5 @@ T3 Code devcontainer
                         prints (the bare forwarded port will not authenticate)
   cp .env.example .env  optional build settings
 
-Details: docs/internals/devcontainer.md
+Details: docs/operations/01_devcontainer.md
 EOF

@@ -6,16 +6,20 @@ import {
   probeSourceControlProvider,
   refineUnknownRemoteProvider,
 } from "@t3tools/source-control-core/server/discovery";
-import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
+import { DEFAULT_SERVER_SETTINGS, VcsProcessSpawnError } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import { processOutput } from "@t3tools/source-control-testing/TestSourceControlHost";
-import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as PlatformError from "effect/PlatformError";
 import { ChildProcessSpawner } from "effect/process";
 
 import * as GitLabSourceControlProvider from "./GitLabSourceControlProvider.ts";
+
+const onPath = (command: string) => `/usr/bin/${command}`;
 
 it("reads the account from glab output without status marks", () => {
   const auth = GitLabSourceControlProvider.discovery.parseAuth(
@@ -62,6 +66,56 @@ ${defaultHostOnly}`;
   ),
 );
 
+// Discovery sweeps every integration on a timer; a CLI that is not installed should cost one spawn.
+it.effect("does not run the auth command when glab is not installed", () =>
+  Effect.gen(function* () {
+    const spawned: Array<string> = [];
+    const item = yield* probeSourceControlProvider({
+      spec: GitLabSourceControlProvider.discovery,
+      cwd: "/repo",
+      process: {
+        run: ({ operation, command, args, cwd }) => {
+          spawned.push([command, ...args].join(" "));
+          return Effect.fail(
+            new VcsProcessSpawnError({
+              operation,
+              command,
+              cwd,
+              cause: PlatformError.systemError({
+                _tag: "NotFound",
+                module: "ChildProcess",
+                method: "spawn",
+                pathOrDescriptor: command,
+              }),
+            }),
+          );
+        },
+      },
+    });
+    assert.strictEqual(item.status, "missing");
+    assert.deepStrictEqual(spawned, ["glab --version"]);
+  }).pipe(Effect.provideService(SpawnExecutableResolution, onPath)),
+);
+
+it.effect("spawns nothing for a glab that is not on PATH", () =>
+  Effect.gen(function* () {
+    const spawned: Array<string> = [];
+    const item = yield* probeSourceControlProvider({
+      spec: GitLabSourceControlProvider.discovery,
+      cwd: "/repo",
+      process: {
+        run: ({ command, args }) => {
+          spawned.push([command, ...args].join(" "));
+          return Effect.succeed(processOutput("glab 1.124.0\n"));
+        },
+      },
+    });
+    assert.strictEqual(item.status, "missing");
+    assert.strictEqual(item.auth.status, "unknown");
+    assert.deepStrictEqual(spawned, []);
+  }).pipe(Effect.provideService(SpawnExecutableResolution, () => undefined)),
+);
+
 it.effect("skips --all when the current glab host is signed in", () =>
   Effect.gen(function* () {
     const asked: Array<ReadonlyArray<string>> = [];
@@ -83,7 +137,7 @@ it.effect("skips --all when the current glab host is signed in", () =>
     });
     assert.strictEqual(item.auth.status, "authenticated");
     assert.isFalse(asked.some((args) => args.includes("--all")));
-  }),
+  }).pipe(Effect.provideService(SpawnExecutableResolution, onPath)),
 );
 
 it.effect("keeps glab's own sign-out detail when glab predates --all", () =>
@@ -113,7 +167,48 @@ it.effect("keeps glab's own sign-out detail when glab predates --all", () =>
       item.auth.detail,
       Option.some("No GitLab instances have been authenticated with glab."),
     );
-  }),
+  }).pipe(Effect.provideService(SpawnExecutableResolution, onPath)),
+);
+
+it.effect("sends the environment token only to glab's default host while probing", () =>
+  Effect.gen(function* () {
+    const withheld = { GITLAB_TOKEN: "", GITLAB_ACCESS_TOKEN: "", OAUTH_TOKEN: "" };
+    const probes: Array<readonly [string, unknown]> = [];
+    const process: Parameters<typeof probeSourceControlProvider>[0]["process"] = {
+      run: ({ args, env }) => {
+        if (args[0] !== "--version") probes.push([args.join(" "), env]);
+        return Effect.succeed(
+          processOutput("", {
+            stderr: "No GitLab instances have been authenticated with glab.\n",
+            exitCode: ChildProcessSpawner.ExitCode(1),
+          }),
+        );
+      },
+    };
+    const remoteUrl = "https://self-hosted.example.test/group/project.git";
+    const remote = parseGitRemoteHost(remoteUrl);
+    assert.ok(remote);
+    yield* probeSourceControlProvider({
+      spec: GitLabSourceControlProvider.discovery,
+      cwd: "/repo",
+      process,
+    });
+    yield* refineUnknownRemoteProvider({
+      specs: [GitLabSourceControlProvider.discovery],
+      cwd: "/repo",
+      context: { provider: unknownRemoteProvider(remote), remoteName: "origin", remoteUrl },
+      process,
+    });
+    assert.deepStrictEqual(probes, [
+      ["auth status", withheld],
+      ["auth status --all", withheld],
+      ["auth status --hostname gitlab.com", {}],
+      ["auth status --hostname self-hosted.example.test", withheld],
+    ]);
+  }).pipe(
+    Effect.provideService(HostProcess.Environment, { GITLAB_TOKEN: "default-host-token" }),
+    Effect.provideService(SpawnExecutableResolution, onPath),
+  ),
 );
 
 it.effect.each([
@@ -191,6 +286,7 @@ it.effect("reports the GitLab token saved in Settings without showing it", () =>
       GITLAB_TOKEN: token,
     });
   }).pipe(
+    Effect.provideService(SpawnExecutableResolution, onPath),
     Effect.provide(
       TestSourceControlHost.layer({
         settings: {

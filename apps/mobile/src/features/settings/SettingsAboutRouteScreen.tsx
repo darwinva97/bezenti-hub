@@ -1,3 +1,4 @@
+import { T, useGT } from "gt-react-native";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import * as Application from "expo-application";
 import Constants from "expo-constants";
@@ -12,10 +13,11 @@ import { SettingsScreen } from "./components/SettingsScreen";
 import { LEGAL_URL } from "./lib/legal-document-url";
 
 export function SettingsAboutRouteScreen() {
+  const gt = useGT();
   const insets = useSafeAreaInsets();
 
   return (
-    <SettingsScreen title="About">
+    <SettingsScreen title={gt("About")}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         showsVerticalScrollIndicator={false}
@@ -30,6 +32,7 @@ export function SettingsAboutRouteScreen() {
 }
 
 function AppSettingsSection() {
+  const gt = useGT();
   const version = Constants.expoConfig?.version ?? "0.0.0";
   // Match app.config.ts's production fallback to avoid mislabeling builds as development.
   const variant = (Constants.expoConfig?.extra?.appVariant as string | undefined) ?? "production";
@@ -40,16 +43,20 @@ function AppSettingsSection() {
   const versionLabel = variantLabel ? `${versionWithBuild} · ${variantLabel}` : versionWithBuild;
 
   return (
-    <SettingsSection title="App">
-      <SettingsRow icon="internaldrive" label="Client Storage" target="SettingsClientStorage" />
-      <SettingsRow icon="stethoscope" label="Diagnostics" target="SettingsDiagnostics" />
+    <SettingsSection title={gt("App", { $context: "settings section about this mobile app" })}>
+      <SettingsRow
+        icon="internaldrive"
+        label={gt("Client Storage")}
+        target="SettingsClientStorage"
+      />
+      <SettingsRow icon="stethoscope" label={gt("Diagnostics")} target="SettingsDiagnostics" />
       <SettingsRow
         icon="doc.on.doc"
-        label="Open source licenses"
+        label={gt("Open source licenses")}
         target="SettingsOpenSourceLicenses"
       />
       {LEGAL_URL === null ? null : (
-        <SettingsRow icon="doc.text" label="Legal" fullScreenTarget="SettingsLegal" />
+        <SettingsRow icon="doc.text" label={gt("Legal")} fullScreenTarget="SettingsLegal" />
       )}
       <View className="flex-row items-center gap-4 p-4">
         <SymbolView
@@ -59,7 +66,9 @@ function AppSettingsSection() {
           type="monochrome"
           weight="regular"
         />
-        <Text className="flex-1 text-lg text-foreground">Version</Text>
+        <Text className="flex-1 text-lg text-foreground">
+          <T>Version</T>
+        </Text>
         <Text className="text-lg text-foreground-muted">{versionLabel}</Text>
       </View>
     </SettingsSection>

@@ -6,8 +6,9 @@ import {
 } from "@t3tools/contracts";
 import { UNKNOWN_SOURCE_CONTROL_CLIENT } from "@t3tools/client-runtime/source-control-clients";
 import * as Schema from "effect/Schema";
+import { decodeMsg } from "gt-react";
 
-import { findSettingsSection, isSettingsSectionVisible } from "./settingsModals";
+import { findSettingsSection } from "./settingsModals";
 import {
   filterAvailableSettingsSearchItems,
   getSettingsSearchTargetScope,
@@ -19,11 +20,6 @@ import {
   sourceControlHostSettingsSearchId,
   type SettingsSearchItem,
 } from "./settingsSearch";
-
-vi.mock("~/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("~/env")>()),
-  isSecretsFeatureEnabled: false,
-}));
 
 const ITEMS: ReadonlyArray<SettingsSearchItem> = [
   {
@@ -82,21 +78,35 @@ describe("searchSettings", () => {
     }
   });
 
-  it("puts secret providers in Platform, out of nav and search while the secrets feature is off", () => {
+  it("puts secret providers in Platform, in search only when an environment enables them", () => {
     expect(SETTINGS_SEARCH_ITEMS.find((item) => item.id === "secret-providers")).toMatchObject({
       modal: "platform",
       section: "secret-providers",
     });
-    expect(searchSettings("1password").map((item) => item.id)).not.toContain("secret-providers");
-    const section = findSettingsSection("platform", "secret-providers");
-    expect(section).toBeDefined();
-    expect(
-      isSettingsSectionVisible("platform", section!, {
-        isOwner: true,
-        isDesktop: false,
-        hasUser: true,
-      }),
-    ).toBe(false);
+    expect(findSettingsSection("platform", "secret-providers")).toBeDefined();
+    const availability = {
+      hasEnvironment: true,
+      hasProviderSettingsEnvironment: true,
+      canManageLocalBackend: false,
+      isWslSettingsRowVisible: false,
+      hasThreadAutoSettlement: false,
+    };
+    for (const enabled of [false, true]) {
+      const searchIds = searchSettings(
+        "1password",
+        filterAvailableSettingsSearchItems({
+          ...availability,
+          hasSecretProvidersEnvironment: enabled,
+        }),
+      ).map((item) => item.id);
+      expect(searchIds.includes("secret-providers")).toBe(enabled);
+    }
+  });
+
+  it("finds where subagents and side chats open by any of its names", () => {
+    for (const query of ["side panel", "subagent", "side chat", "linked thread", "middle click"]) {
+      expect(searchSettings(query).map((item) => item.id)).toContain("side-thread-open-target");
+    }
   });
 
   it("finds the Scheduled tasks page", () => {
@@ -163,6 +173,7 @@ describe("searchSettings", () => {
       "auto-settle-inactive-threads",
       "auto-settle-merged-threads",
       "days-before-auto-settle",
+      "agent-feedback",
     ]);
     expect(available.map((item) => item.id).filter((id) => gatedIds.has(id))).toEqual([]);
   });
@@ -324,7 +335,7 @@ describe("source control host search items", () => {
 
   it("lists a host by its label, its keywords, and its settings fields", () => {
     const items = sourceControlHostSearchItems([UNKNOWN_SOURCE_CONTROL_CLIENT, definition]);
-    expect(items.map((item) => item.title)).toEqual(["Example credentials"]);
+    expect(items.map((item) => decodeMsg(item.title))).toEqual(["Example credentials"]);
     expect(searchSettings("sample apitoken", items).map((item) => item.id)).toEqual([
       sourceControlHostSettingsSearchId("example"),
     ]);
@@ -344,7 +355,7 @@ describe("source control host search items", () => {
         },
       },
     ]);
-    expect(items.map((item) => item.title)).toEqual(["Example accounts and token"]);
+    expect(items.map((item) => decodeMsg(item.title))).toEqual(["Example accounts and token"]);
     expect(searchSettings("ex switch accounts", items)).toHaveLength(1);
   });
 

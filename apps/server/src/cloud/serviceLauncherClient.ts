@@ -4,6 +4,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import packageJson from "../../package.json" with { type: "json" };
 import {
@@ -14,6 +16,7 @@ import {
   type ServiceLauncherParentMessage,
   type ServiceUpdateOutcome,
 } from "./serviceProtocol.ts";
+import { RESTORE_OOMD_WATCH_SCRIPT } from "./userManagerOom.ts";
 
 export class ServiceLauncherClientError extends Schema.TaggedError<ServiceLauncherClientError>()(
   "ServiceLauncherClientError",
@@ -142,6 +145,24 @@ export const make = Effect.fn("cloud.service_launcher_client.make")(function* (o
   readonly currentVersion?: string;
 }) {
   const { host, context, managed } = yield* resolveStartup(options);
+  const environment = yield* HostProcess.Environment;
+  const platform = yield* HostProcess.Platform;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  // The launcher that commits a remote update is the old one; its reload after commit
+  // keeps oomd's watch only if the policy is mirrored before it.
+  const keepOomdWatch =
+    platform === "linux"
+      ? spawner
+          .exitCode(
+            ChildProcess.make("/bin/sh", ["-c", RESTORE_OOMD_WATCH_SCRIPT], {
+              env: environment,
+              stdin: "ignore",
+              stdout: "ignore",
+              stderr: "ignore",
+            }),
+          )
+          .pipe(Effect.timeout("30 seconds"), Effect.ignore)
+      : Effect.void;
 
   const exchange = (
     message: ServiceLauncherChildMessage,
@@ -202,21 +223,24 @@ export const make = Effect.fn("cloud.service_launcher_client.make")(function* (o
       : context.update;
   const prepareTrial =
     pending !== undefined
-      ? exchange(
-          { type: "prepared", updateId: pending.id },
-          (reply) => reply.type === "committed" && reply.updateId === pending.id,
-        ).pipe(
-          Effect.flatMap((reply) => {
-            if (reply.type !== "committed") {
-              return Effect.die("service launcher returned an impossible prepared response");
-            }
-            return Effect.succeed({
-              id: pending.id,
-              fromVersion: pending.fromVersion,
-              targetVersion: pending.targetVersion,
-              status: "committed" as const,
-            });
-          }),
+      ? Effect.andThen(
+          keepOomdWatch,
+          exchange(
+            { type: "prepared", updateId: pending.id },
+            (reply) => reply.type === "committed" && reply.updateId === pending.id,
+          ).pipe(
+            Effect.flatMap((reply) => {
+              if (reply.type !== "committed") {
+                return Effect.die("service launcher returned an impossible prepared response");
+              }
+              return Effect.succeed({
+                id: pending.id,
+                fromVersion: pending.fromVersion,
+                targetVersion: pending.targetVersion,
+                status: "committed" as const,
+              });
+            }),
+          ),
         )
       : Effect.succeed(outcome);
 

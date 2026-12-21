@@ -1,6 +1,10 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import { expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
+import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
 
 import {
@@ -47,6 +51,7 @@ const makeClient = (host: FakeLauncherProcess, currentVersion: string) =>
   ServiceLauncherClient.make({ currentVersion }).pipe(
     Effect.provideService(ServiceLauncherClient.ServiceLauncherHostProcess, host),
     Effect.provideService(HostProcess.Environment, host.env),
+    Effect.provide(NodeServices.layer),
   );
 
 // regression: #34502 a remote update never replaces the launcher, so an installed one stays protocol 3
@@ -62,9 +67,44 @@ it.effect.each([3, SERVICE_LAUNCHER_PROTOCOL])(
         status: "pending" as const,
       };
       const host = new FakeLauncherProcess({ protocol, childVersion: "1.1.0", update: pending });
-      const client = yield* makeClient(host, "1.1.0");
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-trial-" });
+      host.env["HOME"] = root;
+      // The launcher reloads the user manager after commit, so oomd's watch must already be mirrored.
+      const bin = path.join(root, "bin");
+      const calls = path.join(root, "systemctl-calls");
+      yield* fs.makeDirectory(bin);
+      yield* fs.writeFileString(
+        path.join(bin, "systemctl"),
+        [
+          "#!/bin/sh",
+          `echo "$*" >>'${calls}'`,
+          'case "$*" in',
+          "  *ControlGroup*) echo /user.slice/user-1000.slice/user@1000.service ;;",
+          "  *ManagedOOMMemoryPressureLimit*) echo 0 ;;",
+          "  *ManagedOOMMemoryPressure\\ *) echo kill ;;",
+          "esac",
+          "",
+        ].join("\n"),
+      );
+      yield* fs.chmod(path.join(bin, "systemctl"), 0o755);
+      host.env["PATH"] = `${bin}:/usr/bin:/bin`;
+      const sentPrepared = yield* Deferred.make<void>();
+      const send = host.send;
+      host.send = (message, callback) => {
+        Deferred.doneUnsafe(sentPrepared, Effect.void);
+        return send(message, callback);
+      };
+      const client = yield* makeClient(host, "1.1.0").pipe(
+        Effect.provideService(HostProcess.Platform, "linux"),
+      );
       const prepared = yield* Effect.forkChild(client.prepareTrial, { startImmediately: true });
-      yield* Effect.yieldNow;
+      yield* Deferred.await(sentPrepared);
+      // Nothing runs systemctl after "prepared", so the log is what ran before it.
+      expect(yield* fs.readFileString(calls)).toContain(
+        "--user set-property --runtime -- -.slice ManagedOOMMemoryPressure=kill",
+      );
       expect(host.sent).toEqual([{ type: "prepared", updateId: "update-1" }]);
 
       const committed = {
@@ -75,7 +115,7 @@ it.effect.each([3, SERVICE_LAUNCHER_PROTOCOL])(
       };
       host.emit({ type: "committed", updateId: committed.id });
       expect(yield* Fiber.join(prepared)).toEqual(committed);
-    }),
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 it.effect("stops the server when the launcher asks over IPC", () =>

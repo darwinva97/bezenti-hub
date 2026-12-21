@@ -1,6 +1,9 @@
 // Must stay first: the render counter and behavior probe wrap the DevTools hook before any React commit.
 import "./src/features/development/render-counter-entry";
 import "./src/features/development/behavior-probe-entry";
+// Preferences can load GT and capture Hermes's Intl constructors, so the polyfills go early.
+import "./src/i18n/intl-polyfills";
+import "./src/features/files/text-decoder-polyfill";
 // Next, so rejections while the rest of the app loads are logged too.
 import "./src/lib/unhandledRejections";
 import { registerRootComponent } from "expo";

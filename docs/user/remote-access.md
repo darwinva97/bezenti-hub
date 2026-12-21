@@ -198,6 +198,9 @@ check with:
 ssh user@example.com 'sh -lc "command -v claude codex"'
 ```
 
+For hosts that ask for a second factor such as Duo, enable SSH `ControlMaster` in
+`~/.ssh/config` on macOS or Linux and open a terminal SSH session to the host first.
+
 If SSH reconnecting fails after an app update, retry the launch once. Removing
 the connection stops a server that T3 Code launched; a server that was already
 running is left alone.
@@ -208,15 +211,28 @@ it when it reconnects. Revoke sessions you no longer use in **User settings → 
 again on its next connect.
 
 For Antigravity's Google callback on a remote host, see
-[remote sign-in](./providers-antigravity.md#sign-in-from-a-remote-device).
+[remote sign-in](./providers-antigravity.md#sign-in-methods).
 
 ## Browser on a remote environment
 
 Browser tabs belong to the environment, so you and your agents see the same
 tabs from any device. The desktop app shows its own environment's tabs
-directly. Every other device, and the desktop app for other environments,
-streams them from the host. Agents keep using them while no device is
+directly. Web and mobile stream them from the host. In the desktop app, a tab
+for another environment loads on your computer and sends its `localhost`
+requests to the host over the **preview tunnel**, so the element picker and
+annotations work locally. Agents keep using tabs while no device is
 connected, and `localhost` addresses reach servers on the host.
+
+- **Port forwarding (desktop):** forward a port on the host to `localhost` on
+  your computer from the thread's **Servers** list or **Forwarded ports** in the
+  command palette. `Cmd/Ctrl`-click forwards it and opens it in your browser.
+- **Open on this device (mobile):** tap **Open on this device** on a streamed
+  `localhost` tab, or long-press a `localhost` link in chat, for native touch
+  scrolling.
+- **Turn the tunnel off:** turn off **Preview tunnel** in **User settings →
+  Machines → This computer → Network** on the host, or set it in a
+  [managed policy](./managed-policy.md#other-capabilities). Port forwarding and
+  **Open on this device** stop; streamed tabs keep working.
 
 The first tab downloads a headless Chrome, about 120 MB, into the T3 home. It
 is the same browser [HTML renders](html-renders.md) use, so a host downloads it
@@ -305,7 +321,7 @@ available through `t3 auth --help`.
 
 When the app connects to more than one environment, choose one at the top of the
 page. A desktop app with **Local environment** off can manage a background
-service on the same machine this way, including its T3 Connect link.
+service on the same machine this way.
 
 A session with an open connection stays listed after its access credential
 expires.

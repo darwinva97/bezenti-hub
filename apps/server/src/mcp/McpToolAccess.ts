@@ -22,6 +22,7 @@ import * as McpInvocationContext from "./McpInvocationContext.ts";
 import { CallerVisibility, visibilityOf } from "./mcpVisibility.ts";
 import { resolveInteractionMode, resolveRuntimeMode } from "./delegatedTaskModes.ts";
 import {
+  assertBroadestAccess,
   assertFullAccess,
   assertLiveCaller,
   assertTargetWithinLimits,
@@ -149,6 +150,20 @@ export const actsAsCaller = <P, A, E, R>(handle: (params: P) => Effect.Effect<A,
 /** Changes something that belongs to no thread, such as a pending upload or a scheduled task. */
 export const writes = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>) =>
   declare((params: P) => orchestratingCaller.pipe(Effect.flatMap(() => handle(params))));
+
+/**
+ * Drives work that runs in modes its definition picks, such as a workflow run. `what` names it
+ * in a refusal, after "can" or "cannot".
+ */
+export const writesOwnerWork = <P, A, E, R>(
+  what: string,
+  handle: (params: P) => Effect.Effect<A, E, R>,
+) => {
+  const check = orchestratingCaller.pipe(
+    Effect.tap((caller) => assertBroadestAccess(caller, what)),
+  );
+  return declare((params: P) => check.pipe(Effect.flatMap(() => handle(params))));
+};
 
 /** Requires handler capability checks, not thread control. */
 export const writesWithCapability = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>) =>

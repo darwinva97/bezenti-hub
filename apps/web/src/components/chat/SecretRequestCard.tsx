@@ -1,16 +1,18 @@
 import { pipe } from "effect/Function";
 import {
-  SECRET_REQUEST_DEFAULT_PLACEHOLDER,
   secretRequestAnswerInput,
-  secretRequestTargetLabel,
   secretRequestDisplay,
   secretRequestFailureMessage,
+  secretRequestInputs,
   secretRequestLink,
   secretRequestPrivacyNote,
   secretRequestReference,
   secretRequestSources,
+  secretRequestTargetLabel,
+  secretRequestValue,
   secretRequestVaultNameProblem,
   secretRequestVaultValueProblem,
+  type SecretRequestInput,
   type SecretRequestItem,
   type SecretRequestReply,
   type SecretRequestSource,
@@ -19,23 +21,36 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type {
-  EnvironmentId,
-  OrchestrationV2ProjectedTurnItem,
-  SecretProviderId,
-  SecretRequestVaultTargets,
-  VaultGroupId,
+import {
+  AuthProvidersManageScope,
+  type EnvironmentId,
+  type OrchestrationV2ProjectedTurnItem,
+  type SecretProviderId,
+  type SecretRequestVaultTargets,
+  type VaultGroupId,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
-import { CheckIcon, ExternalLinkIcon, LockIcon, MinusIcon, ShieldCheckIcon } from "lucide-react";
+import { hasFeatureFlag } from "@t3tools/client-runtime/state/server";
+import { T, useGT, useMessages, Var } from "gt-react";
+import {
+  CheckIcon,
+  ExternalLinkIcon,
+  EyeIcon,
+  EyeOffIcon,
+  LockIcon,
+  MinusIcon,
+  ShieldCheckIcon,
+} from "lucide-react";
 import { useId, useRef, useState, type FormEvent } from "react";
+import { flushSync } from "react-dom";
 
-import { isSecretsFeatureEnabled } from "../../env";
 import { serverEnvironment } from "../../state/server";
+import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Input } from "../ui/input";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SecretSourceSelect } from "../settings/SecretSourceInput";
 import { SecretValueArea } from "../settings/SecretValueArea";
@@ -47,7 +62,8 @@ export function SecretRequestCard(props: {
   readonly visibility: OrchestrationV2ProjectedTurnItem["visibility"];
 }) {
   const { item } = props;
-  const display = secretRequestDisplay(item, props.visibility);
+  const messages = useMessages();
+  const display = secretRequestDisplay(item, props.visibility, messages);
   if (display.kind === "answered" || display.kind === "pending-elsewhere") {
     const Icon =
       display.kind === "pending-elsewhere"
@@ -74,8 +90,11 @@ const NO_SOURCES: ReadonlyArray<SecretRequestSource> = [];
 
 function useSecretRequestSources(environmentId: EnvironmentId) {
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
-  return isSecretsFeatureEnabled
-    ? secretRequestSources(config, config?.settings.secretProviders ?? {})
+  const messages = useMessages();
+  // The server accepts a reference answer only with this scope; without it the card is typed.
+  const canUseReferences = useEnvironmentScope(environmentId, AuthProvidersManageScope);
+  return canUseReferences && hasFeatureFlag(config, "secretProviders")
+    ? secretRequestSources(config, config?.settings.secretProviders ?? {}, messages)
     : NO_SOURCES;
 }
 
@@ -84,7 +103,8 @@ function PendingSecretRequestForm(props: {
   readonly item: SecretRequestItem;
 }) {
   const { item } = props;
-  const inputId = useId();
+  const messages = useMessages();
+  const formId = useId();
   const errorId = useId();
   const privacyId = useId();
   const answer = useAtomCommand(serverEnvironment.answerSecretRequest, {
@@ -93,6 +113,7 @@ function PendingSecretRequestForm(props: {
     reportFailure: false,
     reportDefect: false,
   });
+  const multiple = item.fields !== undefined;
   // «Also save to Vault»: only the Vaults the Hub offers this User for this Thread (none for a
   // Member or a Guest, who answer as before). The Hub checks the choice again.
   const loadTargets = useAtomCommand(serverEnvironment.secretRequestVaultTargets, {
@@ -105,10 +126,10 @@ function PendingSecretRequestForm(props: {
   const [vaultId, setVaultId] = useState<VaultGroupId | null>(null);
   const [vaultName, setVaultName] = useState(item.secretName ?? "");
   // Asked when the User starts answering (focus enters the card); a failed ask is tried again at
-  // the next focus.
+  // the next focus. A card with fields answers several values, which a Vault does not take.
   const targetsAsked = useRef(false);
   const askTargets = () => {
-    if (targetsAsked.current) return;
+    if (multiple || targetsAsked.current) return;
     targetsAsked.current = true;
     void loadTargets({
       environmentId: props.environmentId,
@@ -122,20 +143,30 @@ function PendingSecretRequestForm(props: {
       setVaultId((current) => current ?? result.value.vaults[0]?.id ?? null);
     });
   };
-  const sources = useSecretRequestSources(props.environmentId);
+  // A reference answers one value, so a card with fields is always typed.
+  const configuredSources = useSecretRequestSources(props.environmentId);
+  const sources = multiple ? NO_SOURCES : configuredSources;
   const [sourceId, setSourceId] = useState<SecretProviderId | null>(null);
   const source = sources.find((candidate) => candidate.id === sourceId) ?? null;
-  const [secret, setSecret] = useState("");
+  const [values, setValues] = useState<Readonly<Record<string, string>>>({});
   const [reference, setReference] = useState("");
   // A Vault keeps the pasted value only; a reference to another secret source is not copied.
-  const vaultSaving = saveToVault && source === null;
+  const vaultSaving = saveToVault && source === null && !multiple;
   const saveProblem = vaultSaving
-    ? (secretRequestVaultNameProblem(vaultName) ?? secretRequestVaultValueProblem(secret))
+    ? (secretRequestVaultNameProblem(vaultName) ??
+      secretRequestVaultValueProblem(secretRequestValue(values, "")))
     : null;
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Enter and click can both submit before a render.
   const inFlight = useRef(false);
+  const inputs = secretRequestInputs(item, messages);
+  const inputId = (index: number) => `${formId}-${index}`;
+  const describedBy = error !== null ? `${privacyId} ${errorId}` : privacyId;
+  const canSave =
+    source === null
+      ? secretRequestAnswerInput(item, { type: "save", values }) !== null
+      : reference.trim().length > 0;
 
   const send = async (reply: SecretRequestReply) => {
     const input = secretRequestAnswerInput(item, reply);
@@ -143,17 +174,25 @@ function PendingSecretRequestForm(props: {
     inFlight.current = true;
     setSubmitting(true);
     setError(null);
+    // A password field that leaves the page with text in it can prompt to save a login,
+    // so the card is emptied before it closes; a failed answer puts the values back.
+    const typed = values;
+    setValues({});
     const result = await answer({ environmentId: props.environmentId, input }).finally(() => {
       inFlight.current = false;
       setSubmitting(false);
     });
     if (result._tag === "Success") {
-      setSecret("");
       setReference("");
       return;
     }
+    setValues(typed);
     if (!isAtomCommandInterrupted(result)) {
-      pipe(squashAtomCommandFailure(result), secretRequestFailureMessage, setError);
+      pipe(
+        squashAtomCommandFailure(result),
+        (failure) => secretRequestFailureMessage(failure, messages),
+        setError,
+      );
     }
   };
 
@@ -163,8 +202,8 @@ function PendingSecretRequestForm(props: {
       if (vaultSaving && (vaultId === null || saveProblem !== null)) return;
       void send(
         vaultSaving && vaultId !== null
-          ? { type: "save", secret, saveToVault: { vaultId, name: vaultName } }
-          : { type: "save", secret },
+          ? { type: "save", values, saveToVault: { vaultId, name: vaultName } }
+          : { type: "save", values },
       );
     } else if (secretRequestReference(source, reference) === undefined) {
       setError(source.invalidReferenceMessage);
@@ -172,9 +211,28 @@ function PendingSecretRequestForm(props: {
       void send({ type: "reference", source, reference });
     }
   };
-  const draft = source === null ? secret : reference;
+
   const link = secretRequestLink(item);
-  const describedBy = error !== null ? `${privacyId} ${errorId}` : privacyId;
+  const field = (input: SecretRequestInput, index: number) => (
+    <SecretRequestField
+      key={input.key}
+      id={inputId(index)}
+      input={input}
+      // A single input is labelled by the card title.
+      label={multiple ? input.label : undefined}
+      value={secretRequestValue(values, input.key)}
+      disabled={submitting}
+      invalid={error !== null}
+      describedBy={describedBy}
+      onChange={(value) => setValues((current) => ({ ...current, [input.key]: value }))}
+    />
+  );
+  const singleInput = inputs[0];
+  const saveButton = (
+    <Button type="submit" disabled={submitting || !canSave || saveProblem !== null}>
+      <T>Save securely</T>
+    </Button>
+  );
 
   return (
     <form
@@ -190,13 +248,18 @@ function PendingSecretRequestForm(props: {
         if (!(event.target instanceof Element)) return;
         if (event.target.closest("input, textarea, button, a")) return;
         if (window.getSelection()?.isCollapsed === false) return;
-        document.getElementById(inputId)?.focus();
+        const empty = inputs.findIndex((input) => !secretRequestValue(values, input.key).trim());
+        document.getElementById(inputId(Math.max(empty, 0)))?.focus();
       }}
     >
       <div className="flex min-w-0 flex-col gap-1">
-        <label htmlFor={inputId} className="text-sm font-medium text-foreground">
-          {item.label}
-        </label>
+        {multiple ? (
+          <p className="text-sm font-medium text-foreground">{item.label}</p>
+        ) : (
+          <label htmlFor={inputId(0)} className="text-sm font-medium text-foreground">
+            {item.label}
+          </label>
+        )}
         {item.reason.trim() ? (
           <p className="text-sm wrap-anywhere text-muted-foreground">{item.reason}</p>
         ) : null}
@@ -208,7 +271,9 @@ function PendingSecretRequestForm(props: {
             size="sm"
             render={<a href={link.href} target="_blank" rel="noopener noreferrer" />}
           >
-            Open {link.host}
+            <T>
+              Open <Var>{link.host}</Var>
+            </T>
             <ExternalLinkIcon aria-hidden />
           </Button>
           {/* A link found in the reason is already shown there. */}
@@ -217,66 +282,61 @@ function PendingSecretRequestForm(props: {
           ) : null}
         </div>
       ) : null}
-      <div className="flex min-w-0 items-center gap-2">
-        {sources.length > 0 ? (
-          <SecretSourceSelect
-            value={source?.id ?? null}
-            sources={sources}
-            label={item.label}
-            disabled={submitting}
-            onValueChange={(next) => {
-              setSourceId(next);
-              setError(null);
-            }}
-          />
-        ) : null}
-        <div className="min-w-0 flex-1">
-          {source === null ? (
-            // A text area: a PEM key or a JSON credential keeps its lines (owned-resources 02).
-            // Enter sends, Shift+Enter starts a line; a paste keeps its own.
-            <SecretValueArea
-              id={inputId}
-              placeholder={item.placeholder ?? SECRET_REQUEST_DEFAULT_PLACEHOLDER}
-              value={secret}
+      {multiple ? (
+        <div className="flex min-w-0 flex-col gap-2.5">{inputs.map(field)}</div>
+      ) : (
+        <div className="flex min-w-0 items-center gap-2">
+          {sources.length > 0 ? (
+            <SecretSourceSelect
+              value={source?.id ?? null}
+              sources={sources}
+              label={item.label}
               disabled={submitting}
-              aria-invalid={error !== null || undefined}
-              aria-describedby={describedBy}
-              onValueChange={setSecret}
-              onKeyDown={(event) => {
-                if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing)
-                  return;
-                event.preventDefault();
-                event.currentTarget.form?.requestSubmit();
-              }}
-            />
-          ) : (
-            <Input
-              id={inputId}
-              font="mono"
-              autoComplete="off"
-              autoCorrect="off"
-              autoCapitalize="off"
-              spellCheck={false}
-              placeholder={source.referencePlaceholder}
-              value={reference}
-              disabled={submitting}
-              aria-invalid={error !== null || undefined}
-              aria-describedby={describedBy}
-              onChange={(event) => {
-                setReference(event.currentTarget.value);
+              onValueChange={(next) => {
+                setSourceId(next);
                 setError(null);
               }}
             />
-          )}
+          ) : null}
+          <div className="min-w-0 flex-1">
+            {source === null ? (
+              singleInput === undefined ? null : (
+                <SecretRequestValueArea
+                  id={inputId(0)}
+                  input={singleInput}
+                  value={secretRequestValue(values, singleInput.key)}
+                  disabled={submitting}
+                  invalid={error !== null}
+                  describedBy={describedBy}
+                  onChange={(value) =>
+                    setValues((current) => ({ ...current, [singleInput.key]: value }))
+                  }
+                />
+              )
+            ) : (
+              <Input
+                id={inputId(0)}
+                font="mono"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                placeholder={source.referencePlaceholder}
+                value={reference}
+                disabled={submitting}
+                aria-invalid={error !== null || undefined}
+                aria-describedby={describedBy}
+                onChange={(event) => {
+                  setReference(event.currentTarget.value);
+                  setError(null);
+                }}
+              />
+            )}
+          </div>
+          {saveButton}
         </div>
-        <Button
-          type="submit"
-          disabled={submitting || draft.trim().length === 0 || saveProblem !== null}
-        >
-          Save securely
-        </Button>
-      </div>
-      {targets.length === 0 || source !== null ? null : (
+      )}
+      {multiple || targets.length === 0 || source !== null ? null : (
         <div className="flex min-w-0 flex-col gap-2">
           <label className="flex items-center gap-2 text-xs font-medium">
             <Checkbox
@@ -339,24 +399,156 @@ function PendingSecretRequestForm(props: {
           {error}
         </p>
       ) : null}
-      <div className="flex min-w-0 items-center justify-between gap-2">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
         <p
           id={privacyId}
-          className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"
+          className="flex min-w-0 grow basis-52 items-center gap-1.5 text-xs text-muted-foreground"
         >
           <ShieldCheckIcon className="size-3.5 shrink-0" aria-hidden />
-          {secretRequestPrivacyNote(item)}
+          {secretRequestPrivacyNote(item, messages)}
         </p>
-        <Button
-          type="button"
-          size="xs"
-          variant="ghost-muted"
-          disabled={submitting}
-          onClick={() => void send({ type: "decline" })}
-        >
-          Decline
-        </Button>
+        <div className="ms-auto flex shrink-0 items-center gap-2">
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost-muted"
+            disabled={submitting}
+            onClick={() => void send({ type: "decline" })}
+          >
+            <T>Decline</T>
+          </Button>
+          {multiple ? saveButton : null}
+        </div>
       </div>
     </form>
+  );
+}
+
+/**
+ * A single-value card's input: a text area, so a PEM key or a JSON credential keeps its lines
+ * (owned-resources 02). Enter sends, Shift+Enter starts a line; a paste keeps its own.
+ */
+function SecretRequestValueArea(props: {
+  readonly id: string;
+  readonly input: SecretRequestInput;
+  readonly value: string;
+  readonly disabled: boolean;
+  readonly invalid: boolean;
+  readonly describedBy: string;
+  readonly onChange: (value: string) => void;
+}) {
+  const { input } = props;
+  const gt = useGT();
+  const [revealed, setRevealed] = useState(false);
+  return (
+    <div className="flex min-w-0 items-start gap-1">
+      <SecretValueArea
+        id={props.id}
+        className="min-w-0 flex-1"
+        visible={!input.secret || revealed}
+        placeholder={input.placeholder}
+        value={props.value}
+        disabled={props.disabled}
+        aria-invalid={props.invalid || undefined}
+        aria-describedby={props.describedBy}
+        onValueChange={props.onChange}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          event.currentTarget.form?.requestSubmit();
+        }}
+      />
+      {input.secret ? (
+        <Button
+          type="button"
+          size="icon-xs"
+          variant="ghost"
+          aria-label={gt("Show {label}", { label: input.label })}
+          aria-pressed={revealed}
+          disabled={props.disabled}
+          // Keep focus, and the caret, in the text area.
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => setRevealed((current) => !current)}
+        >
+          {revealed ? <EyeOffIcon aria-hidden /> : <EyeIcon aria-hidden />}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+function SecretRequestField(props: {
+  readonly id: string;
+  readonly input: SecretRequestInput;
+  readonly label: string | undefined;
+  readonly value: string;
+  readonly disabled: boolean;
+  readonly invalid: boolean;
+  readonly describedBy: string;
+  readonly onChange: (value: string) => void;
+}) {
+  const { input } = props;
+  const gt = useGT();
+  const [revealed, setRevealed] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const masked = input.secret && !revealed;
+  const toggleRevealed = () => {
+    const field = inputRef.current;
+    const start = field?.selectionStart ?? null;
+    const end = field?.selectionEnd ?? null;
+    flushSync(() => setRevealed((current) => !current));
+    // After a click changes a focused input's type, Chromium moves the caret to the
+    // start unless the new type is laid out before the selection is restored.
+    field?.getBoundingClientRect();
+    field?.setSelectionRange(start, end);
+  };
+  const control = (
+    <InputGroup>
+      <InputGroupInput
+        ref={inputRef}
+        id={props.id}
+        // A CSS-masked text field still exposes its value to screen readers.
+        type={masked ? "password" : "text"}
+        autoComplete="off"
+        autoCorrect="off"
+        autoCapitalize="off"
+        spellCheck={false}
+        data-1p-ignore
+        data-lpignore="true"
+        data-bwignore
+        placeholder={input.placeholder}
+        value={props.value}
+        disabled={props.disabled}
+        aria-invalid={props.invalid || undefined}
+        aria-describedby={props.describedBy}
+        onChange={(event) => props.onChange(event.currentTarget.value)}
+      />
+      {input.secret ? (
+        <InputGroupAddon align="inline-end">
+          <Button
+            type="button"
+            size="icon-xs"
+            variant="ghost"
+            aria-label={gt("Show {label}", { label: input.label })}
+            aria-pressed={revealed}
+            disabled={props.disabled}
+            // Keep focus, and the caret, in the input.
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={toggleRevealed}
+          >
+            {revealed ? <EyeOffIcon aria-hidden /> : <EyeIcon aria-hidden />}
+          </Button>
+        </InputGroupAddon>
+      ) : null}
+    </InputGroup>
+  );
+  if (props.label === undefined) return control;
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <label htmlFor={props.id} className="text-xs font-medium text-muted-foreground">
+        {props.label}
+      </label>
+      {control}
+    </div>
   );
 }

@@ -18,6 +18,7 @@ import {
   isChangeRequestInProjectRepository,
   isChangeRequestOnProjectHost,
   parseChangeRequestPath,
+  parseIssuePath,
   parseCommitPath,
   repositoryUrlFromPagePath,
   projectChangeRequestHost,
@@ -27,13 +28,14 @@ import {
 } from "@t3tools/source-control-core/shared/definition";
 import { icon } from "./icon.ts";
 
-const CHECKOUT_COMMAND = /^tea\s+(?:pr|pulls?)\s+(?:checkout|co)\s+(.+)$/i;
+const CHECKOUT_COMMAND = /^(?:gt\s+pr|tea\s+(?:pr|pulls?))\s+(?:checkout|co)\s+(.+)$/i;
 const CHANGE_REQUEST_REFERENCE =
   /^https?:\/\/[^/\s]+\/(?:[^/\s]+\/)+[^/\s]+\/pulls\/(\d+)(?:[/?#].*)?$/i;
 
 // Forgejo and Gitea run on any hostname, possibly mounted below a path.
 const CHANGE_REQUEST_PATH = /^\/([^/]+(?:\/[^/]+)+)\/pulls\/(\d+)(?:\/|$)/u;
 const COMMIT_PATH = /^\/([^/]+(?:\/[^/]+)+)\/commit\/([0-9a-f]+)\/?$/iu;
+const ISSUE_PATH = /^\/([^/]+(?:\/[^/]+)+)\/issues\/(\d+)(?:\/|$)/u;
 const REPOSITORY_PAGE_PATH = /^\/([^/]+(?:\/[^/]+)+?)\/src\/(?:branch|tag|commit)\/[^/]/u;
 
 const KIND = SourceControlProviderKind.make("forgejo");
@@ -61,6 +63,15 @@ const AccessSettings = Schema.Struct(accessSettingsFields);
 /** The saved Forgejo settings' Access fields; clients see only redaction markers for secrets. */
 export const readForgejoAccessSettings = (saved: unknown): typeof AccessSettings.Type =>
   readSourceControlHostSettings(AccessSettings, saved);
+
+function isForgejoHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  return (
+    host === "codeberg.org" ||
+    host.split(".").includes("forgejo") ||
+    host.split(".").includes("gitea")
+  );
+}
 
 const changeRequestHeadRef = (number: number) => `refs/pull/${number}/head`;
 
@@ -98,12 +109,12 @@ export const definition = defineSourceControl({
   label: "Forgejo",
   pickerLabel: "Forgejo / Gitea",
   icon,
-  searchKeywords: ["gitea", "tea", "codeberg"],
+  searchKeywords: ["gitea", "gt", "codeberg"],
   // The server calls the API itself with a saved token; no environment variable is read.
   credentials: {
-    cliName: "tea",
+    cliName: "gt",
     cliLabel: "Gitea CLI",
-    loginCommand: "tea login add",
+    loginCommand: "gt auth login",
     tokenAccess: "the read:user, write:repository and write:issue scopes",
     newTokenUrl: (host) => `https://${host}/user/settings/applications`,
   },
@@ -131,6 +142,10 @@ export const definition = defineSourceControl({
     const link = parseChangeRequestPath(url, CHANGE_REQUEST_PATH);
     return link === null ? null : { ...link, authority: url.host.toLowerCase() };
   },
+  // `/issues/` is too generic a path to believe from a host not named after Forgejo or Gitea,
+  // unless a Forgejo project on that host vouches for it.
+  parseIssueUrl: (url, known) =>
+    known || isForgejoHost(url.hostname) ? parseIssuePath(url, ISSUE_PATH) : null,
   changeRequestUrlFromReferenceAutolink: () => null,
   commitUrl: (input) => buildCommitUrl(input, "commit"),
   parseCommitUrl: (url) => parseCommitPath(url, COMMIT_PATH),
@@ -142,13 +157,13 @@ export const definition = defineSourceControl({
     return repositoryUrl === null || known ? repositoryUrl : url.href;
   },
   changeRequestActions: new Set(["merge", "close", "reopen", "update-branch"] as const),
-  // Neither `fj` nor `tea` checks out by number.
+  // `fj` does not check out by number, so the command is one any clone can run.
   checkoutCommand: ({ number, repositoryUrl }) =>
     repositoryUrl
       ? `git fetch '${repositoryUrl.replaceAll("'", "'\\''")}' ${changeRequestHeadRef(number)} && git checkout -B pulls/${number} FETCH_HEAD`
       : null,
-  // tea also takes `pull` for `pulls` and `m` for `merge`.
-  changeRequestCloseCommand: /\b(?:tea\s+(?:pr|pulls?)|fj\s+pr)\s+(?:merge|m|close)\b/u,
+  // The archived tea also took `pull` for `pulls` and `m` for `merge`.
+  changeRequestCloseCommand: /\b(?:tea\s+(?:pr|pulls?)|(?:fj|gt)\s+pr)\s+(?:merge|m|close)\b/u,
   authorProfileUrl: () => null,
   hardLineBreaks: true,
   // Forgejo refuses a change request review without a summary, even with inline comments.
@@ -158,9 +173,7 @@ export const definition = defineSourceControl({
   checkoutChangeRequestHost: () => null,
   changeRequestHeadRef,
   recognizeRemote: ({ remoteUrl, host, hostname }) =>
-    hostname === "codeberg.org" ||
-    hostname.split(".").includes("forgejo") ||
-    hostname.split(".").includes("gitea")
+    isForgejoHost(hostname)
       ? {
           kind: KIND,
           name: "Forgejo",

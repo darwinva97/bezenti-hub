@@ -56,6 +56,11 @@ export function ThreadTimeline({
   }, [activeThreadKey, detailLoading, entries]);
   // The signed-in viewer's own timeline: they may apply a theme proposal to their browser.
   return (
-    <MessagesTimeline themeProposalActions {...timelineProps} timelineEntries={displayedEntries} />
+    <MessagesTimeline
+      themeProposalActions
+      {...timelineProps}
+      syncing={syncing}
+      timelineEntries={displayedEntries}
+    />
   );
 }

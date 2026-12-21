@@ -20,6 +20,7 @@ import * as ServerConfig from "../config.ts";
 import { createExclusively, writeAtomically } from "./atomicFile.ts";
 import * as MasterKeyFile from "./MasterKeyFile.ts";
 import * as SecretCipher from "./SecretCipher.ts";
+import { routineSpan } from "@t3tools/shared/observability";
 
 const secretStoreErrorContext = {
   resource: Schema.String,
@@ -34,6 +35,17 @@ export class SecretStoreSecureError extends Schema.TaggedError<SecretStoreSecure
 ) {
   override get message(): string {
     return `Failed to secure ${this.resource}.`;
+  }
+}
+
+export class SecretStoreNameError extends Schema.TaggedError<SecretStoreNameError>()(
+  "SecretStoreNameError",
+  {
+    resource: Schema.String,
+  },
+) {
+  override get message(): string {
+    return `Refused ${this.resource}: a secret name cannot contain a path separator.`;
   }
 }
 
@@ -127,6 +139,7 @@ export class SecretStoreEncodeError extends Schema.TaggedError<SecretStoreEncode
 
 export const SecretStoreError = Schema.Union([
   SecretStoreSecureError,
+  SecretStoreNameError,
   SecretStoreReadError,
   SecretStoreTemporaryPathError,
   SecretStorePersistError,
@@ -408,11 +421,16 @@ const makeWith = Effect.fn("ServerSecretStore.make")(function* (mode: StoreMode)
       ? effect
       : Effect.fail(new SecretStoreReadError({ resource: `secret ${name}`, cause: unavailable }));
 
-  /** A name is one file of the store's own folder: never a path into another namespace. */
+  /**
+   * A name is one file of the store's own folder: never a path into another namespace. Some names
+   * carry text from outside the server, so a separator is refused rather than followed.
+   */
   const validName = (name: string) =>
-    /^[^/\\]+$/u.test(name) && name !== "." && name !== ".."
+    /^[^/\\\0]+$/u.test(name) && name !== "." && name !== ".."
       ? Effect.void
-      : Effect.fail(notReadable(name.slice(0, 40), "not a secret's name"));
+      : Effect.fail(
+          new SecretStoreNameError({ resource: `secret ${JSON.stringify(name.slice(0, 40))}` }),
+        );
   const named = <A, E>(name: string, effect: Effect.Effect<A, E>) =>
     Effect.andThen(validName(name), effect);
 
@@ -420,7 +438,7 @@ const makeWith = Effect.fn("ServerSecretStore.make")(function* (mode: StoreMode)
     named(
       name,
       whenOpen(name, keyring === undefined ? getPlain(name) : getSealed(keyring, name)),
-    ).pipe(Effect.withSpan("ServerSecretStore.get"));
+    ).pipe(Effect.withSpan("ServerSecretStore.get", { attributes: routineSpan }));
 
   const sealFor = (name: string, value: Uint8Array, ns: Namespace = TOP) =>
     keyring === undefined ? value : SecretCipher.seal(keyring.current, ns.purpose, name, value);

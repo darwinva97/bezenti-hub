@@ -4,7 +4,10 @@
  * again before Preview or Apply. Stricter than upstream 42057b82d0: refused whole, and no backslash.
  */
 
-/** Upstream's limit (e82050b8b9). A proposal travels inline in the tool call. */
+/**
+ * Upstream's earlier limit (e82050b8b9); upstream's theme files now hold 100,000 (contracts'
+ * `THEME_CSS_MAX_LENGTH`). A proposal travels inline in the tool call, so it keeps 50,000.
+ */
 export const THEME_CSS_MAX_LENGTH = 50_000;
 
 const CSS_WHITESPACE = "[ \\t\\n\\r\\f]*";

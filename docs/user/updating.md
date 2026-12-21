@@ -38,6 +38,8 @@ threads, settings, and project files are kept.
 
 Restarting a server interrupts active agents and terminal commands.
 
+## Continue threads after restarts
+
 **User settings → Machines → ‹machine› → Maintenance → Continue threads after restarts** is on by default.
 It resumes supported active threads after an update, crash, or machine
 restart. Changes are saved to connected environments that support this setting;

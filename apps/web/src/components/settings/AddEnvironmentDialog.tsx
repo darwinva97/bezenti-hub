@@ -21,7 +21,7 @@ import {
   DialogTrigger,
 } from "../ui/dialog";
 import { stackedThreadToast, toastManager } from "../ui/toast";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Button } from "../ui/button";
 import { connectAppSignIn as connectAppSignInAtom } from "~/connection/onboarding";
 import type { EnvironmentPresentation } from "~/state/environments";
@@ -132,21 +132,19 @@ export function AddEnvironmentDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <DialogTrigger
-              render={
-                <Button size="xs" variant="ghost-muted" aria-label="Add Hub">
-                  <PlusIcon className="size-3" />
-                  <span>Add Hub</span>
-                </Button>
-              }
-            />
-          }
-        />
-        <TooltipPopup side="top">Add Hub</TooltipPopup>
-      </Tooltip>
+      <SharedTooltipTrigger
+        render={
+          <DialogTrigger
+            render={
+              <Button size="xs" variant="ghost-muted" aria-label="Add Hub">
+                <PlusIcon className="size-3" />
+                <span>Add Hub</span>
+              </Button>
+            }
+          />
+        }
+        label="Add Hub"
+      />
       <DialogPopup className="max-h-[80dvh] sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>

@@ -1,10 +1,13 @@
 import * as Dialog from "../components/ui/Dialog";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
+import { msg } from "gt-react-native";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 
+import { m } from "../i18n/messages";
 import { useConnectionController } from "../features/connection/useConnectionController";
 import { useRetryEnvironment } from "../features/connection/useRetryEnvironment";
 import { environmentPresentations } from "./presentation";
@@ -53,18 +56,18 @@ export async function pairEnvironment(
     { reportFailure: false },
   );
   if (AsyncResult.isSuccess(result)) return { ok: true, error: null };
-  return pairingFailure(Cause.squash(result.cause), "Failed to pair with the environment.");
+  return pairingFailure(Cause.squash(result.cause), m(msg("Failed to pair with the environment.")));
 }
 
 function pairingFailure(error: unknown, fallback: string): PairingOutcome {
-  const message = error instanceof Error ? error.message : fallback;
+  const message = errorDisplayMessage(error, m) ?? fallback;
   if (
     error !== null &&
     typeof error === "object" &&
     "reason" in error &&
     error.reason === "unsupported"
   ) {
-    Dialog.alert("Client not supported", message);
+    Dialog.alert(m(msg("Client not supported")), message);
     return { ok: false, error: null };
   }
   return { ok: false, error: message };
@@ -82,7 +85,7 @@ export async function signInToHub(
   try {
     outcome = await signInToHubInBrowser(hubAddress);
   } catch (error) {
-    return pairingFailure(error, "Could not open the Hub's sign-in.");
+    return pairingFailure(error, m(msg("Could not open the Hub's sign-in.")));
   }
   if (outcome._tag === "cancelled") return { ok: false, error: null, cancelled: true };
   const result = await runAtomCommand(
@@ -99,7 +102,7 @@ export async function signInToHub(
   );
   return AsyncResult.isSuccess(result)
     ? { ok: true, error: null }
-    : pairingFailure(Cause.squash(result.cause), "Could not add the Hub.");
+    : pairingFailure(Cause.squash(result.cause), m(msg("Could not add the Hub.")));
 }
 
 const remoteEnvironmentProjections = createRemoteEnvironmentProjectionAtoms({
@@ -215,16 +218,21 @@ export function useRemoteConnections() {
       return;
     }
     const remove = {
-      text: "Remove",
+      text: m(msg("Remove")),
       style: "destructive",
       onPress: () => {
         void controller.removeEnvironment(environmentId);
       },
     } as const;
     Dialog.alert(
-      "Remove from this device?",
-      `Sign out of ${environment.environmentLabel} and forget its cached threads on this device. Switch it off instead to keep it saved.`,
-      [{ text: "Cancel", style: "cancel" }, remove],
+      m(msg("Remove from this device?")),
+      m(
+        msg(
+          "Sign out of {name} and forget its cached threads on this device. Switch it off instead to keep it saved.",
+          { name: environment.environmentLabel },
+        ),
+      ),
+      [{ text: m(msg("Cancel")), style: "cancel" }, remove],
     );
   };
 

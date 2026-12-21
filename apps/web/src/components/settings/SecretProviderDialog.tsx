@@ -7,6 +7,7 @@ import {
 import type { OpenBaoAuthMethod } from "@t3tools/secret-provider-openbao/shared/definition";
 import * as Result from "effect/Result";
 import { useState, type ReactNode } from "react";
+import { T, useGT, useMessages, Var } from "gt-react";
 
 import { useUpdateEnvironmentSettings } from "../../hooks/useSettings";
 import { Button } from "../ui/button";
@@ -268,6 +269,8 @@ export function SecretProviderDialog({
   readonly existingIds: ReadonlySet<string>;
   readonly existing?: { readonly id: SecretProviderId; readonly config: SecretProviderConfig };
 }) {
+  const messages = useMessages();
+  const gt = useGT();
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
   const [draft, setDraft] = useState<SecretProviderDraft>(
     existing ? draftFromSecretProvider(existing.config) : { name: "", account: "" },
@@ -277,6 +280,7 @@ export function SecretProviderDialog({
     draft,
     existingIds,
     existing ? { mode: "edit", id: existing.id } : { mode: "add" },
+    messages,
   );
   const issues = Result.isFailure(result) ? result.failure : {};
   const nameError = submitted ? issues.name : undefined;
@@ -303,15 +307,24 @@ export function SecretProviderDialog({
         <DialogHeader>
           <DialogTitle>
             {existing
-              ? `Edit ${existing.config.label}`
+              ? gt("Edit {label}", { label: existing.config.label })
               : isOpenBao
-                ? "Add an OpenBao provider"
-                : "Add a 1Password provider"}
+                ? gt("Add an OpenBao provider")
+                : gt("Add a 1Password provider")}
           </DialogTitle>
           <DialogDescription>
-            {isOpenBao
-              ? `Provider variables and Vault entries on ${environmentLabel} can read values from it. That server signs in to OpenBao or HashiCorp Vault itself; values never pass through this page.`
-              : `Provider variables on ${environmentLabel} can read values from it by name. Values are read with the op CLI on that server when a provider starts.`}
+            {isOpenBao ? (
+              <T>
+                Provider variables and Vault entries on <Var>{environmentLabel}</Var> can read
+                values from it. That server signs in to OpenBao or HashiCorp Vault itself; values
+                never pass through this page.
+              </T>
+            ) : (
+              <T>
+                Provider variables on <Var>{environmentLabel}</Var> can read values from it by name.
+                Values are read with the op CLI on that server when a provider starts.
+              </T>
+            )}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -346,10 +359,12 @@ export function SecretProviderDialog({
               </Field>
             )}
             <div className="grid gap-1.5">
-              <Label htmlFor="secret-provider-name">Name</Label>
+              <Label htmlFor="secret-provider-name">
+                <T>Name</T>
+              </Label>
               <Input
                 id="secret-provider-name"
-                placeholder={isOpenBao ? "Team OpenBao" : "Personal"}
+                placeholder={isOpenBao ? gt("Team OpenBao") : gt("Personal")}
                 value={draft.name}
                 onChange={(event) => update({ name: event.target.value })}
                 maxLength={64}
@@ -387,7 +402,9 @@ export function SecretProviderDialog({
               </>
             ) : (
               <div className="grid gap-1.5">
-                <Label htmlFor="secret-provider-account">Account</Label>
+                <Label htmlFor="secret-provider-account">
+                  <T>Account</T>
+                </Label>
                 <Input
                   id="secret-provider-account"
                   placeholder="my.1password.com"
@@ -410,8 +427,10 @@ export function SecretProviderDialog({
                   </p>
                 ) : null}
                 <p className="text-xs text-muted-foreground">
-                  The account shorthand, sign-in address without https://, or ID that op account
-                  list shows.
+                  <T>
+                    The account shorthand, sign-in address without https://, or ID that op account
+                    list shows.
+                  </T>
                 </p>
               </div>
             )}
@@ -419,14 +438,14 @@ export function SecretProviderDialog({
         </DialogPanel>
         <DialogFooter variant="bare">
           <Button variant="outline" onClick={onClose}>
-            Cancel
+            <T>Cancel</T>
           </Button>
           <Button
             type="submit"
             form="secret-provider-form"
             disabled={submitted && Result.isFailure(result)}
           >
-            {existing ? "Save changes" : "Add provider"}
+            {existing ? gt("Save changes") : gt("Add provider")}
           </Button>
         </DialogFooter>
       </DialogPopup>

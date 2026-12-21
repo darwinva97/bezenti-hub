@@ -1,6 +1,9 @@
 import * as Dialog from "../../components/ui/Dialog";
 import { buildNewThreadLink, type LinkedPrompt } from "@t3tools/shared/promptLinks";
 import type { EnvironmentId } from "@t3tools/contracts";
+import { msg } from "gt-react-native";
+
+import { m } from "../../i18n/messages";
 
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { readHubLinkOrigin } from "../../state/hubLinks";
@@ -12,7 +15,7 @@ import {
 import { linkedThreadDraftAction } from "./prompt-link-model";
 
 export function showPromptLinkNotice(notice: string): void {
-  Dialog.alert("Prompt from a link", notice);
+  Dialog.alert(m(msg("Prompt from a link")), notice);
 }
 
 export async function applyLinkedPromptToThreadDraft(
@@ -23,7 +26,10 @@ export async function applyLinkedPromptToThreadDraft(
   try {
     await waitForComposerDraftsLoaded();
   } catch {
-    Dialog.alert("Could not open link", "Drafts could not be loaded, so the prompt was not added.");
+    Dialog.alert(
+      m(msg("Could not open link")),
+      m(msg("Drafts could not be loaded, so the prompt was not added.")),
+    );
     return;
   }
   const action = linkedThreadDraftAction(getComposerDraftSnapshot(draftKey).text, prompt.text);
@@ -32,9 +38,12 @@ export async function applyLinkedPromptToThreadDraft(
     showPromptLinkNotice(notice);
     return;
   }
-  Dialog.alert("Linked prompt ready. Replace draft?", notice, [
-    { text: "Keep mine", style: "cancel" },
-    { text: "Replace", onPress: () => setComposerDraftText(draftKey, prompt.text) },
+  Dialog.alert(m(msg("Linked prompt ready. Replace draft?")), notice, [
+    { text: m(msg("Keep mine")), style: "cancel" },
+    {
+      text: m(msg("Replace", { $context: "verb, replaces the draft" })),
+      onPress: () => setComposerDraftText(draftKey, prompt.text),
+    },
   ]);
 }
 
@@ -42,11 +51,11 @@ export async function applyLinkedPromptToThreadDraft(
 export async function copyPromptLink(prompt: string, environmentId: EnvironmentId): Promise<void> {
   const origin = readHubLinkOrigin(environmentId);
   if (origin === null) {
-    Dialog.alert("Could not copy", "Reconnect to the environment and try again.");
+    Dialog.alert(m(msg("Could not copy")), m(msg("Reconnect to the environment and try again.")));
     return;
   }
   const link = buildNewThreadLink({ prompt, origin });
   if (!(await tryCopyTextWithHaptic(link, { target: "prompt link" }))) {
-    Dialog.alert("Could not copy", "Try again.");
+    Dialog.alert(m(msg("Could not copy")), m(msg("Try again.")));
   }
 }

@@ -113,6 +113,8 @@ vi.mock("./server", async () => {
   return { serverEnvironment: { configValueAtom: Atom.family(() => Atom.make(null)) } };
 });
 vi.mock("./git", () => ({ gitEnvironment: {} }));
+// Hub Space/AI-account config resolution pulls in sign-in and native storage.
+vi.mock("./hub-thread-config", () => ({ readThreadServerConfig: (config: unknown) => config }));
 vi.mock("./threads", () => ({ threadEnvironment: {} }));
 vi.mock("./use-atom-command", () => ({ useAtomCommand: () => async () => undefined }));
 vi.mock("./session", async () => {

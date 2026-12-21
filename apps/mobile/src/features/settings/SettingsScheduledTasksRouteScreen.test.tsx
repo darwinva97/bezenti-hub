@@ -118,6 +118,11 @@ vi.mock("../../lib/modelOptions", () => ({
   resolveDefaultableModelSelection: () => null,
   resolveNewTaskModelSelection: () => null,
 }));
+// Hub: the run's machine config; here the Environment's own config.
+vi.mock("../../state/hub-thread-config", () => ({
+  useNewThreadServerConfig: (input: { config: unknown }) => input.config,
+  useNewThreadConfigResolver: () => (config: unknown) => config,
+}));
 vi.mock("../../state/session", () => ({
   readEnvironmentScope: () => true,
   usePreparedConnection: () => ({ _tag: "None" }),

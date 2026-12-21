@@ -21,10 +21,15 @@ vi.mock("../../components/ui/ListToggleRow", async () =>
   (await import("../vaults/testkit")).nativeMocks.toggleRow(),
 );
 vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
+vi.mock("../../components/ui/Chip", () => ({ Chip: () => null }));
+vi.mock("../../lib/openExternalUrl", () => ({ tryOpenExternalUrl: vi.fn() }));
+// No server config: the Hub offers no secret-reference sources, only a pasted value.
+vi.mock("@effect/atom-react", () => ({ useAtomValue: () => null }));
 vi.mock("../../state/server", () => ({
   serverEnvironment: {
     answerSecretRequest: { id: "answer" },
     secretRequestVaultTargets: { id: "targets" },
+    configValueAtom: () => ({ id: "config" }),
   },
 }));
 vi.mock("../../state/use-atom-command", () => ({

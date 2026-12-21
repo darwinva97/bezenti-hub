@@ -57,10 +57,8 @@ export function WorkflowStepSheet({ route }: StaticScreenProps<WorkflowStepParam
   );
   const quickSteps = quick?.kind === "quick" ? quick.steps : [];
   // A thread or a run replaces the leaf sheet so workspace back navigation still works.
-  const threadOpener = useWorkflowThreadOpener(
-    environmentId,
-    (thread) => navigation.dispatch(StackActions.replace("Thread", thread)),
-    { replace: true },
+  const threadOpener = useWorkflowThreadOpener(environmentId, (thread) =>
+    navigation.dispatch(StackActions.replace("Thread", thread)),
   );
   const openRun = (runId: string) =>
     navigation.dispatch(StackActions.replace("WorkflowRun", { environmentId, runId }));

@@ -19,8 +19,6 @@ vi.mock("../../components/RelativeTime", () => ({
   RelativeTime: (props: { readonly timestamp: string }) => <time>{props.timestamp}</time>,
 }));
 vi.mock("../../state/environments", () => ({ useEnvironments: () => ({ environments: [] }) }));
-vi.mock("../../state/peerLinks", () => ({ useLinkedEnvironments: () => new Map() }));
-vi.mock("../threads/useOpenLinkedThread", () => ({ useOpenLinkedThreadRead: () => undefined }));
 
 const asked = (result: WorkflowBeat["result"]): WorkflowBeat => ({
   kind: "ask",

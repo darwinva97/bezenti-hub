@@ -37,8 +37,6 @@ import {
 } from "@t3tools/client-runtime/settings/modal-visibility";
 import { lazy, type ComponentType, type LazyExoticComponent } from "react";
 
-import { isSecretsFeatureEnabled } from "../../env";
-
 /**
  * The four settings modals. Each one is about one object and declares its sections here, in
  * order: the URL segment, the label, the icon, the component and who sees it. A section with no
@@ -55,6 +53,8 @@ export type ProjectSectionId = "general" | "vaults" | "machine" | "defaults" | "
  */
 export interface SettingsVisibilityContext extends SettingsPrincipal {
   readonly space?: SpaceSettingsSubject | null;
+  /** Whether a machine's server turns secret providers on (its `secretProviders` feature flag). */
+  readonly secretProviders?: boolean;
 }
 
 export interface SettingsModalSection {
@@ -407,8 +407,8 @@ export const SETTINGS_MODAL_SECTIONS: Readonly<
       id: "secret-providers",
       label: "Secret providers",
       icon: LockKeyholeIcon,
-      // Behind `T3CODE_FEATURE_SECRETS`: reserved (never visible) while the flag is off.
-      component: isSecretsFeatureEnabled ? PlatformSecretProvidersSection : null,
+      // Shown only while a machine's server turns its `secretProviders` feature flag on.
+      component: PlatformSecretProvidersSection,
       group: 0,
     },
     {
@@ -537,6 +537,8 @@ export function isSettingsSectionVisible(
   context: SettingsVisibilityContext,
 ): boolean {
   if (section.component === null) return false;
+  if (modal === "platform" && section.id === "secret-providers" && context.secretProviders !== true)
+    return false;
   return isSettingsSectionAllowed(modal, section.id, context, context.space ?? null);
 }
 

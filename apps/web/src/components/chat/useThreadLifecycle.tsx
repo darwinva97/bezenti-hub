@@ -517,8 +517,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
         threadRef,
         panelRef: activeThreadRef,
         intent: intent ?? "primary",
-        navigate: (ref) =>
-          void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) }),
+        navigate: (ref) => void navigate({ to: "/$threadId", params: buildThreadRouteParams(ref) }),
       });
       return;
     }

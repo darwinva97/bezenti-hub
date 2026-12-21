@@ -60,7 +60,7 @@ const state = vi.hoisted(() => ({
   commands: [] as Array<readonly [label: string | undefined, input: unknown]>,
   permitted: true,
   detailError: null as string | null,
-  linked: [] as ReadonlyArray<string>,
+  saved: [] as ReadonlyArray<string>,
   sessionId: null as string | null,
 }));
 const canOperate = Atom.make(true);
@@ -77,7 +77,7 @@ function setup(
   state.commands = [];
   state.permitted = true;
   state.detailError = null;
-  state.linked = [];
+  state.saved = [];
   state.sessionId = null;
 }
 
@@ -133,19 +133,14 @@ vi.mock(import("../../state/session"), async (original) => ({
   ...(await original()),
   useEnvironmentSessionId: () => state.sessionId,
 }));
-vi.mock(import("../../state/peerLinks"), async (original) => ({
-  ...(await original()),
-  useLinkedEnvironments: ((id: EnvironmentId | null) =>
-    new Map(
-      id === environmentId
-        ? state.linked.map((link) => [EnvironmentId.make(link), "Build box"])
-        : [],
-    )) as never,
-}));
 vi.mock(import("../../state/environments"), async (original) => ({
   ...(await original()),
   useEnvironment: ((id: EnvironmentId | null) =>
-    id === environmentId ? environment : null) as never,
+    id === environmentId
+      ? environment
+      : id !== null && state.saved.includes(id)
+        ? { environmentId: id, label: "Build box" }
+        : null) as never,
 }));
 // The chat's renderer loads its highlighter; a question's body only has to reach the page.
 vi.mock("../ChatMarkdown", () => ({
@@ -523,7 +518,7 @@ describe("WorkflowRunsView", () => {
     await expect.element(onRun).toMatchTextContent(/^#101$/);
     await onRun.click();
     expect(reference).toHaveBeenCalledWith("fix", issue101);
-    // This client is not connected to the linked environment, so there is nothing to open.
+    // This client has not saved the other environment, so there is nothing to open.
     await flow.getByRole("button", { name: /implement/ }).click();
     await expect
       .element(screen.getByRole("region", { name: "implement" }))
@@ -612,7 +607,7 @@ describe("WorkflowRunsView", () => {
       .toMatchTextContent(/withdrawn · 1m 0s.*Withdrawn by t3 CLI: settled elsewhere/);
   });
 
-  it("opens an agent's thread on an environment this server links to", async () => {
+  it("opens an agent's thread on another environment this client saved", async () => {
     setup(
       {
         runs: [run({ runId: "fix", title: "Fix", status: "completed", endedAt: at(12) })],
@@ -629,7 +624,7 @@ describe("WorkflowRunsView", () => {
         ],
       },
     );
-    state.linked = ["build-box"];
+    state.saved = ["build-box"];
     const thread = vi.fn();
     await using screen = await render(page("fix", { thread }));
 

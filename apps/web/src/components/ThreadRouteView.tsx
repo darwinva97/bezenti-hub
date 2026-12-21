@@ -260,7 +260,10 @@ function UnreachableEnvironmentState() {
         </EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
-        <Button render={<Link to="/settings/connections" />} size="sm">
+        <Button
+          render={<Link to="/settings/user/$section" params={{ section: "machines" }} />}
+          size="sm"
+        >
           <T>Open Environments</T>
         </Button>
       </EmptyContent>

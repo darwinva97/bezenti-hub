@@ -257,10 +257,10 @@ function probeCli(input: {
       Effect.flatMap((result) =>
         Effect.gen(function* () {
           const resolveExecutable = yield* SpawnExecutableResolution;
-          const executablePath = resolveExecutable(
-            input.spec.executable,
-            yield* HostProcess.Platform,
-            yield* HostProcess.Environment,
+          const platform = yield* HostProcess.Platform;
+          const env = yield* HostProcess.Environment;
+          const executablePath = yield* Effect.promise(async () =>
+            resolveExecutable(input.spec.executable, platform, env),
           );
           return {
             kind: input.spec.kind,

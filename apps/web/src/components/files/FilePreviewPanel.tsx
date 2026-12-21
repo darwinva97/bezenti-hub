@@ -1925,7 +1925,7 @@ export default function FilePreviewPanel({
                   name={relativePath}
                   text={file.data.contents}
                   cacheKey={projectFileCacheKey(cwd, relativePath, file.data.contents)}
-                  onPostRender={onFilePostRender}
+                  onPostRender={fileLineReveal("codeView")}
                   wordWrap={wordWrap}
                 />
               </div>

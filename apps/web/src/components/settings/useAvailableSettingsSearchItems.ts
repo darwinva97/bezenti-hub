@@ -1,5 +1,4 @@
 import { useMessages } from "gt-react";
-import { hasFeatureFlag } from "@t3tools/client-runtime/state/server";
 import { AuthEnvironmentMaintainScope } from "@t3tools/contracts";
 
 import { isElectron } from "~/env";
@@ -15,15 +14,7 @@ import {
   filterAvailableSettingsSearchItems,
   getThreadAutoSettlementSearchAvailability,
 } from "./settingsSearch";
-import { useSettingsVisibility } from "./useSettingsVisibility";
-
-/** Any environment whose server enables secret providers; gates the Secrets page, nav and search. */
-export function useHasSecretProvidersEnvironment() {
-  const { environments } = useEnvironments();
-  return environments.some((environment) =>
-    hasFeatureFlag(environment.serverConfig, "secretProviders"),
-  );
-}
+import { useHasSecretProvidersEnvironment, useSettingsVisibility } from "./useSettingsVisibility";
 
 export function useAvailableSettingsSearchItems() {
   const { environments } = useEnvironments();
@@ -43,12 +34,6 @@ export function useAvailableSettingsSearchItems() {
       (environment) =>
         environment.connection.phase === "connected" &&
         environment.serverConfig?.environment.capabilities.fastWorktreeCheckout === true,
-    ) === true;
-  const hasAgentFeedbackEnvironment =
-    environments.some(
-      (environment) =>
-        environment.connection.phase === "connected" &&
-        environment.serverConfig?.environment.capabilities.agentFeedback === true,
     ) === true;
   const hasTextGeneratorsEnvironment =
     environments.some(
@@ -80,7 +65,6 @@ export function useAvailableSettingsSearchItems() {
     isWslSettingsRowVisible: wslSettingsRowVisible,
     hasThreadAutoSettlement,
     hasFastWorktreeCheckoutEnvironment,
-    hasAgentFeedbackEnvironment,
     hasTextGeneratorsEnvironment,
     hasPrimaryEnvironment: primaryEnvironmentId !== null,
     hasSecretProvidersEnvironment,

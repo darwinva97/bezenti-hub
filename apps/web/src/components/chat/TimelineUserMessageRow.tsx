@@ -498,9 +498,9 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
   const [expanded, setExpanded] = useState(false);
   const revealFoldRef = findRevealRef(() => setExpanded(true));
   const senderShell = useQuietThreadShell(folded ? senderRef : null);
+  const senderTitle = senderShell?.title.trim();
   const senderLabel =
-    senderShell?.title.trim() ||
-    gt("Agent", { $context: "sender of a message from another agent" });
+    senderTitle || gt("Agent", { $context: "sender of a message from another agent" });
   const canOpenSender = senderRef !== null;
   const resolvedContext = resolveUserMessageContext({ ...row.message, text: userMessage.text });
   const previewImages = userImages.filter((image) => image.name.startsWith("preview-annotation-"));

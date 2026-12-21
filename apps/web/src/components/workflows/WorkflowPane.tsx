@@ -69,14 +69,10 @@ export default function WorkflowPane({
     active === undefined
       ? null
       : "thread" in active
-        ? // Nowhere to go while this client neither knows the environment nor reads it through the run's.
+        ? // Nowhere to go while this client does not know the thread's environment.
           activeThreadOpen === "unavailable"
           ? null
-          : () =>
-              openThreadPage(
-                threadOf(active),
-                activeThreadOpen === "linked" ? environmentId : undefined,
-              )
+          : () => openThreadPage(threadOf(active))
         : activeReference === null
           ? null
           : openReferencePage(activeReference);
@@ -157,7 +153,6 @@ export default function WorkflowPane({
         {active === undefined ? null : "thread" in active ? (
           <WorkflowThreadPane
             key={`${active.env ?? ""}:${active.thread}`}
-            viaEnvironmentId={environmentId}
             threadRef={threadOf(active)}
           />
         ) : activeReference !== null ? (

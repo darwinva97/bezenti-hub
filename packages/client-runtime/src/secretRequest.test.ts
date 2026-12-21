@@ -132,14 +132,18 @@ describe("secretRequestFailureMessage", () => {
   });
 });
 describe("«Also save to Vault»", () => {
-  const item = { id: TurnItemId.make("turn-item:1"), threadId: ThreadId.make("thread-1") };
+  const item = {
+    id: TurnItemId.make("turn-item:1"),
+    threadId: ThreadId.make("thread-1"),
+    label: "Stripe key",
+  };
   const vaultId = VaultGroupId.make("vault-acme");
 
   it("sends the Vault and the trimmed name with the answer", () => {
     expect(
       secretRequestAnswerInput(item, {
         type: "save",
-        secret: " sk_live_1 ",
+        values: { "": " sk_live_1 " },
         saveToVault: { vaultId, name: " STRIPE_KEY " },
       }),
     ).toEqual({
@@ -158,7 +162,7 @@ describe("«Also save to Vault»", () => {
     expect(
       secretRequestAnswerInput(item, {
         type: "save",
-        secret: "sk_live_1",
+        values: { "": "sk_live_1" },
         saveToVault: { vaultId, name: "PATH" },
       }),
     ).toBeNull();

@@ -47,11 +47,3 @@ export const signOutAndRemoveEnvironment = createRuntimeCommand(connectionAtomRu
       Effect.flatMap((onboarding) => onboarding.signOutAndRemove(environmentId)),
     ),
 });
-
-export const reachesEnvironment = createRuntimeCommand(connectionAtomRuntime, {
-  label: "web:connection:reaches-environment",
-  execute: (input: { readonly host: string; readonly environmentId: EnvironmentId }) =>
-    ConnectionOnboarding.ConnectionOnboarding.pipe(
-      Effect.flatMap((onboarding) => onboarding.reaches(input)),
-    ),
-});

@@ -514,6 +514,7 @@ const savedTokenLayer = it.layer(
         process: { run: savedTokenRun },
       }),
     ),
+    Layer.provideMerge(NodeServices.layer),
   ),
 );
 
@@ -543,7 +544,12 @@ savedTokenLayer("GitLabCli with a token saved in Settings", (it) => {
       assert.deepStrictEqual(
         glabRuns.map((input) => input.env),
         [
-          { GITLAB_HOST: "gitlab.example.test", GITLAB_TOKEN: SAVED_TOKEN },
+          // Not glab's default host, so the environment's own login is withheld.
+          {
+            ...GitLabCli.WITHOUT_ENVIRONMENT_TOKEN,
+            GITLAB_HOST: "gitlab.example.test",
+            GITLAB_TOKEN: SAVED_TOKEN,
+          },
           { GITLAB_HOST: "gitlab.com" },
           { GITLAB_HOST: "gitlab.example.test", GITLAB_TOKEN: SAVED_TOKEN },
         ],
@@ -562,6 +568,7 @@ savedTokenLayer("GitLabCli with a token saved in Settings", (it) => {
       });
       yield* glab.execute({ cwd: "/repo", host: "gitlab.example.test", args: ["api", "user"] });
       assert.deepStrictEqual(savedTokenRun.mock.calls.at(-1)?.[0].env, {
+        ...GitLabCli.WITHOUT_ENVIRONMENT_TOKEN,
         GITLAB_HOST: "gitlab.example.test",
         GITLAB_TOKEN: "glpat-rotated",
       });

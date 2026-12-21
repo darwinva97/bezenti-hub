@@ -183,7 +183,7 @@ export function ComposerEditor({
           }),
         })
       : "";
-  const openThreadLink = useOpenThreadLink(environmentId ?? null);
+  const openThreadLink = useOpenThreadLink();
   const selectedReference = selected
     ? collectComposerContextReferences(selected.source)[0]
     : undefined;

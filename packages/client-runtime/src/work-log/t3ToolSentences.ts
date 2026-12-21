@@ -722,30 +722,6 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
-    "List\nListing\nListed\nlinked environments",
-    {
-      detail: msg(
-        "{status, select, inProgress {Listing linked environments} completed {Listed linked environments} failed {Failed to list linked environments} declined {Declined to list linked environments} stopped {Stopped listing linked environments} other {Listing linked environments}}",
-      ),
-    },
-  ],
-  [
-    "Ask to link\nAsking to link\nAsked to link\nan environment",
-    {
-      detail: msg(
-        "{status, select, inProgress {Asking to link an environment} completed {Asked to link an environment} failed {Failed to ask to link an environment} declined {Declined to ask to link an environment} stopped {Stopped asking to link an environment} other {Asking to link an environment}}",
-      ),
-    },
-  ],
-  [
-    "Forget\nForgetting\nForgot\na linked environment",
-    {
-      detail: msg(
-        "{status, select, inProgress {Forgetting a linked environment} completed {Forgot a linked environment} failed {Failed to forget a linked environment} declined {Declined to forget a linked environment} stopped {Stopped forgetting a linked environment} other {Forgetting a linked environment}}",
-      ),
-    },
-  ],
-  [
     "Update\nUpdating\nUpdated\nenvironment preferences",
     {
       detail: msg(
@@ -754,18 +730,18 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
-    "Read\nReading\nRead\nthemes",
+    "Read\nReading\nRead\nthe theme guide",
     {
       detail: msg(
-        "{status, select, inProgress {Reading themes} completed {Read themes} failed {Failed to read themes} declined {Declined to read themes} stopped {Stopped reading themes} other {Reading themes}}",
+        "{status, select, inProgress {Reading the theme guide} completed {Read the theme guide} failed {Failed to read the theme guide} declined {Declined to read the theme guide} stopped {Stopped reading the theme guide} other {Reading the theme guide}}",
       ),
     },
   ],
   [
-    "Set\nSetting\nSet\nthe theme",
+    "Propose\nProposing\nProposed\na theme",
     {
       detail: msg(
-        "{status, select, inProgress {Setting the theme} completed {Set the theme} failed {Failed to set the theme} declined {Declined to set the theme} stopped {Stopped setting the theme} other {Setting the theme}}",
+        "{status, select, inProgress {Proposing a theme} completed {Proposed a theme} failed {Failed to propose a theme} declined {Declined to propose a theme} stopped {Stopped proposing a theme} other {Proposing a theme}}",
       ),
     },
   ],

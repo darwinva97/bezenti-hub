@@ -147,7 +147,7 @@ const PAGES: Readonly<Record<SettingsModalId, readonly SettingsModalPage[]>> = {
     },
     {
       target: "SettingsEnvironmentSourceControl",
-      label: "Source control",
+      label: "Source control & issues",
       icon: "arrow.triangle.branch",
       needsServer: true,
     },

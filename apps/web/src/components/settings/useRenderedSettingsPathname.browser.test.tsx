@@ -44,7 +44,7 @@ it("names the page on screen, not the one still loading", async () => {
   const chrome = screen.getByTestId("chrome");
   await expect.element(chrome).toHaveTextContent("/settings/general");
 
-  const navigation = router.navigate({ to: "/settings/voice" });
+  const navigation = router.navigate({ href: "/settings/voice" });
   await expect.poll(() => router.state.location.pathname).toBe("/settings/voice");
   await expect.element(screen.getByText("General page")).toBeVisible();
   await expect.element(chrome).toHaveTextContent("/settings/general");

@@ -40,7 +40,7 @@ import { useEffect, useId, useState } from "react";
 
 import { requestConfirmDialog } from "../../confirmDialog";
 import { PrimaryEnvironmentHttpClient } from "../../environments/primary/httpClient";
-import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
+import { namedClipboardTarget, useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { readHubLinkOrigin } from "../../hubLinks";
 import { errorMessageOf as messageOf } from "../../lib/errorMessage";
 import { runPrimaryHttp } from "../../lib/runtime";
@@ -82,7 +82,9 @@ function describeInvitation(invitation: InvitationSummary) {
 /** A link shown once, with a button to copy it. */
 export function OneTimeLink({ label, link, note }: { label: string; link: string; note: string }) {
   const id = useId();
-  const { copyToClipboard, isCopied } = useCopyToClipboard({ target: label.toLowerCase() });
+  const { copyToClipboard, isCopied } = useCopyToClipboard({
+    target: namedClipboardTarget(label.toLowerCase()),
+  });
   return (
     <div className="flex flex-col gap-2">
       <Label htmlFor={id}>{label}</Label>

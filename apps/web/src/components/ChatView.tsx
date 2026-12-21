@@ -2257,7 +2257,8 @@ export default function ChatView(props: ChatViewProps) {
   useFocusComposerOnThreadOpen(
     activeThreadRef,
     workspaceLayoutElement,
-    !embedded,
+    // The Thread's role arrives after it opens; the composer takes no focus before it can send.
+    !embedded && canOperateThread,
     terminalUiState.terminalOpen,
     isCoarsePointer ? ignoreComposerFocus : focusComposerStable,
   );

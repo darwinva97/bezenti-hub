@@ -30,18 +30,18 @@ const renderNav = () =>
 
 it("starts loading the modal's sections when it opens", async () => {
   await using _screen = await renderNav();
-  await expect.element(page.getByRole("treeitem", { name: "Appearance" })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Appearance", exact: true })).toBeVisible();
   expect(preload.modal).toHaveBeenCalledWith("user");
 });
 
 it("preloads a section on hover and on focus", async () => {
   await using _screen = await renderNav();
-  const appearance = page.getByRole("treeitem", { name: "Appearance" });
+  const appearance = page.getByRole("button", { name: "Appearance", exact: true });
   await appearance.hover();
   expect(preload.section).toHaveBeenCalledWith("user", "appearance");
 
   preload.section.mockClear();
-  const chat = page.getByRole("treeitem", { name: "Chat" });
+  const chat = page.getByRole("button", { name: "Chat", exact: true });
   chat.element().focus();
   expect(preload.section).toHaveBeenCalledWith("user", "chat");
 });
@@ -51,15 +51,15 @@ it("marks the clicked section active at once, before the route has moved", async
   // nav's own immediate state can make Appearance active.
   await using _screen = await renderNav();
   await expect
-    .element(page.getByRole("treeitem", { name: "General" }))
+    .element(page.getByRole("button", { name: "General", exact: true }))
     .toHaveAttribute("aria-current", "page");
 
-  await page.getByRole("treeitem", { name: "Appearance" }).click();
+  await page.getByRole("button", { name: "Appearance", exact: true }).click();
 
   await expect
-    .element(page.getByRole("treeitem", { name: "Appearance" }))
+    .element(page.getByRole("button", { name: "Appearance", exact: true }))
     .toHaveAttribute("aria-current", "page");
   await expect
-    .element(page.getByRole("treeitem", { name: "General" }))
+    .element(page.getByRole("button", { name: "General", exact: true }))
     .not.toHaveAttribute("aria-current", "page");
 });

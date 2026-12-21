@@ -298,7 +298,8 @@ it.each([
   expect(mocks.voice.available).toBe(true);
   await act(() => mocks.voice.start());
   expect(screen.router?.state.location).toMatchObject({
-    pathname: "/settings/voice",
+    // The Hub keeps your own settings under /settings/user.
+    pathname: "/settings/user/voice",
     hash: "voice-transcription-destination",
   });
   expectNoAudioSent();

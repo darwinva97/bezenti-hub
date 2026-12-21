@@ -416,6 +416,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                     >
                       {group.heading ? (
                         <h3
+                          id={`settings-nav-group-${index}`}
                           className={cn(
                             "px-2 text-xs font-medium text-sidebar-muted-foreground/80",
                             !compactSearchOpen && "max-md:sr-only",
@@ -424,32 +425,41 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                           {group.heading}
                         </h3>
                       ) : null}
-                      <SidebarMenu>
-                        {group.entries.map((entry) => {
-                          const Icon = entry.icon;
-                          const isActive =
-                            shownPath === entry.key || shownPath.startsWith(`${entry.key}/`);
-                          return (
-                            <SidebarMenuItem key={entry.key}>
-                              <SidebarMenuButton
-                                data-settings-section={entry.key}
-                                aria-current={isActive ? "page" : undefined}
-                                isActive={isActive}
-                                onPointerEnter={() => preloadEntry(entry)}
-                                onFocus={() => preloadEntry(entry)}
-                                onClick={() => handleSectionClick(entry)}
-                              >
-                                <Icon />
-                                <span
-                                  className={cn("truncate", !compactSearchOpen && "max-md:sr-only")}
+                      {/* The heading stays outside the group it names so NVDA does not read the name twice. */}
+                      <div
+                        role="group"
+                        aria-labelledby={group.heading ? `settings-nav-group-${index}` : undefined}
+                      >
+                        <SidebarMenu>
+                          {group.entries.map((entry) => {
+                            const Icon = entry.icon;
+                            const isActive =
+                              shownPath === entry.key || shownPath.startsWith(`${entry.key}/`);
+                            return (
+                              <SidebarMenuItem key={entry.key}>
+                                <SidebarMenuButton
+                                  data-settings-section={entry.key}
+                                  aria-current={isActive ? "page" : undefined}
+                                  isActive={isActive}
+                                  onPointerEnter={() => preloadEntry(entry)}
+                                  onFocus={() => preloadEntry(entry)}
+                                  onClick={() => handleSectionClick(entry)}
                                 >
-                                  {entry.label}
-                                </span>
-                              </SidebarMenuButton>
-                            </SidebarMenuItem>
-                          );
-                        })}
-                      </SidebarMenu>
+                                  <Icon />
+                                  <span
+                                    className={cn(
+                                      "truncate",
+                                      !compactSearchOpen && "max-md:sr-only",
+                                    )}
+                                  >
+                                    {entry.label}
+                                  </span>
+                                </SidebarMenuButton>
+                              </SidebarMenuItem>
+                            );
+                          })}
+                        </SidebarMenu>
+                      </div>
                     </div>
                   ))}
                 </div>

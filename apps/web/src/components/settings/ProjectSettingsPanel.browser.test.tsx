@@ -504,7 +504,8 @@ describe("project settings permissions", () => {
       environmentSelection: "manual",
     });
     drafts.setPrompt(draftId, "keep this prompt");
-    await using screen = await mountPanel();
+    // The Hub lists checkouts, each with its remove button, in the machine section.
+    await using screen = await mountPanel({}, ["machine"]);
 
     await userEvent.click(removeCheckout(screen, "/work/remote"));
     await vi.waitFor(() => expect(state.releaseUploads).toHaveBeenCalledOnce());

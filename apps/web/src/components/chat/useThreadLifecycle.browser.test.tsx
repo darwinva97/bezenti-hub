@@ -91,11 +91,8 @@ it.each([
     { router: "/environment:test/parent" },
   );
   await screen.getByRole("button", { name: link, exact: true }).click();
-  await vi.waitFor(() =>
-    expect(screen.router?.state.location.pathname).toBe(
-      `/${encodeURIComponent(childEnvironmentId)}/child`,
-    ),
-  );
+  // The Hub routes a Thread by its id alone, whichever Environment runs it.
+  await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/child"));
 });
 
 function RestoreBranchHarness(props: {

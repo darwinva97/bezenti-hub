@@ -27,6 +27,7 @@ vi.mock(import("../../state/environments"), () => ({
     { environmentId: EnvironmentId.make("remote"), label: "Remote" },
   ],
 }));
+vi.mock(import("../../hubLinks"), () => ({ readHubLinkOrigin: () => null }));
 vi.mock(import("../ProjectFavicon"), () => ({
   ProjectFavicon: () => (
     <span role="img" aria-label="Essays project icon">
@@ -103,9 +104,7 @@ it.each([
     await expect.element(screen.getByRole("img", { name: "Essays project icon" })).toBeVisible();
     await link.click();
     await vi.waitFor(() =>
-      expect(screen.router?.state.location.pathname).toBe(
-        `/environment/${encodeURIComponent(threadId)}`,
-      ),
+      expect(screen.router?.state.location.pathname).toBe(`/${encodeURIComponent(threadId)}`),
     );
     if (encoded) {
       await act(() =>
@@ -119,18 +118,14 @@ it.each([
       const decoded = screen.getByRole("link", { name: "Thread, Decoded essay" });
       await expect.element(decoded).toBeVisible();
       await decoded.click();
-      await vi.waitFor(() =>
-        expect(screen.router?.state.location.pathname).toBe("/environment/older-thread"),
-      );
+      await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/older-thread"));
     }
     await act(() => registry.set(reply, AsyncResult.success({})));
     if (legacy) {
       const remote = screen.getByRole("link", { name: "Thread, Remote thread" });
       await expect.element(remote).toBeVisible();
       await remote.click();
-      await vi.waitFor(() =>
-        expect(screen.router?.state.location.pathname).toBe("/remote/older-thread"),
-      );
+      await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/older-thread"));
     } else {
       await expect
         .element(screen.getByText("Thread no longer available", { exact: true }))

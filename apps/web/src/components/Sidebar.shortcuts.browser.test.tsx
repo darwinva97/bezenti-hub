@@ -54,9 +54,7 @@ it("leaves thread shortcuts and their hints to the preview when their rules excl
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
   await page.viewport(1400, 900);
-  const router = getRouter(
-    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${first.id}`] }),
-  );
+  const router = getRouter(createMemoryHistory({ initialEntries: [`/${first.id}`] }));
   await router.load();
   await using _app = await render(<AppRoot router={router} />, {
     // AppRoot brings its own router.
@@ -81,7 +79,8 @@ it("leaves thread shortcuts and their hints to the preview when their rules excl
     await vi.waitFor(assertJumpHints);
     await userEvent.keyboard("{/Control}");
   };
-  const firstPath = `/${ENVIRONMENT_ID}/${first.id}`;
+  // The Hub routes a Thread by its id alone.
+  const firstPath = `/${first.id}`;
 
   await userEvent.click(page.getByRole("button", { name: "Reload" }));
   await press();
@@ -96,8 +95,6 @@ it("leaves thread shortcuts and their hints to the preview when their rules excl
 
   await act(() => useRightPanelStore.getState().close(firstRef));
   await press();
-  await vi.waitFor(() =>
-    expect(router.history.location.pathname).toBe(`/${ENVIRONMENT_ID}/${second.id}`),
-  );
+  await vi.waitFor(() => expect(router.history.location.pathname).toBe(`/${second.id}`));
   await whileHoldingControl(() => expect(jumpHint()).not.toBeNull());
 });

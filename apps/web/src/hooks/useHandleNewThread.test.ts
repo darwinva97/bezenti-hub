@@ -238,6 +238,10 @@ vi.mock("../state/olderSettledShelf", () => ({ readUnloadedThreadCount: () => 0 
 vi.mock("../state/currentSpace", () => ({
   useProjectsInCurrentSpace: (projects: unknown) => projects,
 }));
+vi.mock("../state/hubEnvironment", () => ({
+  useHubEnvironmentId: () => null,
+  readHubEnvironmentId: () => null,
+}));
 vi.mock("../state/presentation", () => ({
   environmentSummaries: { connectedEnvironmentIdsAtom: "connected-environment-ids" },
 }));

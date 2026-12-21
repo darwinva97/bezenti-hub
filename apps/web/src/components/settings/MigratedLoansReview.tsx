@@ -69,7 +69,7 @@ export function MigratedLoansReview({ environmentId }: { readonly environmentId:
     <SettingsSection id="ai-accounts-migrated-loans" title="Review migrated loans">
       <SettingsRow
         title="What the upgrade narrowed"
-        description="Allowances became loans. One allowed «to a User» now reaches only their Personal space; before, they could use it in every Organization below. Lend it to an Organization to give it to everyone who works there, or dismiss it."
+        description="Allowances became loans. One allowed «to a User» now reaches only their Personal space, not every Organization below. Lend it to an Organization to give it to everyone who works there, or dismiss it."
         status={
           error === null ? null : (
             <span className="text-destructive" role="alert">
@@ -198,7 +198,7 @@ export function MigratedVaultLoansReview({
     <SettingsSection id="vaults-migrated-loans" title="Review migrated loans">
       <SettingsRow
         title="What the upgrade narrowed"
-        description="Allowances became loans. A group allowed «to a User» now reaches only their Personal space; before, their own turns received it in every Organization below. Lend it to an Organization to give it to every Thread there that chooses it, or dismiss it."
+        description="Allowances became loans. A group allowed «to a User» now reaches only their Personal space, not every Organization below. Lend it to an Organization for its Threads that choose it, or dismiss it."
         status={
           error === null ? null : (
             <span className="text-destructive" role="alert">

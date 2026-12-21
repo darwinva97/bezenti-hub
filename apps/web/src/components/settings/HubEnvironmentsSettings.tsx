@@ -559,7 +559,7 @@ export function HubEnvironmentsSettings({ scope }: { readonly scope?: OwnedResou
               ? "Run `t3 join <this Hub's address>` on it, then approve it here in the browser: it becomes your personal machine."
               : scope?.kind === "organization"
                 ? "Run `t3 join --dedicated <Organization> <this Hub's address>` on it and approve it as an Admin of this Organization (or the Owner)."
-                : "Run `t3 join <this Hub's address>` on it, then approve it here in the browser: it becomes your personal machine. For a machine all of an Organization uses, run `t3 join --dedicated <Organization> <this Hub's address>` and approve it as an Admin of that Organization (or the Owner)."
+                : "Run `t3 join <this Hub's address>` on it and approve it here: it becomes your personal machine. For a whole Organization, add `--dedicated <Organization>` and approve it as its Admin or the Owner."
           }
         />
         {scope?.kind !== "user" && organizations.length > 0 ? (

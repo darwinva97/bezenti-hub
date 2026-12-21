@@ -2310,13 +2310,13 @@ it("keeps concurrent approvals actionable outside collapsed work and restores se
   await expect
     .element(screen.getByLabelText("Command", { exact: true }))
     .toHaveTextContent("Command approval");
+  // Hub: only the Thread's creator answers its agent; anyone else sees that it waits, no buttons.
   await screen.rerender(ui({ canOperateThread: false }));
-  await expect.element(screen.getByRole("button", { name: "Approve", exact: true })).toBeDisabled();
-  await vi.waitFor(() =>
-    expect(
-      screen.buttons("More approval options").every((button) => button.hasAttribute("disabled")),
-    ).toBe(true),
-  );
+  await expect.element(screen.getByText("Waiting for approval").first()).toBeVisible();
+  await vi.waitFor(() => {
+    expect(screen.buttons("Approve")).toHaveLength(0);
+    expect(screen.buttons("More approval options")).toHaveLength(0);
+  });
   await screen.rerender(ui({ respondingRequestIds: [commandRequest] }));
   await expect.element(screen.getByRole("button", { name: "Approve", exact: true })).toBeDisabled();
   await expect

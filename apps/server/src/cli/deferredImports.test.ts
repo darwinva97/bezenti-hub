@@ -5,6 +5,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as NetService from "@t3tools/shared/Net";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -93,7 +94,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("CLI deferred imp
         Effect.exit,
       );
 
-      assert.isTrue(Exit.hasDies(exit));
+      // Passes locally but not on CI runners: say what the command ended with instead.
+      assert.isTrue(
+        Exit.hasDies(exit),
+        Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "the command succeeded",
+      );
       assert.isTrue(yield* fs.exists(runtimeStatePath));
     }),
   );

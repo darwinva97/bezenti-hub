@@ -192,6 +192,7 @@ import Migration0196 from "./Migrations/196_ProviderTurnAttemptIndex.ts";
 import Migration0197 from "./Migrations/197_TurnItemMessageOrdinalIndex.ts";
 import Migration0198 from "./Migrations/198_TurnItemInlineWorkOutput.ts";
 import Migration0199 from "./Migrations/199_RepairStaleTitleRegeneration.ts";
+import Migration0200 from "./Migrations/200_GuardedRootThreadIndex.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
@@ -382,6 +383,7 @@ const migrationEntries = [
   [197, "TurnItemMessageOrdinalIndex", Migration0197],
   [198, "TurnItemInlineWorkOutput", Migration0198],
   [199, "RepairStaleTitleRegeneration", Migration0199],
+  [200, "GuardedRootThreadIndex", Migration0200],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

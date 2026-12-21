@@ -35,10 +35,23 @@ const CURSOR_RUNTIME_DEPENDENCIES = [
   "@fastify/busboy",
 ] as const;
 
+// ssh2's dependency closure, matched exactly: prefixes like "nan" would externalize "nanoid".
+const SSH2_RUNTIME_DEPENDENCIES = [
+  "asn1",
+  "bcrypt-pbkdf",
+  "buildcheck",
+  "cpu-features",
+  "nan",
+  "safer-buffer",
+  "tweetnacl",
+] as const;
+
 export function isRuntimeExternalCliDependency(id: string): boolean {
   return (
     CLI_RUNTIME_EXTERNAL_PREFIXES.some((prefix) => id.startsWith(prefix)) ||
-    CURSOR_RUNTIME_DEPENDENCIES.some((name) => id === name || id.startsWith(`${name}/`))
+    [...CURSOR_RUNTIME_DEPENDENCIES, ...SSH2_RUNTIME_DEPENDENCIES].some(
+      (name) => id === name || id.startsWith(`${name}/`),
+    )
   );
 }
 

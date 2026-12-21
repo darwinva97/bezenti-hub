@@ -207,9 +207,8 @@ it("keeps the citation when typing after its link opens the cited text", async (
 
   await expect.element(link).toHaveFocus();
   expect(screen.container.querySelector("output")?.dataset.prompt).toBe(promptBefore);
-  await vi.waitFor(() =>
-    expect(screen.router?.state.location.pathname).toBe("/environment/thread"),
-  );
+  // The Hub's thread links carry only the Thread's id.
+  await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/thread"));
 });
 
 it("cancels a new citation while dictation makes the composer read-only", async () => {

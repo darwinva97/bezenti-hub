@@ -32,6 +32,8 @@ vi.mock("../../state/server", () => ({
     configValueAtom: () => ({ id: "config" }),
   },
 }));
+// The session store loads Expo's native modules; this card asks it only for the reference scope.
+vi.mock("../../state/session", () => ({ useEnvironmentScope: () => false }));
 vi.mock("../../state/use-atom-command", () => ({
   useAtomCommand: (command: { id: string }) =>
     command.id === "answer"

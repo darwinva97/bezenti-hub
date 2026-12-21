@@ -313,8 +313,13 @@ async function mountSettings(search: SettingsScopeSearch) {
       </SettingsScopeProvider>
     ),
   });
+  // The scope sentence follows the rendered match, so the Project modal's path must match one.
+  const projectModalRoute = createRoute({
+    getParentRoute: () => route,
+    path: "settings/project/$projectKey/$section",
+  });
   const router = createRouter({
-    routeTree: route,
+    routeTree: route.addChildren([projectModalRoute]),
     history: createMemoryHistory({
       initialEntries: [`/settings/project/test/general?${searchParams.toString()}`],
     }),

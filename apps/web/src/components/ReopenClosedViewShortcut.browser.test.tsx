@@ -252,7 +252,8 @@ describe("root reopen shortcut", () => {
       history,
       routeTree: root.addChildren([
         createRoute({ getParentRoute: () => root, path: "welcome" }),
-        createRoute({ getParentRoute: () => root, path: "$environmentId/$threadId" }),
+        // The Hub's thread links carry only the Thread's id.
+        createRoute({ getParentRoute: () => root, path: "$threadId" }),
       ]),
     });
     state.navigate.mockImplementation(router.navigate);
@@ -270,7 +271,7 @@ describe("root reopen shortcut", () => {
     await act(() => opened.resolve(AsyncResult.success({ tabId: "new-tab" })));
 
     expect(useClosedViewStore.getState().entries).toEqual([]);
-    expect(history.location.pathname).toBe("/remote/thread-2");
+    expect(history.location.pathname).toBe("/thread-2");
   });
 
   it("does not create a second browser when navigation fails after restoring it", async () => {

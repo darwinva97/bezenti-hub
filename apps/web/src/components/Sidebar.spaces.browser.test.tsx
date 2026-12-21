@@ -97,7 +97,7 @@ async function renderSidebar(input: { readonly view: SpaceDirectoryView | null }
 }
 
 async function listedProjects(screen: Awaited<ReturnType<typeof render>>) {
-  await userEvent.click(screen.getByRole("combobox", { name: "Filter threads by project" }));
+  await userEvent.click(screen.getByRole("combobox", { name: "Projects", exact: true }));
   const listed = {
     acme: screen.getByRole("option", { name: "acme-site" }).query() !== null,
     personal: screen.getByRole("option", { name: "diary" }).query() !== null,

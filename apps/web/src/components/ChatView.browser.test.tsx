@@ -280,7 +280,8 @@ it("opens a linked Linear issue from an inactive thread's sidebar badge", async 
   await expect.element(issueRow.getByRole("img", { name: "Linear" })).toBeVisible();
   await expect.element(issueRow.getByText(issue.scope, { exact: true })).toBeVisible();
   await userEvent.click(issueRow);
-  expect(router.history.location.pathname).toBe(`/${ENVIRONMENT_ID}/${linked.id}`);
+  // The Hub's thread links carry only the Thread's id.
+  expect(router.history.location.pathname).toBe(`/${linked.id}`);
   await expect.element(page.getByRole("heading", { name: liveTitle })).toBeVisible();
   await act(() => useRightPanelStore.getState().close(scopeThreadRef(ENVIRONMENT_ID, linked.id)));
   await expect
@@ -1138,8 +1139,9 @@ it("opening Settings without a page event closes the composer model picker and p
   await expect.element(search).toBeVisible();
 
   // The desktop menu's open-settings accelerator navigates with no key or pointer event in the page.
+  // The Hub opens Settings on the User modal.
   await act(() => router.navigate({ to: "/settings" }));
-  await expect.element(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+  await expect.element(page.getByRole("dialog", { name: "User settings" })).toBeVisible();
   await expect.element(search).not.toBeInTheDocument();
 
   await act(() => router.navigate({ to: "/draft/$draftId", params: { draftId } }));
@@ -1148,6 +1150,6 @@ it("opening Settings without a page event closes the composer model picker and p
   const permissions = page.getByText("Allow commands and edits without prompts.").last();
   await expect.element(permissions).toBeVisible();
   await act(() => router.navigate({ to: "/settings" }));
-  await expect.element(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+  await expect.element(page.getByRole("dialog", { name: "User settings" })).toBeVisible();
   await expect.element(permissions).not.toBeInTheDocument();
 });

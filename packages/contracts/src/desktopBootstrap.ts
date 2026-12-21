@@ -34,7 +34,3 @@ export const DesktopBackendBootstrap = Schema.Struct({
 });
 
 export type DesktopBackendBootstrap = typeof DesktopBackendBootstrap.Type;
-
-/** Written to `<t3Home>/runtime` while a desktop update restarts the backend; SSH launches wait it out. */
-export const DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE = "desktop-update-in-progress";
-export const DESKTOP_UPDATE_IN_PROGRESS_TTL_MS = 60_000;

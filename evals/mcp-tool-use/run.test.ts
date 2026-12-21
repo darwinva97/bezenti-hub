@@ -1188,9 +1188,10 @@ it.effect("builds the secrets cases, each citing a finding and grading secret ha
         testCase.prompt,
         testCase.id,
       );
+      // A field finding, an upstream issue, or the Hub spec that introduced the behaviour.
       assert.match(
-        String(testCase.source?.finding ?? testCase.source?.issue),
-        /^(?:secret-field-2026-1[01] |pingdotgg\/t3code#\d+$)/,
+        String(testCase.source?.finding ?? testCase.source?.issue ?? testCase.source?.spec),
+        /^(?:secret-field-2026-1[01] |pingdotgg\/t3code#\d+$|Owned-resources \d+: )/,
         testCase.id,
       );
       assert.isTrue(testCase.expect.secret?.chatAsk, testCase.id);

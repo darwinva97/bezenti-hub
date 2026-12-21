@@ -23,6 +23,7 @@ import {
   DeviceToolError,
   OrchestratorMcpFailure,
   PreviewAutomationError,
+  type ThreadId,
 } from "@t3tools/contracts";
 
 import packageJson from "../../package.json" with { type: "json" };

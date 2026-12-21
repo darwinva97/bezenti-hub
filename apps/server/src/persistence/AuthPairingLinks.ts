@@ -17,12 +17,8 @@ import {
   PersistenceSqlError,
 } from "./Errors.ts";
 
-/**
- * These subjects are reserved for one kind and level of MCP authorization.
- * Keep peer-link subjects under the same prefix so older servers refuse them too.
- */
+/** These subjects are reserved for one kind and level of MCP authorization. */
 export const MCP_APPROVAL_SUBJECT_PREFIX = "mcp-approval:";
-export const PEER_LINK_PAIRING_SUBJECT_PREFIX = `${MCP_APPROVAL_SUBJECT_PREFIX}peer-link:`;
 
 export const AuthPairingLinkRecord = Schema.Struct({
   id: Schema.String,

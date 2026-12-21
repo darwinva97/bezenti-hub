@@ -90,6 +90,9 @@ const deniedMessage = (action: string, reason: string): string | undefined => {
   if (reason === "icon-owner-only") {
     return "Only the Owner of this Hub can use an image outside the Project as its icon.";
   }
+  if (reason === "tracked-folder-owner-only") {
+    return "Only the Owner of this Hub can add folders outside the Project to it.";
+  }
   if (action === "thread.continue" && reason === "not-yours") {
     return "Only the person who started this Thread can continue it. Start a new Thread to build on it.";
   }

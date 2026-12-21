@@ -133,6 +133,7 @@ const fixture = (
         Layer.mock(SessionStore.SessionStore, {
           cookieName: "test",
           legacyCookieName: undefined,
+          previewOrigin: undefined,
           awaitInvalidation: () => (invalidated ? Effect.promise(() => invalidated) : Effect.never),
         }),
       ),

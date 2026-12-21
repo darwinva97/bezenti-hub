@@ -2,9 +2,11 @@ import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
+import * as SpaceDirectory from "../../../spaces/SpaceDirectory.ts";
 import * as Workflows from "../../../workflows/Workflows.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import { unavailable } from "../../threadAccess.ts";
 import { WORKFLOW_READ_ACTIONS, WorkflowToolkit } from "./tools.ts";
 
 const invalid = (message: string) =>
@@ -14,6 +16,23 @@ const required = <A>(value: A | undefined, name: string) =>
     ? Effect.fail(invalid(`This action needs \`${name}\`.`))
     : Effect.succeed(value);
 const refused = (error: Workflows.WorkflowError) => invalid(error.message);
+/**
+ * Workflows run with the Owner's settings and credentials, so on a Hub only the Owner reads or
+ * drives them. A caller with no User reads as the Owner (before an Owner exists).
+ */
+const requireOwner = Effect.gen(function* () {
+  const scope = yield* McpInvocationContext.McpInvocationContext;
+  if (scope.userId === undefined) return;
+  const principal = yield* (yield* SpaceDirectory.SpaceDirectory)
+    .principalOf(scope.userId)
+    .pipe(Effect.mapError(unavailable));
+  if (!principal.isOwner) {
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: "Workflows are the Owner's on this Hub.",
+    });
+  }
+});
 const isRead = (action: string): action is (typeof WORKFLOW_READ_ACTIONS)[number] =>
   (WORKFLOW_READ_ACTIONS as ReadonlyArray<string>).includes(action);
 
@@ -22,6 +41,7 @@ export const layer = McpToolAccess.toLayer(WorkflowToolkit, {
     (input) => isRead(input.action),
     McpToolAccess.reads((input) =>
       Effect.gen(function* () {
+        yield* requireOwner;
         const workflows = yield* Workflows.Workflows;
         if (input.action === "questions") {
           const questions = yield* workflows.questions.pipe(Effect.mapError(refused));
@@ -54,6 +74,7 @@ export const layer = McpToolAccess.toLayer(WorkflowToolkit, {
     ),
     McpToolAccess.writesOwnerWork("start or change workflow runs, or read hook paths", (input) =>
       Effect.gen(function* () {
+        yield* requireOwner;
         const workflows = yield* Workflows.Workflows;
         // A hook's path holds its secret, and posting to it starts a run.
         if (input.action === "hooks") {

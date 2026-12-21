@@ -1277,12 +1277,17 @@ it.effect("a capture through a kept index skips the index rebuild and its scan",
       ["rev-parse", "log", "config"],
       ["commit-tree", "update-ref"],
     ];
+    // The Hub's exclusions (CheckpointExclusions) read the user's ignore file and the untracked
+    // files before the add, and the folders they left out after it.
     assert.deepStrictEqual(rebuilt, [
       ...start,
       "read-tree",
       "ls-files",
+      "config",
+      "ls-files",
       "add",
       "write-tree",
+      "ls-files",
       ...end,
     ]);
     // HEAD lacks untracked.txt, so check-ignore runs; the last diff-tree checks .gitattributes.
@@ -1291,9 +1296,12 @@ it.effect("a capture through a kept index skips the index rebuild and its scan",
       "diff-tree",
       "check-ignore",
       "cat-file",
+      "config",
+      "ls-files",
       "add",
       "write-tree",
       "diff-tree",
+      "ls-files",
       ...end,
     ]);
   }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
@@ -1716,8 +1724,9 @@ const isNestedRepositoryDiscovery = (args: ReadonlyArray<string>) =>
 const checkpointScratchFiles = Effect.fn("test.checkpointScratchFiles")(function* (cwd: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  return (yield* fs.readDirectory(path.join(cwd, ".git"))).filter((name) =>
-    name.startsWith("t3-checkpoint-"),
+  // The kept capture indexes (checkpointCaptureIndex.ts) outlive every capture on purpose.
+  return (yield* fs.readDirectory(path.join(cwd, ".git"))).filter(
+    (name) => name.startsWith("t3-checkpoint-") && name !== "t3-checkpoint-indexes",
   );
 });
 

@@ -10,14 +10,21 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import { expect, vi } from "vite-plus/test";
 
+import * as HubRunsAgents from "../environment/HubRunsAgents.ts";
 import * as ProcessRunner from "../processRunner.ts";
-import { makeWithOptions } from "./Manager.ts";
+import { makeWithOptions, NO_START } from "./Manager.ts";
 
 const node = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
 
-it.layer(Layer.mergeAll(node, ProcessRunner.layer.pipe(Layer.provide(node))), {
-  excludeTestServices: true,
-})("TerminalManager clear", (it) => {
+it.layer(
+  Layer.mergeAll(
+    node,
+    ProcessRunner.layer.pipe(Layer.provide(node)),
+    // Shells run on this machine, as on a joined machine or a development Hub.
+    HubRunsAgents.layerRunsAgents,
+  ),
+  { excludeTestServices: true },
+)("TerminalManager clear", (it) => {
   it.effect.each([
     {
       part: "opener",
@@ -71,8 +78,8 @@ it.layer(Layer.mergeAll(node, ProcessRunner.layer.pipe(Layer.provide(node))), {
         processKillGraceMs: 0,
       }).pipe(Effect.provideService(SpawnExecutableResolution, (command) => command));
       const input = { threadId: ThreadId.make("thread-1"), terminalId: DEFAULT_TERMINAL_ID };
-      yield* manager.open({ ...input, cwd: logsDir });
-      const live = yield* Stream.toPull(manager.attachOutputStream(input, "live"));
+      yield* manager.open({ ...input, cwd: logsDir }, NO_START);
+      const live = yield* Stream.toPull(manager.attachOutputStream(input, "live", NO_START));
       yield* live;
 
       const publishing = yield* Deferred.make<void>();
@@ -113,7 +120,9 @@ it.layer(Layer.mergeAll(node, ProcessRunner.layer.pipe(Layer.provide(node))), {
       emitData(row.afterClear);
       yield* Deferred.await(printed);
 
-      const reopened = yield* Stream.toPull(manager.attachOutputStream(input, "reopened"));
+      const reopened = yield* Stream.toPull(
+        manager.attachOutputStream(input, "reopened", NO_START),
+      );
       const [event] = yield* reopened;
       if (event?.type !== "snapshot") throw new Error("Expected a terminal snapshot");
       const visible = event.snapshot.history.replace(/\u001b\]0;[^\u0007]*\u0007|\u001b\[m/g, "");

@@ -1,4 +1,3 @@
-import { DESKTOP_UPDATE_RESTART_MARKER_FILE } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
@@ -1257,28 +1256,10 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     return problems;
   });
 
-  // Reuse the desktop marker so already released servers recognize the restart.
-  const restartMarker = path.join(input.baseDir, "runtime", DESKTOP_UPDATE_RESTART_MARKER_FILE);
-  const markRestart = fs.writeFileString(restartMarker, "", { mode: 0o600 }).pipe(
-    Effect.as(true),
-    Effect.catch((error) =>
-      Effect.logWarning("Could not mark the service restart to preserve its relay tunnel", {
-        errorTag: error._tag,
-      }).pipe(Effect.as(false)),
-    ),
-  );
-  const stopForRestart = (steps: ReadonlyArray<BootServiceStep>, queued = false) =>
-    Effect.acquireUseRelease(
-      markRestart,
-      () => runSteps(steps),
-      (marked, exit) =>
-        // When a restart is queued, the outgoing server still needs to read the marker.
-        marked && (!queued || Exit.isFailure(exit))
-          ? fs.remove(restartMarker, { force: true }).pipe(Effect.ignore)
-          : Effect.void,
-    );
+  // Upstream marked a restart for its relay tunnel; the Hub has no relay, so nothing is marked.
+  const stopForRestart = (steps: ReadonlyArray<BootServiceStep>) => runSteps(steps);
   const handOffRestart = (handoff: BootServiceHandoff) =>
-    runSteps(handoff.prepare).pipe(Effect.andThen(stopForRestart(handoff.restart, true)));
+    runSteps(handoff.prepare).pipe(Effect.andThen(stopForRestart(handoff.restart)));
 
   const install = Effect.fn("cloud.boot_service.install")(function* (options?: {
     readonly allowDowngrade?: boolean;

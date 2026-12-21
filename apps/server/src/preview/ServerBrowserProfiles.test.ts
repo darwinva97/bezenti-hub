@@ -135,6 +135,7 @@ const dependencies = Layer.mergeAll(
     attached: Stream.never,
     isAttached: () => Effect.succeed(false),
     isShown: () => false,
+    awaitShown: () => Effect.succeed(false),
     loadFailure: () => undefined,
     endpoint: () => Effect.die("no desktop"),
     pointer: () => Effect.void,

@@ -3,7 +3,9 @@ import {
   IssueTrackerKind,
   ProjectId,
   ProviderInstanceId,
+  SpaceId,
   ThreadId,
+  UserId,
   type IssueDetail,
   type OrchestrationProjectShell,
   type ThreadIssueLink,
@@ -29,6 +31,7 @@ import { v2PullRequestThread } from "../../../orchestration-v2/testkit/pullReque
 import * as IssueTrackerBindings from "../../../persistence/IssueTrackerBindings.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../../../project/RepositoryIdentityResolver.ts";
+import * as SpaceVisibility from "../../../spaces/SpaceVisibility.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as McpToolAccessTestkit from "../../McpToolAccess.testkit.ts";
@@ -41,7 +44,9 @@ const GITHUB = IssueTrackerKind.make("github");
 
 const invocation = (
   capabilities: ReadonlyArray<McpInvocationContext.McpCapability>,
+  userId?: UserId,
 ): McpInvocationContext.McpInvocationScope => ({
+  ...(userId === undefined ? {} : { userId }),
   environmentId: EnvironmentId.make("environment-1"),
   requestNamespace: "provider-session-1",
   thread: {
@@ -148,9 +153,11 @@ const projectLayer = Layer.mock(ProjectService.ProjectService)({
 const makeHarness = Effect.fn("makeIssuesToolkitHarness")(function* (
   issues: ReadonlyArray<ThreadIssueLink> = [],
   issueLayer?: Layer.Layer<IssueService.IssueService>,
+  visibilityLayer: Layer.Layer<never> = Layer.empty,
 ) {
   const links = yield* Ref.make<ReadonlyArray<ThreadIssueService.LinkThreadIssueInput>>([]);
   const layerDependencies = Layer.mergeAll(
+    visibilityLayer,
     projectLayer,
     Layer.mock(Orchestrator.OrchestratorV2)({
       getThreadShell: (id) => Effect.succeed(id === THREAD_ID ? makeThread(issues) : null),
@@ -196,6 +203,7 @@ const makeHarness = Effect.fn("makeIssuesToolkitHarness")(function* (
     name: Name,
     params: Parameters<typeof toolkit.handle<Name>>[1],
     capabilities: ReadonlyArray<McpInvocationContext.McpCapability> = ["issues"],
+    userId?: UserId,
   ) =>
     toolkit.handle(name, params).pipe(
       Stream.unwrap,
@@ -203,7 +211,10 @@ const makeHarness = Effect.fn("makeIssuesToolkitHarness")(function* (
       Effect.map(
         (chunk) => chunk.at(-1)!.result as Tool.Success<(typeof IssuesToolkit.tools)[Name]>,
       ),
-      Effect.provideService(McpInvocationContext.McpInvocationContext, invocation(capabilities)),
+      Effect.provideService(
+        McpInvocationContext.McpInvocationContext,
+        invocation(capabilities, userId),
+      ),
       Effect.provide(layerDependencies),
     );
   return { links, call };
@@ -369,6 +380,39 @@ describe("issue toolkit handlers", () => {
           .call("read_issue", { projectId: PROJECT_ID, url: detail.url }, ["pull-requests"])
           .pipe(Effect.flip),
       ).toMatchObject(refused);
+    }),
+  );
+
+  it.effect("reads only Projects the caller's User sees, and writes only where they work", () =>
+    Effect.gen(function* () {
+      const hidden = ProjectId.make("project-hidden");
+      const guest = UserId.make("user:guest");
+      // A Guest of the Space that holds the caller's Thread and Project.
+      const visibility = Layer.mock(SpaceVisibility.SpaceVisibility)({
+        of: () => Effect.succeed({ all: false, spaceIds: [SpaceId.make("space-1")] }),
+        visibleProjectIds: (_visibility, ids) =>
+          Effect.succeed(new Set(ids.filter((id) => id === PROJECT_ID))),
+        visibleThreadIds: (_visibility, ids) =>
+          Effect.succeed(new Set(ids.filter((id) => id === THREAD_ID))),
+        workableProjectIds: () => Effect.succeed(new Set()),
+      });
+      const harness = yield* makeHarness([], undefined, visibility);
+      const as = <Name extends keyof typeof IssuesToolkit.tools>(
+        name: Name,
+        params: Parameters<typeof harness.call<Name>>[1],
+      ) => harness.call(name, params, ["issues"], guest);
+
+      expect(yield* as("read_issue", { key: "7" })).toMatchObject({ key: "7", title: "Seven" });
+      const refusals = yield* Effect.all([
+        as("list_issues", { projectId: hidden }).pipe(Effect.flip),
+        as("read_issue", { projectId: hidden, key: "7" }).pipe(Effect.flip),
+        as("create_issue", { title: "Typo" }).pipe(Effect.flip),
+        as("comment_on_issue", { key: "7", body: "Seen." }).pipe(Effect.flip),
+        as("set_issue_state", { key: "7", state: "closed" }).pipe(Effect.flip),
+      ]);
+      for (const refused of refusals) {
+        expect(refused).toMatchObject({ code: "capability_denied" });
+      }
     }),
   );
 

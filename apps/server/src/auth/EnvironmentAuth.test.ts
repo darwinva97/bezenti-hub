@@ -8,6 +8,7 @@ import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as AuditLog from "../audit/AuditLog.ts";
 import * as ServerConfig from "../config.ts";
 import { makeDpopKey } from "./dpop.testkit.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -691,8 +692,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
               pairingLinks.consume(credential, input).pipe(Effect.tap(() => afterSpend)),
           }),
           Effect.provide(
-            Layer.merge(
+            Layer.mergeAll(
               ManagedPolicy.layerTest(),
+              AuditLog.layer,
               ServerSecretStore.layer.pipe(Layer.provideMerge(layerServerConfig())),
             ),
           ),

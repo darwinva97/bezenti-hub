@@ -123,6 +123,7 @@ describe("HtmlRender", () => {
       );
       yield* htmlRender.prepare(
         '<style>.h-100vmax,.min-h-100vb{height:200px}</style><main class="h-100vmax">hi</main>',
+        anyFile,
       );
       yield* htmlRender.prepare(
         "<p>Avoid 100vh here.</p><!-- <div style=\"height:100vh\"></div> --><script>const unit = '100vh';</script>",
@@ -670,7 +671,7 @@ fs.createReadStream(null, { fd: 3 }).on("end", quit).on("data", (chunk) => {
           );
 
           const error = yield* HtmlRender.HtmlRender.use((htmlRender) =>
-            htmlRender.preview({ html: "<p>hello</p>" }),
+            htmlRender.preview({ html: "<p>hello</p>", mayRead: anyFile }),
           ).pipe(
             Effect.flip,
             Effect.provide(layerHtmlRender(executable)),

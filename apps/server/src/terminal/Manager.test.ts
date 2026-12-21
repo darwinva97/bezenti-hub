@@ -2905,7 +2905,10 @@ it.layer(
             shellResolver: () => "/bin/sh",
             env: { ...process.env, T3CODE_TERMINAL_SHELL: shell, PATH: searchPath },
           });
-          const snapshot = yield* manager.open(openInput({ cwd: cwd ?? baseDir }));
+          const snapshot = yield* manager.open(
+            openInput({ cwd: cwd ?? baseDir }),
+            TerminalManager.NO_START,
+          );
           expect(spawnedShells).toEqual([expectedShell]);
           expect(snapshot.status).toBe("running");
           yield* manager.close({ threadId: "thread-1" });

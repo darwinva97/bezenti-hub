@@ -15,7 +15,7 @@
 #             `t3` executable runs from, or a bundle built from a checkout (`dist/bin.mjs`).
 #   modules/  that server's runtime node_modules, for Linux on this machine's architecture.
 #   extras/   files laid out under /opt/t3 (a checkout's dev Replay agent); may be empty.
-#   source-control-clis.sh  installs `gh`, `glab` and `tea`, pinned by version and sha256 in
+#   source-control-clis.sh  installs `gh`, `glab` and `gt`, pinned by version and sha256 in
 #                           source-control-clis.json.
 #
 # Everything is pinned: Node by version and SHASUMS256, the CLIs with their whole dependency tree

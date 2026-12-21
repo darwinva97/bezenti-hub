@@ -1,4 +1,3 @@
-import { DESKTOP_UPDATE_RESTART_MARKER_FILE } from "@t3tools/contracts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Cross-process launcher contention uses real filesystem leases and IPC barriers.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeSqlite from "node:sqlite";
@@ -54,6 +53,8 @@ vi.mock("node:fs", async (importOriginal) => {
 });
 
 const SCHTASKS = "D:\\WinNT\\System32\\schtasks.exe";
+// Upstream's desktop restart marker: the Hub never writes it (no relay tunnel to preserve).
+const RESTART_MARKER_FILE = "desktop-update-restart";
 
 const windowsTaskOptions = {
   userId: "PC\\theo",
@@ -247,7 +248,7 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
     ) {
       const command = `${input.command} ${input.args.join(" ")}`;
       commands.push(command);
-      const marker = path.join(baseDir, "runtime", DESKTOP_UPDATE_RESTART_MARKER_FILE);
+      const marker = path.join(baseDir, "runtime", RESTART_MARKER_FILE);
       if (
         command === "systemctl --user stop t3code.service" ||
         command === "systemctl --user disable --now t3code.service" ||
@@ -456,43 +457,6 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
 });
 
 it.layer(NodeServices.layer)("boot service install", (it) => {
-  it.effect(
-    "marks immediate and deferred service restarts without blocking on a marker error",
-    () =>
-      Effect.gen(function* () {
-        const { service, fs, baseDir, control, markersAtStop, makeService } = yield* makeHarness();
-        const path = yield* Path.Path;
-        const marker = path.join(baseDir, "runtime", DESKTOP_UPDATE_RESTART_MARKER_FILE);
-        yield* service.install();
-        expect(markersAtStop).toEqual([]);
-        expect(yield* fs.exists(marker)).toBe(false);
-
-        const newer = yield* makeService(undefined, "1.2.4");
-        yield* newer.install();
-        expect(markersAtStop).toEqual([true]);
-        expect(yield* fs.exists(marker)).toBe(false);
-
-        const next = yield* makeService(undefined, "1.2.5");
-        yield* next.install({ start: false });
-        expect(markersAtStop).toEqual([true]);
-        expect(yield* fs.exists(marker)).toBe(false);
-        yield* next.restart;
-        expect(markersAtStop).toEqual([true, true]);
-        expect(yield* fs.exists(marker)).toBe(false);
-
-        control.failCommand = "systemctl --user stop t3code.service";
-        const error = yield* next.restart.pipe(Effect.flip);
-        expect(error._tag).toBe("BootServiceCommandError");
-        expect(markersAtStop).toEqual([true, true, true]);
-        expect(yield* fs.exists(marker)).toBe(false);
-
-        control.failCommand = undefined;
-        yield* fs.makeDirectory(marker);
-        expect(yield* next.restart).toBe("restarted");
-        expect((yield* fs.stat(marker)).type).toBe("Directory");
-      }),
-  );
-
   it.effect(
     "fails before installing files or validating a runtime when lingering needs an administrator",
     () =>
@@ -1418,7 +1382,7 @@ process.disconnect();
         } = yield* makeHarness();
         const plan = yield* service.install();
         const state = yield* fs.readFileString(statePath);
-        const relayMarker = `${plan.baseDir}/runtime/${DESKTOP_UPDATE_RESTART_MARKER_FILE}`;
+        const relayMarker = `${plan.baseDir}/runtime/${RESTART_MARKER_FILE}`;
         const marker = `${plan.baseDir}/runtime/${SERVICE_RESTART_PENDING_FILE}`;
         yield* fs.writeFileString(marker, "1.2.3\n");
         const inside = yield* makeService(undefined, "1.2.3", undefined, true);
@@ -1436,14 +1400,14 @@ process.disconnect();
         const queueCommand = "systemctl --user restart --no-block t3code.service";
         control.failCommand = queueCommand;
         expect((yield* inside.restart.pipe(Effect.flip))._tag).toBe("BootServiceCommandError");
-        expect(markersAtStop).toEqual([true]);
+        expect(markersAtStop).toEqual([false]);
         expect(yield* fs.exists(relayMarker)).toBe(false);
 
         control.failCommand = undefined;
         control.interruptCommand = queueCommand;
         const interrupted = yield* inside.restart.pipe(Effect.forkScoped);
         expect((yield* Fiber.await(interrupted))._tag).toBe("Failure");
-        expect(markersAtStop).toEqual([true, true]);
+        expect(markersAtStop).toEqual([false, false]);
         expect(yield* fs.exists(relayMarker)).toBe(false);
         delete control.interruptCommand;
 
@@ -1458,9 +1422,9 @@ process.disconnect();
           "systemctl --user restart --no-block t3code.service",
         ]);
         expect(outcome).toBe("queued");
-        expect(markersAtStop).toEqual([true, true, true]);
+        expect(markersAtStop).toEqual([false, false, false]);
         expect(markersAtPreparation).not.toContain(true);
-        expect(yield* fs.exists(relayMarker)).toBe(true);
+        expect(yield* fs.exists(relayMarker)).toBe(false);
         expect(yield* fs.readFileString(statePath)).toBe(state);
         expect(yield* fs.readFileString(marker)).toBe("1.2.3\n");
       }),
@@ -1575,12 +1539,12 @@ process.disconnect();
         current: false,
         problems: ["service-disabled", "service-stopped"],
       });
-      const relayMarker = path.join(plan.baseDir, "runtime", DESKTOP_UPDATE_RESTART_MARKER_FILE);
+      const relayMarker = path.join(plan.baseDir, "runtime", RESTART_MARKER_FILE);
       expect(yield* service.restart).toBe("restarted");
-      expect(markersAtStop).toEqual([true]);
+      expect(markersAtStop).toEqual([false]);
       expect(yield* fs.exists(relayMarker)).toBe(false);
       expect(yield* service.uninstall).toBe(true);
-      expect(markersAtStop).toEqual([true, false]);
+      expect(markersAtStop).toEqual([false, false]);
       expect(yield* fs.exists(relayMarker)).toBe(false);
       expect((yield* service.status).installed).toBe(false);
       expect(commands.some((command) => command.startsWith("systemctl "))).toBe(false);
@@ -1696,7 +1660,7 @@ process.disconnect();
       } = yield* makeHarness("win32");
       const plan = yield* service.install();
       const inside = yield* makeService(undefined, "1.2.4", undefined, true);
-      const relayMarker = `${plan.baseDir}/runtime/${DESKTOP_UPDATE_RESTART_MARKER_FILE}`;
+      const relayMarker = `${plan.baseDir}/runtime/${RESTART_MARKER_FILE}`;
       const handoff = [
         `${SCHTASKS} /Create /XML ${plan.unitPath} /TN t3code-PC-theo /F`,
         `${SCHTASKS} /End /TN t3code-PC-theo`,
@@ -1711,23 +1675,21 @@ process.disconnect();
         yield* fs.readFileString(`${plan.baseDir}/runtime/${SERVICE_RESTART_PENDING_FILE}`),
       ).toBe("1.2.4\n");
 
-      expect(markersAtStop).toEqual([true]);
-      expect(yield* fs.exists(relayMarker)).toBe(true);
-      yield* fs.remove(relayMarker);
+      expect(markersAtStop).toEqual([false]);
+      expect(yield* fs.exists(relayMarker)).toBe(false);
 
       commands.length = 0;
       expect(yield* inside.restart).toBe("queued");
       expect(commands).toEqual(handoff);
-      expect(markersAtStop).toEqual([true, true]);
-      expect(yield* fs.exists(relayMarker)).toBe(true);
-      yield* fs.remove(relayMarker);
+      expect(markersAtStop).toEqual([false, false]);
+      expect(yield* fs.exists(relayMarker)).toBe(false);
 
       expect(markersAtPreparation).not.toContain(true);
       control.failCommand = handoff[0];
       expect((yield* inside.restart.pipe(Effect.flip))._tag).toBe("BootServiceCommandError");
       expect(yield* fs.exists(relayMarker)).toBe(false);
       expect(markersAtPreparation.at(-1)).toBe(false);
-      expect(markersAtStop).toEqual([true, true]);
+      expect(markersAtStop).toEqual([false, false]);
     }),
   );
 

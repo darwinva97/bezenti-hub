@@ -56,9 +56,9 @@ export const FeedbackSubmitResult = Schema.Struct({
 });
 
 export const FEEDBACK_AWAITING_APPROVAL_NOTE =
-  "The user sees this report in a card and chooses there whether to send it and whether to include the conversation. Nothing is sent until they do, and you will not learn their choice. Do not wait for it or send it another way. Call again only if the user asks to change it; that shows a new card.";
+  "The user sees this report in a card and chooses there whether to save it on this machine and whether to include the conversation. Nothing is saved until they do, and you will not learn their choice. Do not wait for it or record it another way. Call again only if the user asks to change it; that shows a new card.";
 
-/** What `t3_feedback` answers for a requested report: shown to the user, not yet sent. */
+/** What `t3_feedback` answers for a requested report: shown to the user, not yet saved. */
 export const FeedbackAwaitingApproval = Schema.Struct({
   status: Schema.Literal("awaiting_approval"),
   note: Schema.String,
@@ -91,11 +91,11 @@ export class FeedbackLimitError extends Schema.TaggedError<FeedbackLimitError>()
   override get message() {
     switch (this.scope) {
       case "turn":
-        return `This turn already sent ${MAX_REPORTS_PER_TURN} agent feedback reports; nothing was sent.`;
+        return `This turn already recorded ${MAX_REPORTS_PER_TURN} agent feedback reports; nothing was recorded.`;
       case "cards":
         return `This turn already showed the user ${MAX_REPORTS_PER_TURN} agent feedback reports to approve; nothing was shown.`;
       case "hour":
-        return `This machine already sent ${MAX_REPORTS_OUTSIDE_TURNS_PER_HOUR} agent feedback reports outside a turn in the last hour; nothing was sent.`;
+        return `This machine already recorded ${MAX_REPORTS_OUTSIDE_TURNS_PER_HOUR} agent feedback reports outside a turn in the last hour; nothing was recorded.`;
     }
   }
 }
@@ -106,8 +106,8 @@ export class FeedbackNotRequestedError extends Schema.TaggedError<FeedbackNotReq
 ) {
   override get message() {
     return this.source === "cli"
-      ? "Agent feedback is set to When I ask: ask your agent in a thread to send it, so you can approve what is sent."
-      : "Agent feedback is set to When I ask: send a report only when the user asks for one.";
+      ? "Agent feedback is set to When I ask: ask your agent in a thread to record it, so you can approve what is saved."
+      : "Agent feedback is set to When I ask: record a report only when the user asks for one.";
   }
 }
 
@@ -130,11 +130,9 @@ export const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "t3 serve",
   "t3 app",
   "t3 pair",
+  "t3 join",
+  "t3 leave",
   "t3 auth",
-  "t3 auth connect-device",
-  "t3 auth connect-device approve",
-  "t3 auth connect-device list",
-  "t3 auth connect-device revoke",
   "t3 auth pairing",
   "t3 auth pairing create",
   "t3 auth pairing list",
@@ -143,10 +141,16 @@ export const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "t3 auth session issue",
   "t3 auth session list",
   "t3 auth session revoke",
-  "t3 environment",
-  "t3 environment link",
-  "t3 environment list",
-  "t3 environment unlink",
+  "t3 auth owner-reset",
+  "t3 secrets",
+  "t3 secrets key",
+  "t3 secrets key export",
+  "t3 secrets key import",
+  "t3 secrets key rotate",
+  "t3 sandbox",
+  "t3 sandbox doctor",
+  "t3 sandbox image",
+  "t3 sandbox image build",
   "t3 browser",
   "t3 browser setup",
   "t3 project",
@@ -182,7 +186,6 @@ export const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "t3 service uninstall",
   "t3 service status",
   "t3 service protect",
-  "t3 update",
   "t3 install",
   "t3 uninstall",
   "t3 theme",
@@ -198,13 +201,6 @@ export const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "t3 policy templates",
   "t3 policy settings",
   "t3 triage",
-  "t3 connect",
-  "t3 connect link",
-  "t3 connect login",
-  "t3 connect logout",
-  "t3 connect publish",
-  "t3 connect status",
-  "t3 connect unlink",
 ];
 
 export type FeedbackInput = typeof FeedbackInput.Type;

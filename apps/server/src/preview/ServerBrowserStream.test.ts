@@ -56,6 +56,7 @@ const makeAuth = (
       Layer.mock(SessionStore.SessionStore, {
         cookieName: "test",
         legacyCookieName: undefined,
+        previewOrigin: undefined,
         awaitInvalidation,
       }),
     ),

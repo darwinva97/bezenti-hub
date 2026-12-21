@@ -1257,7 +1257,7 @@ function turnItemText(item: OrchestrationV2TurnItem): string | null {
     case "secret_request":
       return `Asked the user for ${item.label}: ${item.secretStatus}.`;
     case "feedback_request":
-      return `Asked the user to approve a ${item.preview.kind} report about ${item.preview.subject} for the T3 team: ${item.feedbackStatus}.`;
+      return `Asked the user to approve a ${item.preview.kind} report about ${item.preview.subject}, kept on this machine: ${item.feedbackStatus}.`;
     case "subagent":
       return item.result ?? item.progress ?? item.prompt;
     case "dynamic_tool":
@@ -1649,12 +1649,11 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const loadReadableThread = Effect.fn("OrchestratorMcpService.loadReadableThread")(function* (
+  /** A Thread that exists and that the caller sees, else the answer for a missing one. */
+  const readableShell = Effect.fn("OrchestratorMcpService.readableShell")(function* (
     scope: McpInvocationScope,
     threadId: ThreadId,
-    runLimit: number,
   ) {
-    const { parent } = yield* loadCaller(scope, []);
     const shell = yield* threadManagement
       .getThreadShell(threadId)
       .pipe(Effect.mapError(threadManagementFailure));
@@ -1669,6 +1668,16 @@ const make = Effect.gen(function* () {
     if ((yield* visibleShells(scope, [shell])).length === 0) {
       return yield* hiddenThread(`Thread ${threadId} is no longer available.`);
     }
+    return shell;
+  });
+
+  const loadReadableThread = Effect.fn("OrchestratorMcpService.loadReadableThread")(function* (
+    scope: McpInvocationScope,
+    threadId: ThreadId,
+    runLimit: number,
+  ) {
+    const { parent } = yield* loadCaller(scope, []);
+    const shell = yield* readableShell(scope, threadId);
     const input = { projectId: shell.projectId, threadId };
     // Acknowledging a caller's child-task result matches it against every run and transfer.
     if (
@@ -2636,7 +2645,8 @@ const make = Effect.gen(function* () {
       // A Thread its own User can no longer see answers as a hidden one, as every other door.
       const threadScope = yield* requireThreadScope(scope, "list_secret_names");
       const threadId = threadScope.thread.threadId;
-      yield* loadReadableThread(scope, threadId);
+      yield* loadCaller(scope, []);
+      yield* readableShell(scope, threadId);
       if (Option.isNone(secretDelivery)) return { secrets: [] };
       const secrets = yield* secretDelivery.value
         .turnNames(threadId)
@@ -2652,7 +2662,8 @@ const make = Effect.gen(function* () {
       // As list_secret_names: the credential's own Thread, and only while its User sees it.
       const threadScope = yield* requireThreadScope(scope, "list_space_tools");
       const threadId = threadScope.thread.threadId;
-      yield* loadReadableThread(scope, threadId);
+      yield* loadCaller(scope, []);
+      yield* readableShell(scope, threadId);
       if (Option.isNone(spaceTools)) return { mcps: [], skills: [] };
       return yield* spaceTools.value
         .threadStatus({ threadId })

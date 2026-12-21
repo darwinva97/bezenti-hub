@@ -1,11 +1,13 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
-import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProviderInstanceId, ThreadId, UserId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import { McpSchema, McpServer } from "effect/ai";
 
+import * as SpaceDirectory from "../../../spaces/SpaceDirectory.ts";
+import * as SpaceVisibility from "../../../spaces/SpaceVisibility.ts";
 import * as Workflows from "../../../workflows/Workflows.ts";
 import * as McpHttpServer from "../../McpHttpServer.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -16,6 +18,7 @@ import { WorkflowToolkit } from "./tools.ts";
 
 const fullAccess = { sessionId: "session-1", label: "t3 CLI", access: "full-access" } as const;
 const supervised = { sessionId: "session-2", label: "Bot", access: "approval-required" } as const;
+const ownerId = UserId.make("user:owner");
 
 const handlersWith = (
   workflows: Partial<Workflows.Workflows["Service"]>,
@@ -36,6 +39,14 @@ const handlersWith = (
           ...scope,
         }),
         Layer.mock(Workflows.Workflows)(workflows),
+        Layer.mock(SpaceDirectory.SpaceDirectory)({
+          principalOf: (userId) =>
+            Effect.succeed({ userId, isOwner: userId === ownerId, roles: new Map() }),
+        }),
+        // Every MCP call as a User reads what that User sees.
+        Layer.mock(SpaceVisibility.SpaceVisibility)({
+          of: () => Effect.succeed(SpaceVisibility.everything),
+        }),
       ),
     ),
   );
@@ -163,6 +174,31 @@ it.effect("a caller below the broadest mode reads runs but does not start or cha
     }
     expect(reached).toEqual([]);
     expect(results.slice(changes.length)).toEqual([{ runs: [] }, { questions: [] }]);
+  }),
+);
+
+it.effect("workflows are the Owner's: another User's caller neither reads nor changes runs", () =>
+  Effect.gen(function* () {
+    const reached: Array<string> = [];
+    const workflows = {
+      list: () => Effect.sync(() => (reached.push("list"), [])),
+      start: () => Effect.sync(() => (reached.push("start"), { runId: "run-1" })),
+      get: () => Effect.succeed(emptyRun),
+    };
+    const as = (userId: UserId) => handlersWith(workflows, { userId });
+    const member = UserId.make("user:member");
+    for (const input of [{ action: "list" }, changes[0]!]) {
+      const refused = yield* call(input).pipe(Effect.provide(as(member)));
+      expect(refused).toMatchObject({
+        code: "capability_denied",
+        message: "Workflows are the Owner's on this Hub.",
+      });
+    }
+    expect(reached).toEqual([]);
+    expect(yield* call({ action: "list" }).pipe(Effect.provide(as(ownerId)))).toEqual({
+      runs: [],
+    });
+    expect(reached).toEqual(["list"]);
   }),
 );
 
@@ -346,6 +382,7 @@ it.effect(
                   Effect.sync(() => (named.push(options.answeredBy), "delivered" as const)),
               }),
             ),
+            Layer.provide(Layer.mock(SpaceDirectory.SpaceDirectory)({})),
           ),
         ),
       );

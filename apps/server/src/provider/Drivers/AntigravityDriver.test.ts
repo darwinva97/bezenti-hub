@@ -704,7 +704,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
       Effect.gen(function* () {
         const h = yield* makeHarness({ config: { authMethod: "gemini-api-key" } });
         yield* openHubTurn(h, { name: "GEMINI_API_KEY", value: DIRECT_GEMINI_KEY });
-        const native = h.launches.filter((launch) => launch.harnessPath !== undefined);
+        const native = h.launches.filter((launch) => launch.tempDirectory !== undefined);
         expect(native).toHaveLength(1);
         // The AI account's key, never the instance's (`must-not-be-used`).
         expect(native[0]?.geminiApiKey).toBe(DIRECT_GEMINI_KEY);
@@ -721,7 +721,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
           "other",
         );
         const profiles = h.launches
-          .filter((launch) => launch.harnessPath !== undefined)
+          .filter((launch) => launch.tempDirectory !== undefined)
           .map((launch) => launch.profileDirectory);
         expect(new Set(profiles).size).toBe(2);
         expect(profiles).not.toContain(h.profileDirectory);
@@ -749,7 +749,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
           expect(String(error.message) + JSON.stringify(error)).toContain(
             "Use the Owner's Google account through the AI gateway",
           );
-          expect(h.launches.filter((launch) => launch.harnessPath !== undefined)).toEqual([]);
+          expect(h.launches.filter((launch) => launch.tempDirectory !== undefined)).toEqual([]);
         }
       }).pipe(Effect.scoped),
   );

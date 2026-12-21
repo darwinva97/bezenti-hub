@@ -69,6 +69,8 @@ export const CreateAuthSessionInput = Schema.Struct({
    * local sign-in off for everyone but the Owner leaves it.
    */
   issuedByShell: Schema.optionalKey(Schema.Boolean),
+  /** The DPoP key the session is bound to, so a media ticket's stream follows its renewals. */
+  proofKeyThumbprint: Schema.optionalKey(Schema.String),
 });
 export type CreateAuthSessionInput = typeof CreateAuthSessionInput.Type;
 
@@ -202,6 +204,10 @@ export class AuthSessionRepository extends Context.Service<
     readonly setLastConnectedAt: (
       input: SetAuthSessionLastConnectedAtInput,
     ) => Effect.Effect<void, AuthSessionRepositoryError>;
+    /** The DPoP key a session was issued for, if it has one. */
+    readonly getProofKeyThumbprint: (
+      input: GetAuthSessionByIdInput,
+    ) => Effect.Effect<Option.Option<string>, AuthSessionRepositoryError>;
     /** Moves a live sliding session's expiry; false when it is gone, revoked or already expired. */
     readonly renew: (
       input: RenewAuthSessionInput,
@@ -330,7 +336,8 @@ export const make = Effect.gen(function* () {
           sliding,
           revoked_at,
           identity_login_id,
-          issued_by_shell
+          issued_by_shell,
+          proof_key_thumbprint
         )
         SELECT
           ${input.sessionId},
@@ -349,7 +356,8 @@ export const make = Effect.gen(function* () {
           ${input.sliding === true ? 1 : 0},
           NULL,
           ${input.identityLoginId ?? null},
-          ${input.issuedByShell === true ? 1 : 0}
+          ${input.issuedByShell === true ? 1 : 0},
+          ${input.proofKeyThumbprint ?? null}
         -- Ticket 07: a session born of a Keycloak sign-in only while that sign-in is live, so
         -- nothing approved from it outlives its end.
         WHERE ${
@@ -402,6 +410,18 @@ export const make = Effect.gen(function* () {
             WHERE l.login_id = auth_sessions.identity_login_id) AS "identityLoginCheckedAt"
         FROM auth_sessions
         WHERE session_id = ${sessionId}
+      `,
+  });
+
+  const proofKeyThumbprintRows = SqlSchema.findAll({
+    Request: GetAuthSessionByIdInput,
+    Result: Schema.Struct({ proofKeyThumbprint: Schema.String }),
+    execute: ({ sessionId }) =>
+      sql`
+        SELECT proof_key_thumbprint AS "proofKeyThumbprint"
+        FROM auth_sessions
+        WHERE session_id = ${sessionId}
+          AND proof_key_thumbprint IS NOT NULL
       `,
   });
 
@@ -781,6 +801,21 @@ export const make = Effect.gen(function* () {
       ),
     );
 
+  const getProofKeyThumbprint: AuthSessionRepository["Service"]["getProofKeyThumbprint"] = (
+    input,
+  ) =>
+    proofKeyThumbprintRows(input).pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError(
+        toPersistenceSqlOrDecodeError(
+          "AuthSessionRepository.getProofKeyThumbprint:query",
+          "AuthSessionRepository.getProofKeyThumbprint:decodeRows",
+          { sessionId: input.sessionId },
+        ),
+      ),
+      Effect.map((rows) => Option.fromNullishOr(rows[0]?.proofKeyThumbprint)),
+    );
+
   const renew: AuthSessionRepository["Service"]["renew"] = (input) =>
     renewSessionRows(input).pipe(
       Effect.mapError(
@@ -799,6 +834,7 @@ export const make = Effect.gen(function* () {
     createReplacingActive,
     createIfAbsent,
     getById,
+    getProofKeyThumbprint,
     listActive,
     revoke,
     extend,

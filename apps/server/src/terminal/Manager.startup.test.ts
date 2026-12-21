@@ -15,11 +15,17 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
 import { expect, vi } from "vite-plus/test";
+import * as HubRunsAgents from "../environment/HubRunsAgents.ts";
 import * as ProcessRunner from "../processRunner.ts";
-import { makeWithOptions } from "./Manager.ts";
+import { makeWithOptions, NO_START } from "./Manager.ts";
 
 const node = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
-const services = Layer.mergeAll(node, ProcessRunner.layer.pipe(Layer.provide(node)));
+const services = Layer.mergeAll(
+  node,
+  ProcessRunner.layer.pipe(Layer.provide(node)),
+  // Shells run on this machine, as on a joined machine or a development Hub.
+  HubRunsAgents.layerRunsAgents,
+);
 
 vi.mock("node:child_process", { spy: true });
 
@@ -82,7 +88,7 @@ it.layer(services, { excludeTestServices: true })("terminal startup deadlines", 
             const cwd = path.join(root, threadId);
             yield* fs.makeDirectory(cwd);
             return yield* manager
-              .open({ cwd, threadId, terminalId: DEFAULT_TERMINAL_ID })
+              .open({ cwd, threadId, terminalId: DEFAULT_TERMINAL_ID }, NO_START)
               .pipe(Effect.forkChild({ startImmediately: true }));
           }),
         );
@@ -155,7 +161,9 @@ it.layer(services, { excludeTestServices: true })("terminal startup deadlines", 
         terminalId: DEFAULT_TERMINAL_ID,
         ...(stalled === "lookup" ? { env: { T3CODE_TERMINAL_SHELL: "stalled-shell" } } : {}),
       };
-      const opening = yield* manager.open(input).pipe(Effect.forkChild({ startImmediately: true }));
+      const opening = yield* manager
+        .open(input, NO_START)
+        .pipe(Effect.forkChild({ startImmediately: true }));
       yield* Deferred.await(waiting);
       const disconnect = yield* Fiber.interrupt(opening).pipe(
         Effect.forkChild({ startImmediately: true }),
@@ -183,7 +191,7 @@ it.layer(services, { excludeTestServices: true })("terminal startup deadlines", 
         ]);
         expect(spawned).toEqual([]);
         lookupRecovered = true;
-        expect((yield* manager.open(input)).status).toBe("running");
+        expect((yield* manager.open(input, NO_START)).status).toBe("running");
       }
     }).pipe(Effect.provide(TestClock.layer())),
   );

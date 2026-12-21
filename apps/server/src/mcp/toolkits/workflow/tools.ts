@@ -4,6 +4,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as SpaceDirectory from "../../../spaces/SpaceDirectory.ts";
 import * as Workflows from "../../../workflows/Workflows.ts";
 import { WorkflowRun, WorkflowRunStatus, WorkflowStep } from "../../../workflows/WorkflowStore.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -68,6 +69,8 @@ const WorkflowTool = Tool.make("t3_workflow", {
     Workflows.Workflows,
     ThreadManagementService.ThreadManagementService,
     SecureRandom.SecureRandom,
+    // Only the Owner uses workflows on a Hub (handlers.ts requireOwner).
+    SpaceDirectory.SpaceDirectory,
   ],
 })
   .annotate(Tool.Title, "Workflow runs")

@@ -1308,6 +1308,7 @@ describe("AssetAccess", () => {
               kind: "file",
               path: yield* fs.realPath(target),
               renderIntent: "file-preview",
+              checkout: true,
             });
           } else {
             expect(resolved).toBeNull();
@@ -1467,11 +1468,13 @@ describe("AssetAccess", () => {
         kind: "file",
         path: yield* fileSystem.realPath(dotHtmlPath),
         renderIntent: "file-preview",
+        checkout: true,
       });
       expect(yield* resolveAsset(dotToken, "report.css")).toEqual({
         kind: "file",
         path: yield* fileSystem.realPath(dotCssPath),
         renderIntent: "file-preview",
+        checkout: true,
       });
       expect(yield* resolveAsset(dotToken, ".cache/hidden.css")).toBeNull();
       for (const extension of [

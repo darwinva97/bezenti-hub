@@ -1,11 +1,6 @@
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import * as Haptics from "expo-haptics";
-import {
-  StackActions,
-  useNavigation,
-  useRoute,
-  type StaticScreenProps,
-} from "@react-navigation/native";
+import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
@@ -19,7 +14,7 @@ import { parsePairingUrl } from "./pairing";
 import { pairEnvironment, signInToHub } from "../../state/use-remote-environment-registry";
 import { autoConnectReport, devAutoConnectAttemptAtom } from "./devAutoConnect";
 import { leaveSettingsPage } from "../settings/settings-navigation";
-import { workspaceHasColumns } from "../workspace/workspace-selection-store";
+import { workspaceHasColumns } from "../layout/workspace/workspace-selection-store";
 
 type ConnectionsNewRouteParams = {
   readonly mode?: string;
@@ -52,7 +47,6 @@ function PairingForm({
   readonly routeFor: EnvironmentId | undefined;
 }) {
   const navigation = useNavigation();
-  const routeName = useRoute().name;
   const insets = useSafeAreaInsets();
   // A dev link prefills the address; its pairing code still pairs in a development build.
   const [addressInput, setAddressInput] = useState(routePairingUrl);
@@ -124,7 +118,6 @@ function PairingForm({
 
   return (
     <SettingsScreen
-      formSheet={routeName === "ConnectionsNew"}
       title="Add a Hub"
       actions={[
         {

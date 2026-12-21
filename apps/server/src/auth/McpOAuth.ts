@@ -59,8 +59,12 @@ import * as SpaceDirectory from "../spaces/SpaceDirectory.ts";
 const SIGNING_SECRET_NAME = "mcp-oauth-signing-key";
 const AUTHORIZATION_CODE_TTL_MS = 60_000;
 const MAX_CLIENT_NAME_LENGTH = 100;
-const MAX_REDIRECT_URIS = 5;
+const MAX_REDIRECT_URIS = 10;
 const MAX_REDIRECT_URI_LENGTH = 512;
+// The client_id rides in the authorize URL. Past the original five-URI limit, cap it to leave room
+// under Node's 16 KB header cap for an encoded redirect_uri and state.
+const MAX_UNBOUNDED_CLIENT_ID_REDIRECT_URIS = 5;
+const MAX_CLIENT_ID_LENGTH = 10_240;
 const DEFAULT_CLIENT_NAME = "MCP client";
 const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const CODE_CHALLENGE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
@@ -315,7 +319,7 @@ const make = Effect.gen(function* () {
     if (!body || !signature || extra !== undefined) return undefined;
     const verified = yield* signer.verify(`mcp-client-id.${body}`, signature);
     if (!verified) return undefined;
-    const json = yield* Effect.try(() => base64UrlDecodeUtf8(body)).pipe(Effect.option);
+    const json = Option.liftThrowable(base64UrlDecodeUtf8)(body);
     if (Option.isNone(json)) return undefined;
     return Option.getOrUndefined(
       decodeClientIdPayload(json.value).pipe(
@@ -337,11 +341,11 @@ const make = Effect.gen(function* () {
         )
       : Effect.succeed(false);
 
-  const csrfToken = (sessionId: string, authorization: AuthorizationRequest) =>
+  const csrfToken = (holder: string, authorization: AuthorizationRequest) =>
     sign(
       "mcp-csrf",
       JSON.stringify([
-        sessionId,
+        holder,
         authorization.client.clientId,
         authorization.redirectUri,
         authorization.codeChallenge,
@@ -377,8 +381,18 @@ const make = Effect.gen(function* () {
         });
       }
       // RFC 7591 allows ignoring unsupported registration options; all clients use public PKCE.
+      const clientId = yield* signClientId(name, redirectUris);
+      if (
+        redirectUris.length > MAX_UNBOUNDED_CLIENT_ID_REDIRECT_URIS &&
+        clientId.length > MAX_CLIENT_ID_LENGTH
+      ) {
+        return yield* new AuthMcpRegistrationError({
+          error: "invalid_redirect_uri",
+          error_description: "Redirect URIs are too long to fit in an authorization request.",
+        });
+      }
       return {
-        clientId: yield* signClientId(name, redirectUris),
+        clientId,
         name,
         redirectUris,
       };
@@ -541,7 +555,10 @@ const make = Effect.gen(function* () {
         });
     });
     // Before an Owner exists the approval names nobody; it is recorded against the client.
-    const recordApproval = (approver: UserId | undefined) =>
+    const recordApproval = (
+      approver: UserId | undefined,
+      access: AuthMcpClientAccess = decision.access,
+    ) =>
       audit.record({
         actor: approver === undefined ? { source: "system" } : AuditLog.userActor(approver),
         action: "mcpClient.approve",
@@ -555,7 +572,7 @@ const make = Effect.gen(function* () {
             : { kind: "user", id: approver },
         detail: {
           client: input.authorization.client.name,
-          access: decision.access,
+          access,
           method: decision._tag,
           ...(decision.spaceId === undefined ? {} : { space: decision.spaceId }),
         },
@@ -572,6 +589,8 @@ const make = Effect.gen(function* () {
         });
     });
     // The client acts as whoever approved it: the signed-in User, or the User a code was issued to.
+    // A code issued for one level approves that level.
+    let access = decision.access;
     let approver: UserId | undefined;
     let identityLoginId: string | undefined;
     let issuedByShell = false;
@@ -584,7 +603,9 @@ const make = Effect.gen(function* () {
           environmentAuth.consumeMcpApprovalCode(decision.code, decision.access, { asUser }).pipe(
             Effect.tap((spent) => requireNamed(spent.userId)),
             Effect.tap((spent) => requireOwnSpace(spent.userId)),
-            Effect.tap((spent) => recordApproval(spent.userId).pipe(Effect.catch(notRecorded))),
+            Effect.tap((spent) =>
+              recordApproval(spent.userId, spent.access).pipe(Effect.catch(notRecorded)),
+            ),
           ),
         )
         .pipe(
@@ -601,6 +622,7 @@ const make = Effect.gen(function* () {
           ),
           Effect.catchTags({ SqlError: notRecorded }),
         );
+      access = granted.access;
       approver = granted.userId;
       identityLoginId = granted.identityLoginId;
       issuedByShell = granted.issuedByShell === true;
@@ -627,7 +649,7 @@ const make = Effect.gen(function* () {
     }
     const code = yield* mintCode(
       input.authorization,
-      decision.access,
+      access,
       approver,
       identityLoginId,
       issuedByShell,

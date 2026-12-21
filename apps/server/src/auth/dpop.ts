@@ -129,7 +129,6 @@ export const checkRequestDpopProof = Effect.fn("dpop.checkRequestDpopProof")(fun
   return { thumbprint: result.thumbprint, consume };
 });
 
-/** Checks a proof and records it: for requests whose credential was already verified. */
 export const verifyRequestDpopProof = Effect.fn("dpop.verifyRequestDpopProof")(function* (
   input: Parameters<typeof checkRequestDpopProof>[0],
 ) {

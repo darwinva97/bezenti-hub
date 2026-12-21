@@ -144,10 +144,20 @@ const withRoutes = <A, E>(
 
 const json = <A>(response: Response) => Effect.promise(() => response.json() as Promise<A>);
 
-const postJson = (path: string, body: unknown, cookie?: string) =>
+/** `credential` is a browser cookie, `Bearer <token>`, or the headers of a DPoP request. */
+const postJson = (path: string, body: unknown, credential?: string | Record<string, string>) =>
   at(path, {
     method: "POST",
-    headers: { "content-type": "application/json", ...(cookie ? { cookie } : {}) },
+    headers: {
+      "content-type": "application/json",
+      ...(credential === undefined
+        ? {}
+        : typeof credential !== "string"
+          ? credential
+          : credential.startsWith("Bearer ")
+            ? { authorization: credential }
+            : { cookie: credential }),
+    },
     body: encodeJson(body),
   });
 
@@ -155,7 +165,7 @@ const decide = (
   handler: Handler,
   authorization: Record<string, string>,
   decision: Record<string, string>,
-  cookie?: string,
+  cookie?: string | Record<string, string>,
 ) =>
   handler(postJson("/oauth/mcp/decision", { authorization, decision }, cookie)).pipe(
     Effect.flatMap((response) =>
@@ -195,7 +205,7 @@ const authorizeParams = (clientId: string, redirect = "http://localhost:51234/ca
   resource: `${ORIGIN}/mcp`,
 });
 
-it.live("derives discovery metadata from the origin the client reached", () =>
+it.effect("derives discovery metadata from the origin the client reached", () =>
   withRoutes((handler) =>
     Effect.gen(function* () {
       const resource = yield* handler(at("/.well-known/oauth-protected-resource/mcp"));
@@ -217,7 +227,7 @@ it.live("derives discovery metadata from the origin the client reached", () =>
   ),
 );
 
-it.live("registers loopback and https clients and never redirects for an unverified client", () =>
+it.effect("registers loopback and https clients and never redirects for an unverified client", () =>
   withRoutes((handler) =>
     Effect.gen(function* () {
       for (const refused of [
@@ -230,6 +240,46 @@ it.live("registers loopback and https clients and never redirects for an unverif
         const response = yield* register(handler, refused);
         expect(response.status).toBe(400);
         expect(yield* json<unknown>(response)).toMatchObject({ error: "invalid_redirect_uri" });
+      }
+      // JSON escaping can inflate the signed client_id past what an authorize URL can carry.
+      const oversized = yield* handler(
+        at("/oauth/mcp/register", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: encodeJson({
+            redirect_uris: Array.from(
+              { length: 10 },
+              (_, index) => `https://bot.example/${index}/${'"'.repeat(480)}`,
+            ),
+          }),
+        }),
+      );
+      expect(oversized.status).toBe(400);
+      const fiveLongCallbacks = yield* handler(
+        at("/oauth/mcp/register", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: encodeJson({
+            client_name: "A".repeat(100),
+            redirect_uris: Array.from(
+              { length: 5 },
+              (_, index) => `https://a.co/${index}/${"界".repeat(497)}`,
+            ),
+          }),
+        }),
+      );
+      expect(fiveLongCallbacks.status).toBe(201);
+
+      for (const malformed of [
+        { client_name: 42, redirect_uris: [REDIRECT] },
+        { redirect_uris: REDIRECT },
+      ]) {
+        const response = yield* handler(postJson("/oauth/mcp/register", malformed));
+        expect(response.status).toBe(400);
+        expect(response.headers.get("content-type")).toMatch(/^application\/json/);
+        expect(yield* json<{ error: string }>(response)).toMatchObject({
+          error: expect.stringMatching(/^invalid_(client_metadata|redirect_uri)$/),
+        });
       }
 
       const registered = yield* register(handler);
@@ -480,6 +530,43 @@ it.live("signs in a hosted agent with an https callback that asked for a client 
   ),
 );
 
+it.live("signs in Gemini, which registers six user-bound redirect URIs for one client", () =>
+  withRoutes((handler, auth) =>
+    Effect.gen(function* () {
+      const redirectUris = Array.from(
+        { length: 6 },
+        (_, index) =>
+          `https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-test${index}`,
+      );
+      const registered = yield* handler(
+        at("/oauth/mcp/register", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: encodeJson({
+            client_name: "Google",
+            redirect_uris: redirectUris,
+            token_endpoint_auth_method: "client_secret_basic",
+          }),
+        }),
+      );
+      const client = (yield* json<unknown>(registered)) as { client_id: string };
+      expect(client).toMatchObject({ redirect_uris: redirectUris });
+      expect(registered.status).toBe(201);
+
+      const callbackUrl = redirectUris[5]!;
+      const params = authorizeParams(client.client_id, callbackUrl);
+      const pairing = yield* auth.issuePairingCredential();
+      const approved = yield* decide(handler, params, {
+        _tag: "pairing-code",
+        access: "approval-required",
+        code: pairing.credential,
+      });
+      const callback = new URL(approved.redirectTo!);
+      expect(`${callback.origin}${callback.pathname}`).toBe(callbackUrl);
+    }),
+  ),
+);
+
 it.live("rejects a wrong PKCE verifier and spends the code", () =>
   withRoutes((handler, auth) =>
     Effect.gen(function* () {
@@ -603,6 +690,72 @@ it.live("a code minted with an access level's scopes approves that access", () =
         });
         expect(approval.status, access).toBe(200);
       }
+    }),
+  ),
+);
+
+it.live("an app approval code approves only an app sign-in, at its own level", () =>
+  withRoutes((handler, auth) =>
+    Effect.gen(function* () {
+      const clientId = yield* registeredClientId(handler);
+      const params = authorizeParams(clientId);
+      const issued = yield* auth.issuePairingCredential({ access: "approval-required" });
+      expect(issued.access).toBe("approval-required");
+      const code = issued.credential;
+      expect(code).toMatch(/^SUPERVISED-[2-9A-HJ-NP-Z]{12}$/);
+
+      // Signing in a browser and a token exchange refuse it and leave it unspent.
+      const browser = yield* handler(
+        at("/api/auth/browser-session", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: encodeJson({ credential: code }),
+        }),
+      );
+      expect(browser.status).toBe(401);
+      const exchanged = yield* auth
+        .exchangeBootstrapCredentialForAccessToken(code, undefined, { deviceType: "bot" })
+        .pipe(Effect.flip);
+      expect(exchanged._tag).toBe("ServerAuthInvalidCredentialError");
+      // Supervised and Auto share scopes, so only the code's own level may spend it.
+      const otherLevel = yield* decide(handler, params, {
+        _tag: "pairing-code",
+        access: "auto",
+        code,
+      });
+      expect(otherLevel.status).toBe(400);
+
+      const approved = yield* decide(handler, params, {
+        _tag: "pairing-code",
+        access: "approval-required",
+        code: code.toLowerCase(),
+      });
+      expect(approved.status).toBe(200);
+      const token = yield* handler(
+        at(
+          "/oauth/mcp/token",
+          form({
+            grant_type: "authorization_code",
+            code: new URL(approved.redirectTo!).searchParams.get("code")!,
+            redirect_uri: params.redirect_uri,
+            client_id: clientId,
+            code_verifier: verifier,
+          }),
+        ),
+      ).pipe(Effect.flatMap(json<{ access_token: string }>));
+      const signedIn = yield* auth.authenticateMcpClient(
+        HttpServerRequest.fromWeb(
+          at("/mcp", { headers: { authorization: `Bearer ${token.access_token}` } }),
+        ),
+      );
+      expect(signedIn.access).toBe("approval-required");
+      expect(
+        (yield* decide(handler, params, {
+          _tag: "pairing-code",
+          access: "approval-required",
+          code,
+        })).status,
+      ).toBe(400);
     }),
   ),
 );

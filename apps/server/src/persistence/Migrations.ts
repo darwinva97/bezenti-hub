@@ -1,6 +1,11 @@
 import * as Migrator from "effect/sql/Migrator";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
+import {
+  DATABASE_MIGRATION_PROGRESS_MESSAGE,
+  DATABASE_MIGRATIONS_FINISHED_MESSAGE,
+  DATABASE_MIGRATIONS_STARTED_MESSAGE,
+} from "@t3tools/shared/databaseMigrationLog";
 import { reconcileV2PreviewMigration } from "./reconcileV2PreviewMigration.ts";
 
 import Migration0001 from "./Migrations/001_OrchestrationEvents.ts";
@@ -81,7 +86,6 @@ import Migration0075 from "./Migrations/075_SubagentDeliveryState.ts";
 import Migration0076 from "./Migrations/076_ProjectionProjectsPinArchive.ts";
 import Migration0077 from "./Migrations/077_RepairBooleanSettledOverride.ts";
 import Migration0078 from "./Migrations/078_DropOrchestrationEventCorrelationIndex.ts";
-
 import Migration0079 from "./Migrations/079_DelegatedRecoveryIndexes.ts";
 import Migration0080 from "./Migrations/080_Users.ts";
 import Migration0081 from "./Migrations/081_AuthSessionUserId.ts";
@@ -171,6 +175,23 @@ import Migration0179 from "./Migrations/179_PlatformSettings.ts";
 import Migration0180 from "./Migrations/180_ProjectMemory.ts";
 import Migration0181 from "./Migrations/181_EnvironmentServerVersion.ts";
 import Migration0182 from "./Migrations/182_HealthEvents.ts";
+import Migration0183 from "./Migrations/183_ScheduledTaskThreadMode.ts";
+import Migration0184 from "./Migrations/184_ProjectionMessageSearchText.ts";
+import Migration0185 from "./Migrations/185_TurnItemConversationIndex.ts";
+import Migration0186 from "./Migrations/186_CommandReadIndexes.ts";
+import Migration0187 from "./Migrations/187_LastExecutedRunIndex.ts";
+import Migration0188 from "./Migrations/188_TurnItemCounts.ts";
+import Migration0189 from "./Migrations/189_QueuedTurnInputIndex.ts";
+import Migration0190 from "./Migrations/190_ProjectionProjectsCustomTitle.ts";
+import Migration0191 from "./Migrations/191_TurnItemTypeStatusIndex.ts";
+import Migration0192 from "./Migrations/192_ShellThreadReadIndexes.ts";
+import Migration0193 from "./Migrations/193_AuthConnectDevices.ts";
+import Migration0194 from "./Migrations/194_AuthConnectDeniedRequests.ts";
+import Migration0195 from "./Migrations/195_QueuedTurnInputIndexJsonValid.ts";
+import Migration0196 from "./Migrations/196_ProviderTurnAttemptIndex.ts";
+import Migration0197 from "./Migrations/197_TurnItemMessageOrdinalIndex.ts";
+import Migration0198 from "./Migrations/198_TurnItemInlineWorkOutput.ts";
+import Migration0199 from "./Migrations/199_RepairStaleTitleRegeneration.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
@@ -344,6 +365,23 @@ const migrationEntries = [
   [180, "ProjectMemory", Migration0180],
   [181, "EnvironmentServerVersion", Migration0181],
   [182, "HealthEvents", Migration0182],
+  [183, "ScheduledTaskThreadMode", Migration0183],
+  [184, "ProjectionMessageSearchText", Migration0184],
+  [185, "TurnItemConversationIndex", Migration0185],
+  [186, "CommandReadIndexes", Migration0186],
+  [187, "LastExecutedRunIndex", Migration0187],
+  [188, "TurnItemCounts", Migration0188],
+  [189, "QueuedTurnInputIndex", Migration0189],
+  [190, "ProjectionProjectsCustomTitle", Migration0190],
+  [191, "TurnItemTypeStatusIndex", Migration0191],
+  [192, "ShellThreadReadIndexes", Migration0192],
+  [193, "AuthConnectDevices", Migration0193],
+  [194, "AuthConnectDeniedRequests", Migration0194],
+  [195, "QueuedTurnInputIndexJsonValid", Migration0195],
+  [196, "ProviderTurnAttemptIndex", Migration0196],
+  [197, "TurnItemMessageOrdinalIndex", Migration0197],
+  [198, "TurnItemInlineWorkOutput", Migration0198],
+  [199, "RepairStaleTitleRegeneration", Migration0199],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
@@ -392,6 +430,25 @@ const assertV2MigrationsCanRun = Effect.fn("assertV2MigrationsCanRun")(function*
   });
 });
 
+const latestMigrationId = Math.max(...migrationEntries.map(([id]) => id));
+
+// Mirrors the Migrator, which runs only ids above the highest recorded, plus the V2-preview reconciliation.
+export const hasPendingMigrations = Effect.fn("hasPendingMigrations")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const tables = yield* sql`
+    SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'
+  `;
+  if (tables.length === 0) return true;
+  const rows = yield* sql<{ readonly latestId: number | null; readonly previewRows: number }>`
+    SELECT
+      MAX(migration_id) AS latestId,
+      SUM(name = 'OrchestrationV2' AND migration_id IN (53, 54)) AS previewRows
+    FROM effect_sql_migrations
+  `;
+  const row = rows[0];
+  return (row?.latestId ?? 0) < latestMigrationId || (row?.previewRows ?? 0) > 0;
+});
+
 const run = Migrator.make({});
 
 export interface RunMigrationsOptions {
@@ -401,22 +458,50 @@ export interface RunMigrationsOptions {
 export const runMigrations = Effect.fn("runMigrations")(function* ({
   toMigrationInclusive,
 }: RunMigrationsOptions = {}) {
+  // The desktop waits past its readiness budget until the finished line follows this one.
+  const hasPending = yield* hasPendingMigrations();
+  if (hasPending) yield* Effect.log(DATABASE_MIGRATIONS_STARTED_MESSAGE);
   const includesV2 =
     toMigrationInclusive === undefined || toMigrationInclusive >= FIRST_V2_MIGRATION_ID;
-  const previewMigrations = includesV2 ? yield* reconcileV2PreviewMigration() : [];
+  // The reconcile takes the write lock; CLI startup must not contend with the server for a no-op.
+  const previewMigrations = includesV2 && hasPending ? yield* reconcileV2PreviewMigration() : [];
   if (includesV2) {
     yield* assertV2MigrationsCanRun(toMigrationInclusive);
   }
-  const executedMigrations = [
-    ...previewMigrations,
-    ...(yield* run({ loader: makeMigrationLoader(toMigrationInclusive) })),
-  ];
+  const sql = yield* SqlClient.SqlClient;
+  const ledger = yield* sql`
+    SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'
+  `;
+  const [latest] =
+    ledger.length === 0
+      ? []
+      : yield* sql<{
+          readonly id: number | null;
+        }>`SELECT MAX(migration_id) AS id FROM effect_sql_migrations`;
+  const latestRecordedId = latest?.id ?? 0;
+  const pending = migrationEntries.filter(
+    ([id]) =>
+      id > latestRecordedId && (toMigrationInclusive === undefined || id <= toMigrationInclusive),
+  );
+  // One transaction per migration: an index build on a large database can take minutes, and a
+  // restart then resumes after the last finished migration instead of rolling all of them back.
+  const executedMigrations: Array<readonly [id: number, name: string]> = [...previewMigrations];
+  for (const [index, [id, name]] of pending.entries()) {
+    if (latestRecordedId > 0) {
+      yield* Effect.log(DATABASE_MIGRATION_PROGRESS_MESSAGE).pipe(
+        Effect.annotateLogs({
+          migration: `${id}_${name}`,
+          progress: `${index + 1} of ${pending.length}`,
+        }),
+      );
+    }
+    executedMigrations.push(...(yield* run({ loader: makeMigrationLoader(id) })));
+  }
   const migrations = executedMigrations.map(([id, name]) => `${id}_${name}`);
   yield* migrations.length === 0
     ? Effect.logDebug("Database schema is current")
-    : Effect.log("Migrations ran successfully").pipe(Effect.annotateLogs({ migrations }));
+    : Effect.log(DATABASE_MIGRATIONS_FINISHED_MESSAGE).pipe(Effect.annotateLogs({ migrations }));
 
-  const sql = yield* SqlClient.SqlClient;
   const recorded = yield* sql<{
     readonly migration_id: number;
     readonly name: string;

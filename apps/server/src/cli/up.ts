@@ -29,7 +29,7 @@ import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 interface Setup {
   readonly service: BootService.BootServiceStatus;
   readonly lan: boolean;
-  /** An installed service with no T3CODE_LAN keeps the old default: on. */
+  /** An installed service with no T3CODE_LAN or T3CODE_HOST keeps the old default: on. */
   readonly lanFromOldDefault: boolean;
   readonly host: string | undefined;
 }
@@ -42,10 +42,12 @@ const readSetup = Effect.fn("cli.up.read_setup")(function* () {
   const lan = yield* Config.Boolean("T3CODE_LAN")
     .pipe(Config.option)
     .parse(ConfigProvider.fromEnv({ env: entries }));
+  // Another home's service doesn't read this home's service.env.
+  const servesThisHome = service.installed && service.otherBaseDir === undefined;
   return {
     service,
-    lan: Option.getOrElse(lan, () => service.installed),
-    lanFromOldDefault: Option.isNone(lan) && service.installed,
+    lan: Option.getOrElse(lan, () => servesThisHome),
+    lanFromOldDefault: Option.isNone(lan) && servesThisHome && entries.T3CODE_HOST === undefined,
     host: entries.T3CODE_HOST,
   } satisfies Setup;
 });
@@ -59,8 +61,33 @@ export const planLan = (setup: { readonly lan: boolean }, flag: Option.Option<bo
   ask: Option.isNone(flag),
 });
 
-const formatSetup = (setup: Setup) => {
+/** The commands hints name, run with the caller's --base-dir and launcher. */
+const resolveHints = Effect.fn("cli.up.resolve_hints")(function* (baseDir: Option.Option<string>) {
+  const baseDirArgs = Option.match(baseDir, {
+    onNone: () => [],
+    onSome: (dir) => ["--base-dir", dir],
+  });
+  const command = (subcommand: string, args: ReadonlyArray<string> = []) =>
+    Effect.map(resolveHostCliCommand(subcommand, [...baseDirArgs, ...args]), (r) => r.command);
+  return {
+    run: yield* command(""),
+    pair: yield* command("pair"),
+    up: yield* command("up"),
+    upNoLan: yield* command("up", ["--no-lan"]),
+  };
+});
+type Hints = Effect.Success<ReturnType<typeof resolveHints>>;
+
+const formatSetup = (setup: Setup, hints: Hints) => {
   const { service } = setup;
+  // This home's access settings reach no service, so only the service is shown.
+  if (service.otherBaseDir !== undefined) {
+    return [
+      `  ${"Service".padEnd(15)}installed for another T3 home · ${service.otherBaseDir}`,
+      "",
+      `Pass \`${BootService.formatBootServiceBaseDirOption(service.otherBaseDir)}\` to manage it.`,
+    ].join("\n");
+  }
   const rows: ReadonlyArray<readonly [string, string]> = [
     [
       "Service",
@@ -86,7 +113,7 @@ const formatSetup = (setup: Setup) => {
       ? ["Anyone on your LAN or tailnet can reach the port. A pairing code is the only lock."]
       : []),
     ...(setup.lanFromOldDefault
-      ? ["Older installs keep LAN access on. Turn it off: `t3 up --no-lan`."]
+      ? [`Older installs keep LAN access on. Turn it off: \`${hints.upNoLan}\`.`]
       : []),
   ];
   return [
@@ -95,12 +122,12 @@ const formatSetup = (setup: Setup) => {
   ].join("\n");
 };
 
-const formatNextSteps = (lan: boolean, serviceInstalled: boolean, pairCommand: string) =>
+const formatNextSteps = (lan: boolean, serviceInstalled: boolean, hints: Hints) =>
   lan
-    ? `Run \`${pairCommand}\`. Use the code on your other device.`
+    ? `Run \`${hints.pair}\`. Use the code on your other device.`
     : serviceInstalled
       ? "Remote access is off. T3 Code still runs here in the background."
-      : "Remote access is off. Run `t3` to use T3 Code here.";
+      : `Remote access is off. Run \`${hints.run}\` to use T3 Code here.`;
 
 const interactiveTerminal = () => Boolean(process.stdin.isTTY && process.stdout.isTTY);
 
@@ -115,15 +142,23 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
     onNone: () => [],
     onSome: (dir) => ["--base-dir", dir],
   });
-  const { command: pairCommand } = yield* resolveHostCliCommand("pair", baseDirArgs);
+  const hints = yield* resolveHints(flags.baseDir);
   const before = yield* readSetup();
+  // Before any question or write: install would refuse only after both.
+  if (before.service.otherBaseDir !== undefined) {
+    return yield* new BootService.BootServiceOtherBaseDirError({
+      installedBaseDir: before.service.otherBaseDir,
+      baseDir,
+    });
+  }
 
   const current = before.lan;
   const plan = planLan(before, flags.lan);
   const interactive = !flags.yes && interactiveTerminal();
   let lan = plan.lan;
   if (plan.ask && interactive) {
-    if (before.service.installed) yield* Console.log(`Current setup\n${formatSetup(before)}\n`);
+    if (before.service.installed)
+      yield* Console.log(`Current setup\n${formatSetup(before, hints)}\n`);
     const picked = yield* Prompt.run(
       Prompt.Confirm({
         message: "Allow LAN and tailnet connections? A pairing code is required.",
@@ -148,7 +183,7 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
   // Nothing to run in the background, but the local network left on still gets turned off.
   if (!before.service.installed && !lan) {
     if (current) yield* CliService.writeServiceEnv(baseDir, { T3CODE_LAN: "false" });
-    return yield* Console.log(formatNextSteps(lan, false, pairCommand));
+    return yield* Console.log(formatNextSteps(lan, false, hints));
   }
   const { installedVersion } = before.service;
   const newer =
@@ -232,7 +267,7 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
       // The old service still runs, so a foreground server would clash with it.
       yield* restoreServiceEnv;
       yield* Console.log(
-        `Service setup failed: ${result.failed} Fix that, then run \`t3 up\` again.`,
+        `Service setup failed: ${result.failed} Fix that, then run \`${hints.up}\` again.`,
       );
     } else if ("failed" in result) {
       yield* printServeCommand(`Service setup failed: ${result.failed}`);
@@ -248,7 +283,7 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
       }
       if (outcome === "skipped") {
         yield* Console.log(
-          "The installed service runs another T3 home, so it was not restarted. Pass its --base-dir.",
+          "The installed service was not restarted. Run `t3 service status` to see why.",
         );
       }
     }
@@ -257,10 +292,10 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
   const after = yield* readSetup();
   yield* Console.log(
     // From what took effect: a failed service step can undo a choice.
-    `\nThis machine\n${formatSetup(after)}\n\n${formatNextSteps(
+    `\nThis machine\n${formatSetup(after, hints)}\n\n${formatNextSteps(
       after.lan,
       after.service.installed,
-      pairCommand,
+      hints,
     )}`,
   );
 });
@@ -326,6 +361,7 @@ const setupJson = (setup: Setup, joined: JoinedStatus | null = null) =>
         supported: setup.service.supported,
         installed: setup.service.installed,
         installedVersion: setup.service.installedVersion ?? null,
+        otherBaseDir: setup.service.otherBaseDir ?? null,
       },
       lan: {
         enabled: setup.lan,
@@ -441,10 +477,13 @@ export const statusCommand = Command.make("status", {
       );
       const joined = yield* readJoinedStatus(config);
       if (flags.json) return yield* Console.log(setupJson(setup, joined));
+      const hints = yield* resolveHints(flags.baseDir);
       yield* Console.log(
-        joined === null
-          ? `This machine\n${formatSetup(setup)}\n\nChange access: \`t3 up\`.`
-          : `This machine is an Environment of a Hub\n${formatJoined(joined)}\n\nLeave the Hub: \`t3 leave\`.`,
+        joined !== null
+          ? `This machine is an Environment of a Hub\n${formatJoined(joined)}\n\nLeave the Hub: \`t3 leave\`.`
+          : setup.service.otherBaseDir !== undefined
+            ? `This machine\n${formatSetup(setup, hints)}`
+            : `This machine\n${formatSetup(setup, hints)}\n\nChange access: \`${hints.up}\`.`,
       );
     }),
   ),

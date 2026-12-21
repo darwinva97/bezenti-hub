@@ -1,6 +1,7 @@
 import {
   AuthAccessTokenType,
   AuthAccessWriteScope,
+  AuthMcpClientAccess,
   AuthOrchestrationOperateScope,
   AuthStandardClientScopes,
   withoutInstallationScopes,
@@ -11,7 +12,6 @@ import {
   type AuthClientSession,
   type AuthCreatePairingCredentialInput,
   type AuthEnvironmentScope,
-  type AuthMcpClientAccess,
   type AuthPairingLink,
   type AuthPairingCredentialResult,
   type AuthSessionId,
@@ -78,6 +78,7 @@ import { DESKTOP_RENDERER_ORIGINS } from "../httpCors.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedLimits from "../policy/managedLimits.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import { MCP_APPROVAL_SUBJECT_PREFIX } from "../persistence/AuthPairingLinks.ts";
 import { requestUrl } from "../requestUrl.ts";
 
 const DEFAULT_SESSION_SUBJECT = "cli-issued-session";
@@ -526,6 +527,8 @@ export class EnvironmentAuth extends Context.Service<
       readonly identityLoginId?: string;
       /** Ticket 08: made by the Hub's shell (`t3 pair`), so local sign-in off leaves it. */
       readonly issuedByShell?: boolean;
+      /** Issues a code only an agent sign-in at this level can spend. */
+      readonly mcpApproval?: AuthMcpClientAccess;
     }) => Effect.Effect<
       IssuedPairingLink,
       ServerAuthInternalError | ManagedLimits.ManagedPolicyRefusedError
@@ -628,11 +631,9 @@ export class EnvironmentAuth extends Context.Service<
       },
       ServerAuthInsecureTransportError | ServerAuthCredentialError | ServerAuthInternalError
     >;
-    /** Spends a code covering all granted scopes. Rejects desktop grants and leaves refused proof-bound codes unspent. */
     /**
-     * Answers the User the code was issued to (its creator, or the Owner), whom the client acts
-     * as. A code whose User cannot sign in, or is not `asUser` (the browser's signed-in User),
-     * is refused before it is spent.
+     * Spends a code and answers the level it approves and the User it was issued to (whom the
+     * client acts as). A code whose User cannot sign in, or is not `asUser`, is refused unspent.
      */
     readonly consumeMcpApprovalCode: (
       code: string,
@@ -640,6 +641,7 @@ export class EnvironmentAuth extends Context.Service<
       options?: { readonly asUser?: UserId | undefined },
     ) => Effect.Effect<
       {
+        readonly access: AuthMcpClientAccess;
         readonly userId?: UserId;
         readonly identityLoginId?: string;
         readonly issuedByShell?: boolean;
@@ -899,7 +901,6 @@ export function parseBearerToken(request: HttpServerRequest.HttpServerRequest): 
 
 function parseDpopToken(request: HttpServerRequest.HttpServerRequest): string | null {
   const header = request.headers["authorization"];
-  // The scheme is case-insensitive (RFC 9110).
   if (typeof header !== "string" || !/^DPoP /i.test(header)) {
     return null;
   }
@@ -1338,6 +1339,8 @@ export const make = Effect.gen(function* () {
       readonly proofKeyThumbprint?: string;
       readonly requestedScopes?: ReadonlyArray<AuthEnvironmentScope>;
       readonly requiredScopes?: ReadonlyArray<AuthEnvironmentScope>;
+      /** Only an agent sign-in opts in to spending a code issued for it. */
+      readonly mcpApproval?: AuthMcpClientAccess;
     },
   ): Effect.Effect<
     ResolvedBootstrapGrant,
@@ -1466,6 +1469,7 @@ export const make = Effect.gen(function* () {
         ...(input?.purpose ? { purpose: input.purpose } : {}),
         ...(input?.identityLoginId ? { identityLoginId: input.identityLoginId } : {}),
         ...(input?.issuedByShell === true ? { issuedByShell: true } : {}),
+        ...(input?.mcpApproval ? { mcpApproval: input.mcpApproval } : {}),
       });
       return {
         id: issued.id,
@@ -1500,7 +1504,11 @@ export const make = Effect.gen(function* () {
           INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT,
         ];
         return pairingLinks
-          .filter((pairingLink) => !excludedSubjects.includes(pairingLink.subject))
+          .filter(
+            (pairingLink) =>
+              !excludedSubjects.includes(pairingLink.subject) &&
+              !pairingLink.subject.startsWith(MCP_APPROVAL_SUBJECT_PREFIX),
+          )
           .map((link) => ({ ...link, ...authScopeResponse(link.scopes) }))
           .toSorted(
             (left, right) => right.createdAt.epochMilliseconds - left.createdAt.epochMilliseconds,
@@ -1672,14 +1680,22 @@ export const make = Effect.gen(function* () {
     ).pipe(
       Effect.flatMap((identityLoginId) =>
         createPairingLink({
-          scopes: input?.scopes ?? AuthStandardClientScopes,
+          // The HTTP route passes the scopes it may delegate; an approval code's level sets them
+          // otherwise.
+          scopes:
+            input?.scopes ??
+            (input?.access ? mcpClientScopes(input.access) : AuthStandardClientScopes),
           subject: "one-time-token",
           ...(creator ? { userId: creator } : {}),
           ...(input?.label ? { label: input.label } : {}),
           ...(identityLoginId === undefined ? {} : { identityLoginId }),
+          ...(input?.access ? { mcpApproval: input.access } : {}),
         }),
       ),
-      Effect.map(toPairingCredential),
+      Effect.map((issued) => ({
+        ...toPairingCredential(issued),
+        ...(input?.access ? { access: input.access } : {}),
+      })),
       Effect.withSpan("EnvironmentAuth.issuePairingCredential"),
     );
 
@@ -1996,6 +2012,7 @@ export const make = Effect.gen(function* () {
     const grant = yield* resolveBootstrapGrant(credential, {
       // No MCP tool needs the Installation's own scopes, which a Member's code lacks.
       requiredScopes: withoutInstallationScopes(mcpClientScopes(access)),
+      mcpApproval: access,
     }).pipe(
       Effect.catchTags({
         ServerAuthInvalidCredentialError: () =>
@@ -2012,6 +2029,7 @@ export const make = Effect.gen(function* () {
     // 08: a code the shell made, the shell's mark.
     return {
       ...approver,
+      access: mcpApprovalLevel(grant.subject) ?? access,
       ...(grant.identityLoginId === undefined ? {} : { identityLoginId: grant.identityLoginId }),
       ...(grant.issuedByShell === true ? { issuedByShell: true } : {}),
     };
@@ -2611,6 +2629,15 @@ const isRemoteClient = (ipAddress: string | undefined) =>
 
 /** Subject of the sessions and links a pairing link created. */
 const LINK_PAIRED_SUBJECT = "one-time-token";
+const isMcpClientAccess = Schema.is(AuthMcpClientAccess);
+
+/** The level an approval code's subject names, or undefined for any other code. */
+const mcpApprovalLevel = (subject: string): AuthMcpClientAccess | undefined => {
+  const level = subject.startsWith(MCP_APPROVAL_SUBJECT_PREFIX)
+    ? subject.slice(MCP_APPROVAL_SUBJECT_PREFIX.length)
+    : undefined;
+  return isMcpClientAccess(level) ? level : undefined;
+};
 
 /**
  * Revokes sessions and unused links from pairing the policy no longer allows, so a policy rolled
@@ -2637,7 +2664,10 @@ const revokePairedClientsThePolicyDisallows = Effect.fn(
         isRemoteClient(session.client.ipAddress)),
   );
   const links = (yield* stores.pairingLinks.listActive()).filter(
-    (link) => link.subject === LINK_PAIRED_SUBJECT,
+    (link) =>
+      link.subject === LINK_PAIRED_SUBJECT ||
+      // Approval codes let an agent elsewhere sign in, as plain codes do.
+      link.subject.startsWith(MCP_APPROVAL_SUBJECT_PREFIX),
   );
   yield* Effect.forEach(sessions, (session) => stores.sessions.revoke(session.sessionId), {
     discard: true,
@@ -2659,8 +2689,12 @@ export const layer = Layer.effect(EnvironmentAuth, make).pipe(
   Layer.provideMerge(EnvironmentAuthPolicy.layer),
 );
 
-// Commands beside the Hub (`t3 ...`): the store opens read-only while a Hub runs.
-const layerStorage = Layer.mergeAll(ServerSecretStore.layerClient, SqlitePersistence.layerConfig);
+// Commands beside the Hub (`t3 ...`): the store opens read-only while a Hub runs, and the CLI
+// database layer never migrates a running server's database.
+const layerStorage = Layer.mergeAll(
+  ServerSecretStore.layerClient,
+  SqlitePersistence.layerCliConfig,
+);
 
 export const layerRuntime = layer.pipe(
   Layer.provideMerge(ManagedPolicy.layer),

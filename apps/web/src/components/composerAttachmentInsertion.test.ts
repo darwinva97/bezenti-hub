@@ -6,6 +6,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { serializeEditorDoc } from "../composer-rich-text-doc";
 import { formatInlineContextReference } from "../lib/composerContextReferences";
 import { captureComposerAttachmentInsertion } from "./composerAttachmentInsertion";
+import { ComposerMarkdownSourceExtension } from "../composer-markdown-source";
 
 const image = { kind: "image", contextId: "image_pending", label: "picture.png" } as const;
 
@@ -66,6 +67,37 @@ it.each([
   }
 });
 
+it("maps source-marker rewrites before the paste point when the caret enters styled text", () => {
+  const editor = createEditor(
+    {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: "bold", marks: [{ type: "bold" }] },
+            { type: "text", text: " after" },
+          ],
+        },
+      ],
+    },
+    [ComposerMarkdownSourceExtension],
+  );
+  try {
+    using _alive = vi.spyOn(editor, "isDestroyed", "get").mockReturnValue(false);
+    editor.view.dispatch(editor.state.tr.setSelection(TextSelection.atEnd(editor.state.doc)));
+    const insertion = captureComposerAttachmentInsertion(editor);
+    editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 3)));
+    expect(editor.state.doc.textContent).toContain("**bold**");
+    expect(insertion.insert([image])).toBe(true);
+    expect(serializeEditorDoc(editor.state.doc).value).toBe(
+      `**bold** after ${formatInlineContextReference(image)} `,
+    );
+  } finally {
+    editor.destroy();
+  }
+});
+
 it("gives up the paste point when the prompt is replaced wholesale", () => {
   const editor = createEditor({
     type: "doc",
@@ -112,3 +144,36 @@ it("keeps a pending image reference as text inside a code block", () => {
     editor.destroy();
   }
 });
+
+it.each([
+  { finishesFirst: "first", before: "Before ", after: "" },
+  { finishesFirst: "second", before: "Before ", after: "" },
+  { finishesFirst: "first", before: "Compare", after: " screenshots" },
+])(
+  "keeps two pastes at $before|$after in paste order when the $finishesFirst image prepares first",
+  ({ finishesFirst, before, after }) => {
+    const editor = createEditor({
+      type: "doc",
+      content: [{ type: "paragraph", content: [{ type: "text", text: before + after }] }],
+    });
+    try {
+      using _alive = vi.spyOn(editor, "isDestroyed", "get").mockReturnValue(false);
+      editor.view.dispatch(
+        editor.state.tr.setSelection(TextSelection.create(editor.state.doc, before.length + 1)),
+      );
+      const firstImage = { ...image, contextId: "image_first", label: "first.png" };
+      const secondImage = { ...image, contextId: "image_second", label: "second.png" };
+      const first = captureComposerAttachmentInsertion(editor);
+      const second = captureComposerAttachmentInsertion(editor);
+      if (finishesFirst === "second") expect(second.insert([secondImage])).toBe(true);
+      expect(first.insert([firstImage])).toBe(true);
+      if (finishesFirst === "first") expect(second.insert([secondImage])).toBe(true);
+
+      expect(serializeEditorDoc(editor.state.doc).value).toBe(
+        `${before.trimEnd()} ${formatInlineContextReference(firstImage)} ${formatInlineContextReference(secondImage)} ${after.trimStart()}`,
+      );
+    } finally {
+      editor.destroy();
+    }
+  },
+);

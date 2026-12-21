@@ -1,10 +1,9 @@
-import { Toolbar } from "../../components/ui/Toolbar";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 
 import { useNavigation } from "@react-navigation/native";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useState } from "react";
-import { Platform, View } from "react-native";
+import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppBar } from "../../components/ui/AppBar";
@@ -31,33 +30,23 @@ export function ConnectionsRouteScreen() {
 
   return (
     <View collapsable={false} className="flex-1 bg-sheet">
-      {Platform.OS === "android" ? (
-        <AppBar
-          embedded
-          title="Environments"
-          onBack={() => navigation.goBack()}
-          // This app connects to one Hub: adding one is offered only while none is saved.
-          actions={
-            connectedEnvironments.length === 0
-              ? [
-                  {
-                    accessibilityLabel: "Add a Hub",
-                    icon: "plus",
-                    onPress: () => navigation.navigate("ConnectionsNew"),
-                  },
-                ]
-              : []
-          }
-        />
-      ) : connectedEnvironments.length === 0 ? (
-        <Toolbar placement="right">
-          <Toolbar.Button
-            icon="plus"
-            onPress={() => navigation.navigate("ConnectionsNew")}
-            separateBackground
-          />
-        </Toolbar>
-      ) : null}
+      <AppBar
+        title="Environments"
+        onClose={() => navigation.goBack()}
+        closeAccessibilityLabel="Close environments"
+        // This app connects to one Hub: adding one is offered only while none is saved.
+        actions={
+          connectedEnvironments.length === 0
+            ? [
+                {
+                  accessibilityLabel: "Add a Hub",
+                  icon: "plus",
+                  onPress: () => navigation.navigate("ConnectionsNew"),
+                },
+              ]
+            : []
+        }
+      />
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         showsVerticalScrollIndicator={false}

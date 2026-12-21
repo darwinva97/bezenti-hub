@@ -108,14 +108,27 @@ export const makeDiscovery = Effect.gen(function* () {
     label: cliDiscovery.label,
     installHint: cliDiscovery.installHint,
     probe: Effect.fn("GitCafeSourceControlProvider.discovery")(function* (cwd: string) {
-      const { env, credentialSource } = yield* credentials.cliEnv(AUTH_HOST);
+      const cliEnv = yield* credentials.cliEnv(AUTH_HOST).pipe(Effect.result);
+      const env = Result.isSuccess(cliEnv) ? cliEnv.success.env : {};
       const item = yield* probeSourceControlProvider({
         cwd,
         spec: cliDiscovery,
         process: { run: (input) => process.run({ ...input, env: { ...input.env, ...env } }) },
       });
+      // A saved token its secret provider could not read: say so rather than fall back.
+      if (Result.isFailure(cliEnv)) {
+        return {
+          ...item,
+          auth: providerAuth({
+            status: "unauthenticated",
+            host: AUTH_HOST,
+            detail: cliEnv.failure.message,
+            credentialSource: "secret-provider",
+          }),
+        };
+      }
       const source =
-        credentialSource ??
+        cliEnv.success.credentialSource ??
         (item.auth.status === "authenticated"
           ? "cli-login"
           : item.auth.status === "unauthenticated"

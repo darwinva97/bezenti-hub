@@ -161,4 +161,18 @@ describe("link round trips", () => {
     ).toBeNull();
     expect(promptLinkAppPath("t3code://grants/offer#token=<script>")).toBeNull();
   });
+
+  it("maps links in browsers without URL.canParse, such as Safari before 17", () => {
+    const canParse = URL.canParse;
+    Reflect.deleteProperty(URL, "canParse");
+    try {
+      expect(promptLinkAppPath("https://hub.example.com/new?prompt=hi", HUB)).toBe(
+        "/new?prompt=hi",
+      );
+      expect(promptLinkAppPath("https://hub.example.com/", HUB)).toBeNull();
+      expect(promptLinkAppPath("not a url", HUB)).toBeNull();
+    } finally {
+      URL.canParse = canParse;
+    }
+  });
 });

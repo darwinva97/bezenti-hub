@@ -1,13 +1,9 @@
 export {
-  createServerPairingCredential,
   pairRouteRedirect,
   peekPairingTokenFromUrl,
   PrimaryEnvironmentPairingCredentialRejectedError,
   PrimaryEnvironmentRequestError,
   resolveInitialServerAuthGateState,
-  revokeOtherServerClientSessions,
-  revokeServerClientSession,
-  revokeServerPairingLink,
   signedOutRoute,
   stripPairingTokenFromUrl,
   submitServerAuthCredential,

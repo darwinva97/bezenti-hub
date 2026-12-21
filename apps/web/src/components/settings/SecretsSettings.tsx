@@ -23,6 +23,7 @@ import { errorMessageOf } from "../../lib/errorMessage";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { classifySecretProvider } from "./SecretProviderDialog.logic";
+import { secretProviderUses } from "./SecretsSettings.logic";
 import {
   classifyProviderEnvironmentAccess,
   resolveRemoteOperateAccess,
@@ -269,11 +270,8 @@ function RemoveSecretProviderButton({
         <AlertDialogPopup>
           <AlertDialogHeader>
             <AlertDialogTitle>Remove {label}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Provider variables that read from {label} stop resolving until a provider with the
-              same name is added again. The secrets themselves are untouched.
-              {breaks === null ? null : ` ${breaks}`}
-            </AlertDialogDescription>
+            <SecretProviderUses environmentId={environmentId} id={providerId} label={label} />
+            {breaks === null ? null : <AlertDialogDescription>{breaks}</AlertDialogDescription>}
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogClose render={<Button variant="outline" />}>Cancel</AlertDialogClose>
@@ -289,6 +287,37 @@ function RemoveSecretProviderButton({
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>
+    </>
+  );
+}
+
+function SecretProviderUses({
+  environmentId,
+  id,
+  label,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly id: SecretProviderId;
+  readonly label: string;
+}) {
+  const uses = secretProviderUses(useEnvironmentSettings(environmentId), id);
+  if (uses.length === 0) {
+    return (
+      <AlertDialogDescription>
+        Nothing reads from {label}. The secrets themselves are untouched.
+      </AlertDialogDescription>
+    );
+  }
+  return (
+    <>
+      <AlertDialogDescription>
+        These read from {label} and will be unset. The secrets themselves are untouched.
+      </AlertDialogDescription>
+      <ul className="max-h-48 list-disc space-y-0.5 overflow-y-auto ps-5 text-sm wrap-anywhere">
+        {uses.map((use) => (
+          <li key={use.id}>{use.label}</li>
+        ))}
+      </ul>
     </>
   );
 }

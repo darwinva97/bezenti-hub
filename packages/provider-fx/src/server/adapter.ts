@@ -19,6 +19,7 @@ import {
   applyFxEffortDefault,
   applyFxModelSelection,
   FX_DRIVER_KIND,
+  FX_SESSION_META,
   fxPermissionDisposition,
   fxSessionModeForPolicy,
   makeFxAcpRuntime,
@@ -102,14 +103,17 @@ const decodeJsonString = Schema.decodeUnknownOption(Schema.fromJsonString(Schema
  * fx clips every tool result to 199 bytes, so a long sub-agent reply arrives
  * as cut-off `{"ok":…,"result":"…` JSON. Keeps the readable prefix and marks the cut.
  */
-function fxSubagentOutcome(
+export function fxSubagentOutcome(
   text: string,
 ): { readonly ok: boolean; readonly result: string | null } | undefined {
   const whole = decodeFxSubagentResult(text);
   if (Option.isSome(whole)) return whole.value;
   const clipped = /^\{"ok":(true|false),"result":"((?:[^"\\]|\\.)*)/.exec(text);
   if (clipped === null) return undefined;
-  const prefix = decodeJsonString(`"${(clipped[2] ?? "").replace(/\\u[0-9a-fA-F]{0,3}$/, "")}"`);
+  const fragment = clipped[2] ?? "";
+  const prefix = decodeJsonString(`"${fragment}"`).pipe(
+    Option.orElse(() => decodeJsonString(`"${fragment.replace(/\\u[0-9a-fA-F]{0,3}$/, "")}"`)),
+  );
   const cut = text[clipped[0].length] !== '"';
   return {
     ok: clipped[1] === "true",
@@ -177,7 +181,10 @@ function makeFxAcpAdapterFlavor(options: FxAdapterV2Options): AcpAdapterV2Flavor
     driver: FX_DRIVER_KIND,
     runtimeHarness: "fx",
     capabilities: FxProviderCapabilitiesV2,
-    makeRuntime: (input) => makeRuntime(input).pipe(Effect.map(withFxSessionMode)),
+    makeRuntime: (input) =>
+      makeRuntime({ ...input, sessionMeta: () => FX_SESSION_META }).pipe(
+        Effect.map(withFxSessionMode),
+      ),
     // Spec 5: its own runtime starts fx with `processEnvironment` (a Thread's secrets in it).
     ...(options.makeRuntime === undefined ? { receivesSecretEnv: true as const } : {}),
     // Spec 4 ticket 07: on a Hub turn it runs on a direct AI account's key, never a login.

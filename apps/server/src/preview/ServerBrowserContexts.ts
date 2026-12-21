@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off - Owns Playwright resources and profile folders outside the Effect runtime.
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off - Owns Playwright resources, their idle timer and profile folders outside the Effect runtime.
 import { constVoid } from "effect/Function";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeModule from "node:module";
@@ -44,6 +44,43 @@ const DISK_CACHE_BYTES = 64 * 1024 * 1024;
 /** Folder names `PreviewProfiles` makes; anything else in the profiles folder is not ours. */
 const FOLDER_NAME = /^[0-9a-f]{32}$/;
 
+const BADGE_STUB = `if (typeof WorkerNavigator === "function") for (const name of ["setAppBadge", "clearAppBadge"]) WorkerNavigator.prototype[name] = () => Promise.resolve();`;
+
+interface CdpSession {
+  send(method: string, params?: object): Promise<unknown>;
+  createChildSession(...args: ReadonlyArray<unknown>): CdpSession;
+}
+
+// The headless shell binds no BadgeService for service workers and kills the renderer of a
+// worker that calls navigator.setAppBadge. Playwright resumes each worker itself, so the stub
+// can only go in ahead of that resume through its in-process session; without it nothing is stubbed.
+const stubWorkerBadges = (client: Browser | BrowserContext) => {
+  const { _connection: connection } = client as unknown as {
+    readonly _connection?: {
+      readonly toImpl?: (
+        client: unknown,
+      ) =>
+        | { readonly _session?: CdpSession; readonly _browser?: { readonly _session?: CdpSession } }
+        | undefined;
+    };
+  };
+  const impl = connection?.toImpl?.(client);
+  const root = impl?._browser?._session ?? impl?._session;
+  if (!root) return;
+  const createChildSession = root.createChildSession.bind(root);
+  root.createChildSession = (...args) => {
+    const session = createChildSession(...args);
+    const send = session.send.bind(session);
+    session.send = (method, params) => {
+      if (method === "Runtime.runIfWaitingForDebugger") {
+        void send("Runtime.evaluate", { expression: BADGE_STUB }).catch(constVoid);
+      }
+      return send(method, params);
+    };
+    return session;
+  };
+};
+
 interface Options {
   readonly profilesDir: string;
   readonly executable: () => Promise<string>;
@@ -56,6 +93,8 @@ interface Options {
   ) => Promise<{ readonly path: string; readonly release: () => Promise<void> } | undefined>;
   readonly diagnose?: (executable: string, cause: unknown) => Promise<unknown>;
   readonly env?: NodeJS.ProcessEnv;
+  /** Closes the shared browser once it has held no context for this long. */
+  readonly idleBrowserMs?: number;
   readonly onContextClose?: (context: BrowserContext) => void;
 }
 
@@ -116,6 +155,8 @@ export class ServerBrowserContexts {
   private readonly preparing = new Set<string>();
   private browser: Promise<Browser> | undefined;
   private closing: Promise<void> | undefined;
+  private idleTimer: ReturnType<typeof setTimeout> | undefined;
+  private pendingSharedContexts = 0;
 
   constructor(options: Options) {
     this.options = options;
@@ -159,6 +200,7 @@ export class ServerBrowserContexts {
         const browser = await this.launch(executable, (executablePath) =>
           chromium.launch({ ...options, executablePath }),
         );
+        stubWorkerBadges(browser);
         browser.on("disconnected", () => {
           if (this.browser === launched) this.browser = undefined;
         });
@@ -178,6 +220,37 @@ export class ServerBrowserContexts {
     return run;
   }
 
+  private async sharedContext(options?: Parameters<Browser["newContext"]>[0]) {
+    clearTimeout(this.idleTimer);
+    this.pendingSharedContexts++;
+    const launched = this.sharedBrowser();
+    try {
+      const context = await (await launched).newContext(options);
+      context.on("close", () => this.retireWhenIdle(launched));
+      return context;
+    } finally {
+      this.pendingSharedContexts--;
+      this.retireWhenIdle(launched);
+    }
+  }
+
+  private retireWhenIdle(launched: Promise<Browser>) {
+    const delay = this.options.idleBrowserMs;
+    if (delay === undefined || this.closing || this.pendingSharedContexts > 0) return;
+    clearTimeout(this.idleTimer);
+    this.idleTimer = setTimeout(() => void this.retire(launched), delay);
+    this.idleTimer.unref();
+  }
+
+  private async retire(launched: Promise<Browser>) {
+    const browser = await launched.catch(() => undefined);
+    if (!browser || this.browser !== launched || this.pendingSharedContexts > 0) return;
+    if (browser.contexts().length > 0) return;
+    // Cleared first, so a request during the close launches a fresh browser.
+    this.browser = undefined;
+    await browser.close().catch(constVoid);
+  }
+
   /**
    * The context of a persistent profile (`place`), or with `isolationKey` a throwaway one of its
    * own (incognito, an agent's tab, a tab whose owner is unknown). Never one shared otherwise.
@@ -193,7 +266,7 @@ export class ServerBrowserContexts {
     if (cached) return cached;
     let created: Promise<BrowserContext>;
     if (persistent === null) {
-      created = this.sharedBrowser().then((browser) => browser.newContext(CONTEXT_OPTIONS));
+      created = this.sharedContext(CONTEXT_OPTIONS);
     } else {
       this.preparing.add(key);
       created = this.enqueue(async () => {
@@ -245,7 +318,7 @@ export class ServerBrowserContexts {
   private async launchPersistent(place: ProfilePlace) {
     const { executable, args, ...options } = await this.launchOptions();
     const { chromium } = loadPlaywright();
-    return this.launch(executable, (executablePath) =>
+    const context = await this.launch(executable, (executablePath) =>
       chromium.launchPersistentContext(this.profileDirectory(place), {
         ...options,
         args: [...args, `--disk-cache-size=${DISK_CACHE_BYTES}`],
@@ -253,6 +326,8 @@ export class ServerBrowserContexts {
         executablePath,
       }),
     );
+    stubWorkerBadges(context);
+    return context;
   }
 
   private profileDirectory(place: ProfilePlace) {
@@ -273,15 +348,21 @@ export class ServerBrowserContexts {
 
   async scratchPage() {
     if (this.closing) throw new Error("The preview browser is closed.");
-    const context = await (await this.sharedBrowser()).newContext();
-    const page = await context.newPage();
-    page.once("close", () => void context.close().catch(constVoid));
-    return page;
+    const context = await this.sharedContext();
+    try {
+      const page = await context.newPage();
+      page.once("close", () => void context.close().catch(constVoid));
+      return page;
+    } catch (cause) {
+      await context.close().catch(constVoid);
+      throw cause;
+    }
   }
 
   async connectDesktopPage(endpoint: string) {
     const { chromium } = loadPlaywright();
-    const browser = await chromium.connectOverCDP(endpoint, { timeout: 15_000 });
+    // Only a same-machine desktop backend gets the browser channel, so uploads can pass file paths.
+    const browser = await chromium.connectOverCDP(endpoint, { isLocal: true, timeout: 15_000 });
     const page = browser.contexts().flatMap((context) => context.pages())[0];
     if (!page) {
       await browser.close().catch(constVoid);
@@ -448,6 +529,7 @@ export class ServerBrowserContexts {
   }
 
   private async dispose() {
+    clearTimeout(this.idleTimer);
     await Promise.allSettled(
       [...this.contexts.values()].map(async (pending) => (await pending).close()),
     );

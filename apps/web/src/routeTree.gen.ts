@@ -28,6 +28,7 @@ import { Route as ChatPullRequestsRouteImport } from './routes/_chat.pull-reques
 import { Route as ChatNewRouteImport } from './routes/_chat.new'
 import { Route as ChatThreadIdRouteImport } from './routes/_chat.$threadId'
 import { Route as ThreadsEnvironmentIdThreadIdRouteImport } from './routes/threads.$environmentId.$threadId'
+import { Route as ChatSettingsVoiceRouteImport } from './routes/_chat.settings.voice'
 import { Route as ChatSettingsSplatRouteImport } from './routes/_chat.settings.$'
 import { Route as ChatDraftDraftIdRouteImport } from './routes/_chat.draft.$draftId'
 import { Route as ChatEnvironmentIdThreadIdRouteImport } from './routes/_chat.$environmentId.$threadId'
@@ -146,6 +147,11 @@ const ThreadsEnvironmentIdThreadIdRoute =
     path: '/threads/$environmentId/$threadId',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ChatSettingsVoiceRoute = ChatSettingsVoiceRouteImport.update({
+  id: '/voice',
+  path: '/voice',
+  getParentRoute: () => ChatSettingsRoute,
+} as any)
 const ChatSettingsSplatRoute = ChatSettingsSplatRouteImport.update({
   id: '/$',
   path: '/$',
@@ -300,6 +306,7 @@ export interface FileRoutesByFullPath {
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
   '/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
+  '/settings/voice': typeof ChatSettingsVoiceRoute
   '/settings/$': typeof ChatSettingsSplatRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/settings/platform/$section': typeof ChatSettingsPlatformSectionRoute
@@ -342,6 +349,7 @@ export interface FileRoutesByTo {
   '/': typeof ChatIndexRoute
   '/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
+  '/settings/voice': typeof ChatSettingsVoiceRoute
   '/settings/$': typeof ChatSettingsSplatRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/settings/platform/$section': typeof ChatSettingsPlatformSectionRoute
@@ -386,6 +394,7 @@ export interface FileRoutesById {
   '/_chat/': typeof ChatIndexRoute
   '/_chat/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/_chat/draft/$draftId': typeof ChatDraftDraftIdRoute
+  '/_chat/settings/voice': typeof ChatSettingsVoiceRoute
   '/_chat/settings/$': typeof ChatSettingsSplatRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/_chat/settings/platform/$section': typeof ChatSettingsPlatformSectionRoute
@@ -430,6 +439,7 @@ export interface FileRouteTypes {
     | '/projects/$projectKey'
     | '/$environmentId/$threadId'
     | '/draft/$draftId'
+    | '/settings/voice'
     | '/settings/$'
     | '/threads/$environmentId/$threadId'
     | '/settings/platform/$section'
@@ -472,6 +482,7 @@ export interface FileRouteTypes {
     | '/'
     | '/$environmentId/$threadId'
     | '/draft/$draftId'
+    | '/settings/voice'
     | '/settings/$'
     | '/threads/$environmentId/$threadId'
     | '/settings/platform/$section'
@@ -515,6 +526,7 @@ export interface FileRouteTypes {
     | '/_chat/'
     | '/_chat/$environmentId/$threadId'
     | '/_chat/draft/$draftId'
+    | '/_chat/settings/voice'
     | '/_chat/settings/$'
     | '/threads/$environmentId/$threadId'
     | '/_chat/settings/platform/$section'
@@ -689,6 +701,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ThreadsEnvironmentIdThreadIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_chat/settings/voice': {
+      id: '/_chat/settings/voice'
+      path: '/voice'
+      fullPath: '/settings/voice'
+      preLoaderRoute: typeof ChatSettingsVoiceRouteImport
+      parentRoute: typeof ChatSettingsRoute
+    }
     '/_chat/settings/$': {
       id: '/_chat/settings/$'
       path: '/$'
@@ -847,6 +866,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface ChatSettingsRouteChildren {
+  ChatSettingsVoiceRoute: typeof ChatSettingsVoiceRoute
   ChatSettingsSplatRoute: typeof ChatSettingsSplatRoute
   ChatSettingsPlatformSectionRoute: typeof ChatSettingsPlatformSectionRoute
   ChatSettingsUserSectionRoute: typeof ChatSettingsUserSectionRoute
@@ -870,6 +890,7 @@ interface ChatSettingsRouteChildren {
 }
 
 const ChatSettingsRouteChildren: ChatSettingsRouteChildren = {
+  ChatSettingsVoiceRoute: ChatSettingsVoiceRoute,
   ChatSettingsSplatRoute: ChatSettingsSplatRoute,
   ChatSettingsPlatformSectionRoute: ChatSettingsPlatformSectionRoute,
   ChatSettingsUserSectionRoute: ChatSettingsUserSectionRoute,

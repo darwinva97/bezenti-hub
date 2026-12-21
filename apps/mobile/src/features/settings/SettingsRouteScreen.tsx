@@ -1,14 +1,14 @@
-import { overflowNavigationTabs } from "../workspace/navigation-tab-order";
+import { overflowNavigationTabs } from "../layout/workspace/navigation-tab-order";
 import {
   NAVIGATION_TAB_ICONS,
   WORKSPACE_TAB_LABELS,
   useNavigationTabOrder,
   useHiddenNavigationTabs,
-} from "../workspace/navigation-tabs";
-import { currentWorkspaceSelections } from "../workspace/workspace-selection-store";
-import { rememberedSettingsPage } from "../workspace/workspace-tab-navigation";
-import { useSelectWorkspaceTab } from "../workspace/useSelectWorkspaceTab";
-import { useWorkspaceTabs } from "../workspace/WorkspaceTabsContext";
+} from "../layout/workspace/navigation-tabs";
+import { currentWorkspaceSelections } from "../layout/workspace/workspace-selection-store";
+import { rememberedSettingsPage } from "../layout/workspace/workspace-tab-navigation";
+import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
+import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { useNavigationState } from "@react-navigation/native";
@@ -24,10 +24,7 @@ import { useSavedRemoteConnections } from "../../state/use-remote-environment-re
 import { SettingsRow } from "./components/SettingsRow";
 import { SettingsSection, SettingsSidebarContext } from "./components/SettingsSection";
 import { SettingsScreen } from "./components/SettingsScreen";
-import {
-  useSettingsEnvironmentMenu,
-  SettingsEnvironmentFilterHeader,
-} from "./components/SettingsEnvironmentFilterHeader";
+import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
 import { filterSettingsSections } from "./settings-search";
 import {
@@ -37,11 +34,30 @@ import {
 } from "./settings-modals";
 import { useSettingsModalContext } from "./useSettingsModalContext";
 import { useAppUpdate } from "../../state/app-update";
-import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
+import { usePaneRole } from "../../components/ui/Pane";
+import { I18nProvider, useGT } from "../../i18n/I18nProvider";
 
 export function SettingsRouteScreen() {
-  const { layout } = useAdaptiveWorkspaceLayout();
-  const inSidebar = use(NativePrimaryColumnContext) !== null && layout.usesSplitView;
+  const list = useSettingsListPlacement();
+  return <SettingsListScreen sidebar={list.sidebar} selected={list.selected} />;
+}
+
+/** The Settings list inside a workspace shell that draws its bar, title and search itself. */
+export function WorkspaceSettingsList() {
+  const list = useSettingsListPlacement();
+  return (
+    <SettingsSidebarContext value={list.sidebar ? { selected: list.selected } : null}>
+      <View className="flex-1 bg-screen">
+        <I18nProvider>
+          <SettingsListContent />
+        </I18nProvider>
+      </View>
+    </SettingsSidebarContext>
+  );
+}
+
+function useSettingsListPlacement() {
+  const sidebar = usePaneRole() === "sidebar";
   // The page open beside the list: the route right above the Settings tab's route. While
   // another tab is open this list stays mounted, hidden, and must keep showing the page Settings
   // reopens on; otherwise returning shows it unselected for a frame before the page arrives.
@@ -51,45 +67,51 @@ export function SettingsRouteScreen() {
       ? rememberedSettingsPage(currentWorkspaceSelections())
       : (state.routes[list + 1]?.name ?? null);
   });
-  return <SettingsListScreen sidebar={inSidebar} selected={selected} />;
+  return { sidebar, selected };
+}
+
+function SettingsListContent() {
+  return <LocalSettingsRouteScreen />;
 }
 
 export function SettingsListScreen(props: {
   readonly sidebar: boolean;
   readonly selected: string | null;
 }) {
+  return (
+    <I18nProvider>
+      <TranslatedSettingsListScreen {...props} />
+    </I18nProvider>
+  );
+}
+
+function TranslatedSettingsListScreen(props: {
+  readonly sidebar: boolean;
+  readonly selected: string | null;
+}) {
+  const gt = useGT();
   const workspace = useWorkspaceTabs();
   const environmentMenu = useSettingsEnvironmentMenu();
-  const inSidebar = props.sidebar;
-  const selected = props.selected;
-  const sidebar = inSidebar ? { selected } : null;
-  const content = <LocalSettingsRouteScreen />;
-
   return (
-    <SettingsSidebarContext value={sidebar}>
+    <SettingsSidebarContext value={props.sidebar ? { selected: props.selected } : null}>
       <View className="flex-1 bg-screen">
-        <SettingsEnvironmentFilterHeader />
-        {Platform.OS === "android" ? (
-          <SettingsScreen
-            title="Settings"
-            workspaceRoot={inSidebar}
-            menus={[environmentMenu]}
-            search={
-              workspace
-                ? {
-                    value: workspace.state.tabs.settings.query,
-                    onChangeText: (query) =>
-                      workspace.dispatch({ type: "query", tab: "settings", query }),
-                    placeholder: "Search settings",
-                  }
-                : undefined
-            }
-          >
-            {content}
-          </SettingsScreen>
-        ) : (
-          content
-        )}
+        <SettingsScreen
+          title={gt("Settings")}
+          workspaceRoot={props.sidebar}
+          menus={[environmentMenu]}
+          search={
+            workspace
+              ? {
+                  value: workspace.state.tabs.settings.query,
+                  onChangeText: (query) =>
+                    workspace.dispatch({ type: "query", tab: "settings", query }),
+                  placeholder: gt("Search settings"),
+                }
+              : undefined
+          }
+        >
+          <SettingsListContent />
+        </SettingsScreen>
       </View>
     </SettingsSidebarContext>
   );
@@ -103,15 +125,20 @@ interface SettingsListSection {
 }
 
 function LocalSettingsRouteScreen() {
+  const gt = useGT();
   const { savedConnectionsById } = useSavedRemoteConnections();
-  return <SettingsList connections={[environmentsRow(Object.keys(savedConnectionsById).length)]} />;
+  return (
+    <SettingsList
+      connections={[environmentsRow(gt("Environments"), Object.keys(savedConnectionsById).length)]}
+    />
+  );
 }
 
-function environmentsRow(count: number): SettingsListRow {
+function environmentsRow(label: string, count: number): SettingsListRow {
   return {
     id: "SettingsEnvironments",
     icon: "desktopcomputer",
-    label: "Environments",
+    label,
     value: `${count}`,
     valuePosition: "trailing",
     target: "SettingsEnvironments",
@@ -119,6 +146,7 @@ function environmentsRow(count: number): SettingsListRow {
 }
 
 function SettingsList(props: { readonly connections: readonly SettingsListRow[] }) {
+  const gt = useGT();
   // UIKit's scroll-edge material takes the scroll view's own color; like the chat list, match
   // the sidebar's surface so the bar doesn't darken over content at rest.
   // Grouped cards only lift off the screen surface; the drawer is as dark as they are.
@@ -133,10 +161,10 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
   const updateRows = useAppUpdateRows();
   const sections = filterSettingsSections(
     [
-      ...(updateRows.length > 0 ? [{ title: "App", rows: updateRows }] : []),
+      ...(updateRows.length > 0 ? [{ title: gt("App"), rows: updateRows }] : []),
       { rows: overflowRows },
       ...indexSections,
-      { title: "Connections", rows: props.connections },
+      { title: gt("Connections"), rows: props.connections },
     ],
     query,
   );
@@ -169,8 +197,8 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
         ) : (
           <EmptyState
             variant="plain"
-            title="No results"
-            detail={`No settings match “${query.trim()}”.`}
+            title={gt("No results")}
+            detail={gt("No settings match “{query}”.", { query: query.trim() })}
           />
         )}
       </ScrollView>
@@ -186,6 +214,7 @@ const SETTINGS_ENTRY_ICONS: Record<SettingsModalId, SettingsListRow["icon"]> = {
 };
 
 function useSettingsIndexSections(query: string): SettingsListSection[] {
+  const gt = useGT();
   const { selectedTargets, projectGroups, selectedProjectKey } = useSettingsEnvironmentFilter();
   const modals = visibleSettingsModals(useSettingsModalContext());
   const noServerTargets = selectedTargets.length === 0;
@@ -197,12 +226,13 @@ function useSettingsIndexSections(query: string): SettingsListSection[] {
         selectedTargets.some((target) => target.environmentId === project.environmentId),
       ) ?? [];
   const projectLabel =
-    scopedProjectMembers.length > 0
+    selectedProject && scopedProjectMembers.length > 0
       ? deriveProjectGroupLabel({
+          groupKey: selectedProject.key,
           representative: scopedProjectMembers[0]!,
           members: scopedProjectMembers,
         })
-      : (selectedProject?.label ?? "Unavailable project");
+      : (selectedProject?.label ?? gt("Unavailable project"));
   const projectValue = selectedProjectKey !== null ? projectLabel : undefined;
   if (query.trim() === "") {
     // Four entries; each opens the pages of its modal.

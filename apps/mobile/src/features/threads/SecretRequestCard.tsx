@@ -4,11 +4,15 @@ import {
   secretRequestAnswerInput,
   secretRequestDisplay,
   secretRequestFailureMessage,
+  secretRequestLink,
   secretRequestPrivacyNote,
+  secretRequestReference,
+  secretRequestSources,
   secretRequestTargetLabel,
   secretRequestVaultNameProblem,
   secretRequestVaultValueProblem,
   type SecretRequestItem,
+  type SecretRequestReply,
 } from "@t3tools/client-runtime/secret-request";
 import {
   isAtomCommandInterrupted,
@@ -17,9 +21,11 @@ import {
 import type {
   EnvironmentId,
   OrchestrationV2ProjectedTurnItem,
+  SecretProviderId,
   SecretRequestVaultTargets,
   VaultGroupId,
 } from "@t3tools/contracts";
+import { useAtomValue } from "@effect/atom-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { View, type ColorValue } from "react-native";
 
@@ -27,9 +33,11 @@ import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { Button } from "../../components/ui/Button";
 import { ListToggleRow } from "../../components/ui/ListToggleRow";
 import { SecretValueInput } from "../vaults/SecretValueInput";
+import { Chip } from "../../components/ui/Chip";
 
 const LOCK_SYMBOL: AppSymbolName = { ios: "lock", android: "lock" };
 const PRIVATE_SYMBOL: AppSymbolName = { ios: "checkmark.shield", android: "lock" };
@@ -110,8 +118,15 @@ function PendingSecretRequestForm(props: {
   useEffect(() => {
     askTargets();
   }, []);
+  const config = useAtomValue(serverEnvironment.configValueAtom(props.environmentId));
+  const sources = secretRequestSources(config, config?.settings.secretProviders ?? {});
+  const [sourceId, setSourceId] = useState<SecretProviderId | null>(null);
+  const source = sources.find((candidate) => candidate.id === sourceId) ?? null;
   const [secret, setSecret] = useState("");
-  const saveProblem = saveToVault
+  const [reference, setReference] = useState("");
+  // A reference names where the secret lives; only a pasted value can also go to a Vault.
+  const vaultSave = source === null && saveToVault;
+  const saveProblem = vaultSave
     ? (secretRequestVaultNameProblem(vaultName) ?? secretRequestVaultValueProblem(secret))
     : null;
   const [submitting, setSubmitting] = useState(false);
@@ -119,24 +134,7 @@ function PendingSecretRequestForm(props: {
   // Submit then a tap can both run before a re-render; this guard is synchronous.
   const inFlight = useRef(false);
 
-  const save = () => {
-    if (saveToVault && (vaultId === null || saveProblem !== null)) return;
-    void send(
-      saveToVault && vaultId !== null
-        ? { type: "save", secret, saveToVault: { vaultId, name: vaultName } }
-        : { type: "save", secret },
-    );
-  };
-
-  const send = async (
-    reply:
-      | {
-          readonly type: "save";
-          readonly secret: string;
-          readonly saveToVault?: { readonly vaultId: VaultGroupId; readonly name: string };
-        }
-      | { readonly type: "decline" },
-  ) => {
+  const send = async (reply: SecretRequestReply) => {
     const input = secretRequestAnswerInput(item, reply);
     if (input === null || inFlight.current) return;
     inFlight.current = true;
@@ -148,12 +146,29 @@ function PendingSecretRequestForm(props: {
     });
     if (result._tag === "Success") {
       setSecret("");
+      setReference("");
       return;
     }
     if (!isAtomCommandInterrupted(result)) {
       pipe(squashAtomCommandFailure(result), secretRequestFailureMessage, setError);
     }
   };
+  const save = () => {
+    if (source === null) {
+      if (vaultSave && (vaultId === null || saveProblem !== null)) return;
+      void send(
+        vaultSave && vaultId !== null
+          ? { type: "save", secret, saveToVault: { vaultId, name: vaultName } }
+          : { type: "save", secret },
+      );
+    } else if (secretRequestReference(source, reference) === undefined) {
+      setError(source.invalidReferenceMessage);
+    } else {
+      void send({ type: "reference", source, reference });
+    }
+  };
+  const draft = source === null ? secret : reference;
+  const link = secretRequestLink(item);
 
   return (
     <View className="mb-3 gap-3 rounded-[20px] border border-border bg-card-alt p-4">
@@ -165,57 +180,125 @@ function PendingSecretRequestForm(props: {
           </Text>
         ) : null}
       </View>
-      <SecretValueInput
-        accessibilityLabel={item.label}
-        placeholder={item.placeholder ?? SECRET_REQUEST_DEFAULT_PLACEHOLDER}
-        value={secret}
-        onChangeText={setSecret}
-        editable={!submitting}
-        onSubmitEditing={save}
-      />
-      {targets.length === 0 ? null : (
-        <View className="gap-2">
-          <ListToggleRow
-            label="Also save to Vault"
-            value={saveToVault}
-            disabled={submitting}
-            onValueChange={setSaveToVault}
+      {link !== null ? (
+        <View className="gap-1.5">
+          <Button
+            label={`Open ${link.host}`}
+            tone="secondary"
+            fullWidth
+            onPress={() => void tryOpenExternalUrl(link.href, "secret-request")}
           />
-          {saveToVault ? (
-            <View className="gap-2">
-              {targets.map((target) => (
-                <Button
-                  key={target.id}
-                  label={secretRequestTargetLabel(target)}
-                  accessibilityLabel={`Vault ${target.name}`}
-                  tone={target.id === vaultId ? "primary" : "secondary"}
-                  size="compact"
-                  disabled={submitting}
-                  onPress={() => setVaultId(target.id)}
-                />
-              ))}
-              <TextInput
-                accessibilityLabel="Secret name"
-                placeholder="NAME"
-                value={vaultName}
-                onChangeText={(text) => setVaultName(text.toUpperCase())}
-                editable={!submitting}
-                autoCapitalize="characters"
-                autoCorrect={false}
-                spellCheck={false}
-              />
-              <Text
-                className={
-                  saveProblem === null
-                    ? "font-sans text-xs text-foreground-muted"
-                    : "font-sans text-xs text-danger-foreground"
-                }
-              >
-                {saveProblem ?? `Threads that receive this Vault get it as ${vaultName.trim()}.`}
-              </Text>
-            </View>
+          {/* A link found in the reason is already shown there. */}
+          {item.url !== undefined ? (
+            <Text selectable className="font-mono text-xs text-foreground-muted">
+              {item.url}
+            </Text>
           ) : null}
         </View>
+      ) : null}
+      {sources.length > 0 ? (
+        <View className="flex-row flex-wrap gap-2">
+          <Chip
+            label="Value"
+            size="small"
+            selected={source === null}
+            disabled={submitting}
+            onPress={() => {
+              setSourceId(null);
+              setError(null);
+            }}
+          />
+          {sources.map((candidate) => (
+            <Chip
+              key={candidate.id}
+              label={candidate.label}
+              size="small"
+              selected={candidate.id === source?.id}
+              disabled={submitting}
+              onPress={() => {
+                setSourceId(candidate.id);
+                setError(null);
+              }}
+            />
+          ))}
+        </View>
+      ) : null}
+      {source === null ? (
+        <>
+          <SecretValueInput
+            accessibilityLabel={item.label}
+            placeholder={item.placeholder ?? SECRET_REQUEST_DEFAULT_PLACEHOLDER}
+            value={secret}
+            onChangeText={setSecret}
+            editable={!submitting}
+            onSubmitEditing={save}
+          />
+          {targets.length === 0 ? null : (
+            <View className="gap-2">
+              <ListToggleRow
+                label="Also save to Vault"
+                value={saveToVault}
+                disabled={submitting}
+                onValueChange={setSaveToVault}
+              />
+              {saveToVault ? (
+                <View className="gap-2">
+                  {targets.map((target) => (
+                    <Button
+                      key={target.id}
+                      label={secretRequestTargetLabel(target)}
+                      accessibilityLabel={`Vault ${target.name}`}
+                      tone={target.id === vaultId ? "primary" : "secondary"}
+                      size="compact"
+                      disabled={submitting}
+                      onPress={() => setVaultId(target.id)}
+                    />
+                  ))}
+                  <TextInput
+                    accessibilityLabel="Secret name"
+                    placeholder="NAME"
+                    value={vaultName}
+                    onChangeText={(text) => setVaultName(text.toUpperCase())}
+                    editable={!submitting}
+                    autoCapitalize="characters"
+                    autoCorrect={false}
+                    spellCheck={false}
+                  />
+                  <Text
+                    className={
+                      saveProblem === null
+                        ? "font-sans text-xs text-foreground-muted"
+                        : "font-sans text-xs text-danger-foreground"
+                    }
+                  >
+                    {saveProblem ??
+                      `Threads that receive this Vault get it as ${vaultName.trim()}.`}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+          )}
+        </>
+      ) : (
+        <TextInput
+          key={source.id}
+          accessibilityLabel={`${item.label} reference in ${source.label}`}
+          placeholder={source.referencePlaceholder}
+          value={reference}
+          onChangeText={(next) => {
+            setReference(next);
+            setError(null);
+          }}
+          editable={!submitting}
+          autoCorrect={false}
+          autoCapitalize="none"
+          autoComplete="off"
+          textContentType="none"
+          importantForAutofill="no"
+          spellCheck={false}
+          returnKeyType="done"
+          onSubmitEditing={save}
+        />
       )}
       {error !== null ? (
         <Text
@@ -230,7 +313,7 @@ function PendingSecretRequestForm(props: {
         label="Save securely"
         tone="primary"
         fullWidth
-        disabled={submitting || secret.trim().length === 0 || saveProblem !== null}
+        disabled={submitting || draft.trim().length === 0 || saveProblem !== null}
         onPress={save}
       />
       <View className="flex-row items-center justify-between gap-2">

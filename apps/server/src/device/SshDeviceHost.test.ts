@@ -479,3 +479,186 @@ it.effect(
       Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, TestClock.layer())),
     ),
 );
+
+it.effect.each([
+  {
+    name: "a Windows PowerShell login shell",
+    exitCode: 1,
+    stderr: "sh : The term 'sh' is not recognized as the name of a cmdlet\r\n",
+    shellEcho: "%OS%\r\nWindows_NT\r\n",
+    nodePlatform: null,
+    windows: true,
+  },
+  {
+    name: "a Windows cmd login shell",
+    exitCode: 1,
+    stderr: "'sh' is not recognized as an internal or external command,\r\n",
+    shellEcho: "Windows_NT $env:OS\r\n",
+    nodePlatform: null,
+    windows: true,
+  },
+  {
+    name: "a Windows cmd login shell returning 9009",
+    exitCode: 9009,
+    stderr: "'sh' is not recognized as an internal or external command,\r\n",
+    shellEcho: "Windows_NT $env:OS\r\n",
+    nodePlatform: null,
+    windows: true,
+  },
+  {
+    name: "a Windows Git Bash login shell without a spawnable npm",
+    exitCode: 1,
+    stderr: "npm is missing from the non-interactive SSH PATH\n",
+    shellEcho: "%OS% :OS\n",
+    nodePlatform: "win32",
+    windows: true,
+  },
+  {
+    name: "a Linux host without npm",
+    exitCode: 1,
+    stderr: "npm is missing from the non-interactive SSH PATH\n",
+    shellEcho: "%OS% :OS\n",
+    nodePlatform: "linux",
+    windows: false,
+  },
+  {
+    name: "a POSIX host without Node",
+    exitCode: 1,
+    stderr: "Node is missing from the non-interactive SSH PATH\n",
+    shellEcho: "%OS% :OS\n",
+    nodePlatform: null,
+    windows: false,
+  },
+  {
+    name: "an unrecognized SSH failure",
+    exitCode: 255,
+    stderr: "Connection refused\n",
+    shellEcho: "Windows_NT\n",
+    nodePlatform: "win32",
+    windows: false,
+  },
+  {
+    name: "a ProxyCommand permission error",
+    exitCode: 255,
+    stderr: "bash: /usr/local/bin/proxy: Permission denied\n",
+    shellEcho: "",
+    nodePlatform: null,
+    windows: false,
+  },
+  {
+    name: "an untrusted host key",
+    exitCode: 255,
+    stderr: "Host key verification failed.\r\n",
+    shellEcho: "Windows_NT\n",
+    nodePlatform: "win32",
+    windows: false,
+    connect: { reason: "host_key_unknown", detail: "Host key verification failed." },
+  },
+  {
+    name: "a changed host key",
+    exitCode: 255,
+    stderr:
+      "@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\n@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\n@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\nIT IS POSSIBLE THAT SOMEONE IS DOING SOMETHING NASTY!\nHost key verification failed.\n",
+    shellEcho: "",
+    nodePlatform: null,
+    windows: false,
+    connect: {
+      reason: "host_key_changed",
+      detail: "@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @",
+    },
+  },
+  {
+    name: "a rejected login",
+    exitCode: 255,
+    stderr: "me@test.example: Permission denied (publickey).\n",
+    shellEcho: "",
+    nodePlatform: null,
+    windows: false,
+    connect: { reason: "auth", detail: "me@test.example: Permission denied (publickey)." },
+  },
+  {
+    name: "an unresolvable host name",
+    exitCode: 255,
+    stderr: "ssh: Could not resolve hostname test.example: Name or service not known\n",
+    shellEcho: "",
+    nodePlatform: null,
+    windows: false,
+    connect: {
+      reason: "resolve",
+      detail: "ssh: Could not resolve hostname test.example: Name or service not known",
+    },
+  },
+  {
+    name: "a refused connection",
+    exitCode: 255,
+    stderr: "ssh: connect to host test.example port 22: Connection refused\n",
+    shellEcho: "",
+    nodePlatform: null,
+    windows: false,
+    connect: {
+      reason: "connect",
+      detail: "ssh: connect to host test.example port 22: Connection refused",
+    },
+  },
+])(
+  "probe failure on $name keeps the SSH cause",
+  ({ exitCode, stderr, shellEcho, nodePlatform, windows, connect }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const home = yield* fs.makeTempDirectoryScoped();
+      const shellChecks: string[] = [];
+      const spawner = ChildProcessSpawner.make((command) =>
+        Effect.gen(function* () {
+          if (command._tag !== "StandardCommand") return yield* Effect.die("Unexpected command");
+          const remote = command.args.slice(command.args.indexOf("test.example") + 1).join(" ");
+          const shellCheck = remote === "echo %OS% $env:OS";
+          const platformCheck = remote === "node -p process.platform";
+          if (shellCheck || platformCheck) shellChecks.push(remote);
+          return ChildProcessSpawner.makeHandle({
+            pid: ChildProcessSpawner.ProcessId(123),
+            stdout: Stream.make(
+              new TextEncoder().encode(
+                shellCheck ? shellEcho : platformCheck ? `${nodePlatform ?? ""}\n` : "",
+              ),
+            ),
+            stderr: Stream.make(
+              new TextEncoder().encode(shellCheck || platformCheck ? "" : stderr),
+            ),
+            all: Stream.empty,
+            exitCode: Effect.succeed(
+              ChildProcessSpawner.ExitCode(
+                shellCheck ? 0 : platformCheck ? (nodePlatform === null ? 1 : 0) : exitCode,
+              ),
+            ),
+            isRunning: Effect.succeed(false),
+            kill: () => Effect.void,
+            stdin: Sink.drain,
+            getInputFd: () => Sink.drain,
+            getOutputFd: () => Stream.empty,
+            unref: Effect.succeed(Effect.void),
+          });
+        }),
+      );
+      const failure = yield* SshDeviceHost.probe({
+        kind: "ssh",
+        id: "test",
+        label: "Test",
+        target: "test.example",
+      }).pipe(
+        Effect.provide(ServerConfig.layerTest(home, home)),
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.flip,
+      );
+      expect(failure).toMatchObject({ _tag: "DeviceHostError", step: "probe" });
+      const sshFailure = { _tag: "SshCommandError", exitCode, stderr };
+      expect(failure.cause).toMatchObject(
+        windows
+          ? { _tag: "SshWindowsHostError", cause: sshFailure }
+          : connect
+            ? { _tag: "SshConnectError", ...connect, target: "test.example", cause: sshFailure }
+            : sshFailure,
+      );
+      // A transport failure has no remote shell to ask.
+      if (exitCode === 255) expect(shellChecks).toEqual([]);
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);

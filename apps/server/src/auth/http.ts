@@ -20,6 +20,7 @@ import {
   EnvironmentAuthenticatedPrincipal,
   EnvironmentHttpConflictError,
   EnvironmentRateLimitedError,
+  mcpClientScopes,
 } from "@t3tools/contracts";
 import type { AuthEnvironmentScope, DpopFailureReason } from "@t3tools/contracts";
 import { parseOAuthScope } from "@t3tools/shared/oauthScope";
@@ -659,7 +660,12 @@ export const layer = HttpApiBuilder.group(
               result.sessionMethod === "browser-session-cookie" &&
               result.expiresAt
             ) {
-              yield* appendSessionCookie(sessions.cookieName, credential.token, result.expiresAt);
+              yield* appendSessionCookie(
+                request,
+                sessions.cookieName,
+                credential.token,
+                result.expiresAt,
+              );
               yield* appendCredentialResponseHeaders;
             }
             return result;
@@ -835,14 +841,14 @@ export const layer = HttpApiBuilder.group(
             yield* annotateEnvironmentRequest(args.endpoint.name);
             const session = yield* requireEnvironmentScope(AuthAccessWriteScope);
             // By default the standard scopes, but a Member's link hands on none of the
-            // Installation's own, which only the Owner holds.
-            const delegatedScopes =
-              args.payload.scopes ??
-              AuthStandardClientScopes.filter(
-                (scope) =>
-                  session.scopes.has(scope) ||
-                  !(AuthInstallationScopes as ReadonlyArray<string>).includes(scope),
-              );
+            // Installation's own, which only the Owner holds. An agent approval code carries the
+            // scopes of its level, under the same rule.
+            const delegable = (scope: AuthEnvironmentScope) =>
+              session.scopes.has(scope) ||
+              !(AuthInstallationScopes as ReadonlyArray<string>).includes(scope);
+            const delegatedScopes = args.payload.access
+              ? mcpClientScopes(args.payload.access).filter(delegable)
+              : (args.payload.scopes ?? AuthStandardClientScopes.filter(delegable));
             if (
               delegatedScopes.length === 0 ||
               new Set<AuthEnvironmentScope>(delegatedScopes).size !== delegatedScopes.length

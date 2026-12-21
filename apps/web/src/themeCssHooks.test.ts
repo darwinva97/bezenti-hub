@@ -19,7 +19,7 @@ function sourcePattern(selector: string): RegExp {
   return new RegExp(`\\b${attribute ?? selector.slice(1)}\\b`);
 }
 
-// The agent's guide (t3_theme_read) names these selectors. Rename one there too.
+// Theme CSS and the agent guide rely on these selectors. Rename one in the guide too.
 it.each(THEME_CSS_HOOKS.map((hook) => hook.selector))(
   "%s is still in the web source",
   (selector) => {

@@ -64,9 +64,18 @@ export function buildThreadRouteParams(ref: ScopedThreadRef): { threadId: Thread
   return { threadId: ref.threadId };
 }
 
-/** Whether a (decoded) location pathname is `ref`'s own thread route, `/$threadId`. */
+/**
+ * Whether a location pathname is `ref`'s own thread route, `/$threadId`. The router keeps
+ * reserved characters encoded in location.pathname.
+ */
 export function isThreadRoutePathname(pathname: string, ref: ScopedThreadRef): boolean {
-  return pathname.replace(/\/$/, "") === `/${ref.threadId}`;
+  const parts = pathname.replace(/\/$/, "").split("/");
+  if (parts.length !== 2 || parts[0] !== "") return false;
+  try {
+    return decodeURIComponent(parts[1]!) === ref.threadId;
+  } catch {
+    return false;
+  }
 }
 
 export function buildDraftThreadRouteParams(draftId: DraftId): {
@@ -113,12 +122,13 @@ export function resolveThreadRouteTarget(
 export function resolveActiveThreadRouteRef(
   target: ThreadRouteTarget | null,
   draftThread: DraftThreadRouteState | null,
+  promotedDraftRedirect: ScopedThreadRef | null = null,
 ): ScopedThreadRef | null {
   if (target?.kind === "server") {
     return target.threadRef;
   }
-  if (target?.kind !== "draft" || !draftThread?.promotedTo) {
+  if (target?.kind !== "draft") {
     return null;
   }
-  return draftThread.promotedTo;
+  return draftThread?.promotedTo ?? promotedDraftRedirect;
 }

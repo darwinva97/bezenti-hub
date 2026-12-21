@@ -5,10 +5,15 @@ import {
   secretRequestTargetLabel,
   secretRequestDisplay,
   secretRequestFailureMessage,
+  secretRequestLink,
   secretRequestPrivacyNote,
+  secretRequestReference,
+  secretRequestSources,
   secretRequestVaultNameProblem,
   secretRequestVaultValueProblem,
   type SecretRequestItem,
+  type SecretRequestReply,
+  type SecretRequestSource,
 } from "@t3tools/client-runtime/secret-request";
 import {
   isAtomCommandInterrupted,
@@ -17,18 +22,22 @@ import {
 import type {
   EnvironmentId,
   OrchestrationV2ProjectedTurnItem,
+  SecretProviderId,
   SecretRequestVaultTargets,
   VaultGroupId,
 } from "@t3tools/contracts";
-import { CheckIcon, LockIcon, MinusIcon, ShieldCheckIcon } from "lucide-react";
+import { useAtomValue } from "@effect/atom-react";
+import { CheckIcon, ExternalLinkIcon, LockIcon, MinusIcon, ShieldCheckIcon } from "lucide-react";
 import { useId, useRef, useState, type FormEvent } from "react";
 
+import { isSecretsFeatureEnabled } from "../../env";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { SecretSourceSelect } from "../settings/SecretSourceInput";
 import { SecretValueArea } from "../settings/SecretValueArea";
 import { WorkLogRow } from "./WorkLog";
 
@@ -59,6 +68,15 @@ export function SecretRequestCard(props: {
     );
   }
   return <PendingSecretRequestForm environmentId={props.environmentId} item={item} />;
+}
+
+const NO_SOURCES: ReadonlyArray<SecretRequestSource> = [];
+
+function useSecretRequestSources(environmentId: EnvironmentId) {
+  const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  return isSecretsFeatureEnabled
+    ? secretRequestSources(config, config?.settings.secretProviders ?? {})
+    : NO_SOURCES;
 }
 
 function PendingSecretRequestForm(props: {
@@ -104,8 +122,14 @@ function PendingSecretRequestForm(props: {
       setVaultId((current) => current ?? result.value.vaults[0]?.id ?? null);
     });
   };
+  const sources = useSecretRequestSources(props.environmentId);
+  const [sourceId, setSourceId] = useState<SecretProviderId | null>(null);
+  const source = sources.find((candidate) => candidate.id === sourceId) ?? null;
   const [secret, setSecret] = useState("");
-  const saveProblem = saveToVault
+  const [reference, setReference] = useState("");
+  // A Vault keeps the pasted value only; a reference to another secret source is not copied.
+  const vaultSaving = saveToVault && source === null;
+  const saveProblem = vaultSaving
     ? (secretRequestVaultNameProblem(vaultName) ?? secretRequestVaultValueProblem(secret))
     : null;
   const [submitting, setSubmitting] = useState(false);
@@ -113,15 +137,7 @@ function PendingSecretRequestForm(props: {
   // Enter and click can both submit before a render.
   const inFlight = useRef(false);
 
-  const send = async (
-    reply:
-      | {
-          readonly type: "save";
-          readonly secret: string;
-          readonly saveToVault?: { readonly vaultId: VaultGroupId; readonly name: string };
-        }
-      | { readonly type: "decline" },
-  ) => {
+  const send = async (reply: SecretRequestReply) => {
     const input = secretRequestAnswerInput(item, reply);
     if (input === null || inFlight.current) return;
     inFlight.current = true;
@@ -133,6 +149,7 @@ function PendingSecretRequestForm(props: {
     });
     if (result._tag === "Success") {
       setSecret("");
+      setReference("");
       return;
     }
     if (!isAtomCommandInterrupted(result)) {
@@ -142,13 +159,22 @@ function PendingSecretRequestForm(props: {
 
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (saveToVault && (vaultId === null || saveProblem !== null)) return;
-    void send(
-      saveToVault && vaultId !== null
-        ? { type: "save", secret, saveToVault: { vaultId, name: vaultName } }
-        : { type: "save", secret },
-    );
+    if (source === null) {
+      if (vaultSaving && (vaultId === null || saveProblem !== null)) return;
+      void send(
+        vaultSaving && vaultId !== null
+          ? { type: "save", secret, saveToVault: { vaultId, name: vaultName } }
+          : { type: "save", secret },
+      );
+    } else if (secretRequestReference(source, reference) === undefined) {
+      setError(source.invalidReferenceMessage);
+    } else {
+      void send({ type: "reference", source, reference });
+    }
   };
+  const draft = source === null ? secret : reference;
+  const link = secretRequestLink(item);
+  const describedBy = error !== null ? `${privacyId} ${errorId}` : privacyId;
 
   return (
     <form
@@ -175,33 +201,82 @@ function PendingSecretRequestForm(props: {
           <p className="text-sm wrap-anywhere text-muted-foreground">{item.reason}</p>
         ) : null}
       </div>
+      {link !== null ? (
+        <div className="flex min-w-0 flex-col items-start gap-1.5">
+          <Button
+            variant="outline"
+            size="sm"
+            render={<a href={link.href} target="_blank" rel="noopener noreferrer" />}
+          >
+            Open {link.host}
+            <ExternalLinkIcon aria-hidden />
+          </Button>
+          {/* A link found in the reason is already shown there. */}
+          {item.url !== undefined ? (
+            <p className="font-mono text-xs wrap-anywhere text-muted-foreground">{item.url}</p>
+          ) : null}
+        </div>
+      ) : null}
       <div className="flex min-w-0 items-center gap-2">
-        <div className="min-w-0 flex-1">
-          {/* A text area: a PEM key or a JSON credential keeps its lines (owned-resources 02). Enter
-              sends, Shift+Enter starts a line; a paste keeps its own. */}
-          <SecretValueArea
-            id={inputId}
-            placeholder={item.placeholder ?? SECRET_REQUEST_DEFAULT_PLACEHOLDER}
-            value={secret}
+        {sources.length > 0 ? (
+          <SecretSourceSelect
+            value={source?.id ?? null}
+            sources={sources}
+            label={item.label}
             disabled={submitting}
-            aria-invalid={error !== null || undefined}
-            aria-describedby={error !== null ? `${privacyId} ${errorId}` : privacyId}
-            onValueChange={setSecret}
-            onKeyDown={(event) => {
-              if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-              event.preventDefault();
-              event.currentTarget.form?.requestSubmit();
+            onValueChange={(next) => {
+              setSourceId(next);
+              setError(null);
             }}
           />
+        ) : null}
+        <div className="min-w-0 flex-1">
+          {source === null ? (
+            // A text area: a PEM key or a JSON credential keeps its lines (owned-resources 02).
+            // Enter sends, Shift+Enter starts a line; a paste keeps its own.
+            <SecretValueArea
+              id={inputId}
+              placeholder={item.placeholder ?? SECRET_REQUEST_DEFAULT_PLACEHOLDER}
+              value={secret}
+              disabled={submitting}
+              aria-invalid={error !== null || undefined}
+              aria-describedby={describedBy}
+              onValueChange={setSecret}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing)
+                  return;
+                event.preventDefault();
+                event.currentTarget.form?.requestSubmit();
+              }}
+            />
+          ) : (
+            <Input
+              id={inputId}
+              font="mono"
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              placeholder={source.referencePlaceholder}
+              value={reference}
+              disabled={submitting}
+              aria-invalid={error !== null || undefined}
+              aria-describedby={describedBy}
+              onChange={(event) => {
+                setReference(event.currentTarget.value);
+                setError(null);
+              }}
+            />
+          )}
         </div>
         <Button
           type="submit"
-          disabled={submitting || secret.trim().length === 0 || saveProblem !== null}
+          disabled={submitting || draft.trim().length === 0 || saveProblem !== null}
         >
           Save securely
         </Button>
       </div>
-      {targets.length === 0 ? null : (
+      {targets.length === 0 || source !== null ? null : (
         <div className="flex min-w-0 flex-col gap-2">
           <label className="flex items-center gap-2 text-xs font-medium">
             <Checkbox

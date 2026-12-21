@@ -77,6 +77,15 @@ export function mapRemoteEnvironmentError(
         detail: error.message,
         hop: "server",
       });
+    case "EnvironmentConnectApprovalPendingError":
+      return new ConnectionTransientError({
+        reason: "approval-pending",
+        detail: "This device is waiting for approval on the host.",
+        traceId: error.traceId,
+        hop: "server",
+        via,
+        failureCause: "approval_pending",
+      });
     case "EnvironmentInternalError":
       return new ConnectionTransientError({
         reason: "remote-unavailable",

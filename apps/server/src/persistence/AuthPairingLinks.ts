@@ -17,6 +17,12 @@ import {
   PersistenceSqlError,
 } from "./Errors.ts";
 
+/**
+ * Subjects of codes that approve one agent sign-in at a set level, as `mcp-approval:<level>`.
+ * Only that sign-in may spend one, so every other use of a pairing code refuses them.
+ */
+export const MCP_APPROVAL_SUBJECT_PREFIX = "mcp-approval:";
+
 export const AuthPairingLinkRecord = Schema.Struct({
   id: Schema.String,
   credential: Schema.String,
@@ -58,6 +64,8 @@ export const ConsumeAuthPairingLinkInput = Schema.Struct({
   proofKeyThumbprint: Schema.NullOr(Schema.String),
   requestedScopes: Schema.optionalKey(AuthEnvironmentScopes),
   requiredScopes: Schema.optionalKey(AuthEnvironmentScopes),
+  /** Also spends a code with exactly this `mcp-approval:` subject. Others are always refused. */
+  mcpApprovalSubject: Schema.optionalKey(Schema.String),
   consumedAt: Schema.DateTimeUtcFromString,
   now: Schema.DateTimeUtcFromString,
 });
@@ -230,6 +238,7 @@ export const make = Effect.gen(function* () {
       proofKeyThumbprint,
       requestedScopes,
       requiredScopes,
+      mcpApprovalSubject,
       consumedAt,
       now,
     }) =>
@@ -247,6 +256,10 @@ export const make = Effect.gen(function* () {
               SELECT 1 FROM identity_logins AS l
               WHERE l.login_id = auth_pairing_links.identity_login_id AND l.ended_at IS NULL
             )
+          )
+          AND (
+            subject NOT LIKE ${`${MCP_APPROVAL_SUBJECT_PREFIX}%`}
+            OR subject = ${mcpApprovalSubject ?? null}
           )
           AND (
             proof_key_thumbprint IS NULL

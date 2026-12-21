@@ -40,6 +40,8 @@ The Hub fixes all three. The rule behind it: **the Hub decides and stores; machi
 
 You need a Linux server with systemd, a domain with HTTPS (passkeys require it) and, for Sandboxes, rootless Podman 3.4 or newer.
 
+This installs the `t3` command. Run `t3` to start the server and open the web app.
+
 ```bash
 git clone https://github.com/EijunnN/bezenti-hub.git
 cd bezenti-hub

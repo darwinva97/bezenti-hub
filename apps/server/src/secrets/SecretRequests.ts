@@ -8,11 +8,13 @@ import {
   SecretRef,
   SecretRequestError,
   type ProjectId,
+  type SecretReference,
   type SecretRequestAnswerInput,
   type SecretRequestVaultTargets,
   type ThreadId,
   type VaultError,
 } from "@t3tools/contracts";
+import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -34,6 +36,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import { writeAtomically } from "../auth/atomicFile.ts";
 import { SEALED_EXTENSION } from "../auth/MasterKeyFile.ts";
 import * as SecretCipher from "../auth/SecretCipher.ts";
+import * as SpaceDirectory from "../spaces/SpaceDirectory.ts";
 import * as Vaults from "../vaults/Vaults.ts";
 import { resolveSecretFilesDirectory } from "./SecretFilesDirectory.ts";
 
@@ -109,6 +112,9 @@ const make = Effect.gen(function* () {
   const noFilesDir = new SecretRequestError({
     reason: store.directory === undefined ? "store_failed" : "file_delivery_unavailable",
   });
+  const resolver = yield* SecretResolver.SecretResolver;
+  // The secret providers are the Hub's, set up by its Owner; without a Hub there is no one else.
+  const spaces = yield* Effect.serviceOption(SpaceDirectory.SpaceDirectory);
 
   const mac = yield* Mac.Mac;
   // Keyed by the salt's hex text, as refs saved by earlier versions were.
@@ -193,6 +199,37 @@ const make = Effect.gen(function* () {
       )
       .pipe(Effect.orDie, Effect.map(Hex.encode));
 
+  /**
+   * Only the Owner answers with a reference: it is read through the Hub's own secret providers,
+   * so anyone else could read the Owner's secrets into their Thread.
+   */
+  const mayReadReferences = Effect.gen(function* () {
+    if (Option.isNone(spaces)) return;
+    const refused = new SecretRequestError({ reason: "not_permitted" });
+    const actor = yield* spaces.value.actingUser.pipe(Effect.mapError(() => refused));
+    if (Option.isNone(actor)) return;
+    const principal = yield* spaces.value
+      .principalOf(actor.value)
+      .pipe(Effect.mapError(() => refused));
+    if (!principal.isOwner) return yield* refused;
+  });
+
+  const readReference = Effect.fn("SecretRequests.readReference")(function* (
+    reference: SecretReference,
+  ) {
+    yield* mayReadReferences;
+    // The resolver keeps failed reads for the server's life; a retry after unlocking must re-read.
+    yield* resolver.invalidate([reference]);
+    const [value] = yield* resolver.read([reference]);
+    if (value === undefined || value.trim() === "") {
+      return yield* new SecretRequestError({
+        reason: "reference_unreadable",
+        provider: yield* resolver.label(reference.provider),
+      });
+    }
+    return value;
+  });
+
   // One answer at a time: a second answer to a card waits, then finds it answered.
   const answerLock = yield* Semaphore.make(1);
 
@@ -224,6 +261,12 @@ const make = Effect.gen(function* () {
     if (run === undefined || ThreadManagementService.isTerminalRunStatus(run.status)) {
       return yield* new SecretRequestError({ reason: "agent_stopped" });
     }
+    const secret =
+      input.answer.type === "save"
+        ? input.answer.secret
+        : input.answer.type === "reference"
+          ? yield* readReference(input.answer.reference)
+          : undefined;
     // «Also save to Vault»: only a Vault the one rule offers for this Thread, then as the caller
     // through Vaults (policy, names, audit `secret.edit` again). Before the one-use ref: a refused
     // save stores nothing and leaves the card pending.
@@ -276,10 +319,10 @@ const make = Effect.gen(function* () {
     }
     // Create before recording so racing answers cannot overwrite values or show saved before storage.
     // Existing values on pending cards finish earlier saves whose recording failed.
-    if (input.answer.type === "save") {
+    if (secret !== undefined) {
       const encoded = yield* encodeStored({
         projectId: records.thread.projectId,
-        value: input.answer.secret,
+        value: secret,
         savedAt: yield* Clock.currentTimeMillis,
       }).pipe(Effect.orDie);
       yield* store
@@ -294,7 +337,7 @@ const make = Effect.gen(function* () {
           ),
         );
     }
-    const secretStatus = input.answer.type === "save" ? "saved" : "declined";
+    const secretStatus = secret === undefined ? "declined" : "saved";
     yield* threadManagement
       .dispatch({
         type: "secret_request.record",
@@ -305,6 +348,7 @@ const make = Effect.gen(function* () {
         turnItemId: item.id,
         label: item.label,
         reason: item.reason,
+        ...(item.url === undefined ? {} : { url: item.url }),
         ...(item.placeholder === undefined ? {} : { placeholder: item.placeholder }),
         ...(item.delivery === undefined ? {} : { delivery: item.delivery }),
         ...(item.secretName === undefined ? {} : { secretName: item.secretName }),
@@ -314,14 +358,14 @@ const make = Effect.gen(function* () {
         Effect.mapError((cause) => new SecretRequestError({ reason: "record_failed", cause })),
         // Clear failed saves so the pending card can be answered again.
         Effect.tapError(() =>
-          input.answer.type === "save"
+          secret !== undefined
             ? refFor(input.threadId, item.id).pipe(
                 Effect.flatMap((ref) => removeLogged(storeName(ref))),
               )
             : Effect.void,
         ),
       );
-    if (input.answer.type !== "save") return;
+    if (secret === undefined) return;
     // The wait may have closed the card; delete unrecorded answers because no one receives their refs.
     const recorded = yield* threadManagement
       .getThreadRecords(input.threadId, ["turnItems"], {

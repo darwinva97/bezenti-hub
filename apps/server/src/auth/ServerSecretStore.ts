@@ -461,9 +461,9 @@ const makeWith = Effect.fn("ServerSecretStore.make")(function* (mode: StoreMode)
 
   const getOrCreateRandom: ServerSecretStore["Service"]["getOrCreateRandom"] = (name, bytes) =>
     get(name).pipe(
-      // Older builds could persist a 0-byte secret, which is never a usable key (an empty HMAC
-      // key is public). Re-read under the permit, and keep it until an interrupted removal
-      // settles, so a caller that saw the empty secret cannot remove a key another one created.
+      // Older builds could persist a 0-byte secret, which is never a usable key. Re-read under
+      // the permit, and keep it until an interrupted removal settles, so a caller that saw the
+      // empty file cannot remove a key another caller created.
       Effect.filterOrElse(isMissingOrNonEmpty, () =>
         emptySecretRepair.withPermits(1)(
           get(name).pipe(

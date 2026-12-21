@@ -143,6 +143,12 @@ export interface McpInvocationScope {
     /** Ticket 26: its configuration may close issues, so `makita_close_issue` is listed. */
     readonly close?: boolean;
   };
+  /**
+   * The origin this `/mcp` request reached, as the client sees it (behind a proxy, its forwarded
+   * origin). Outside clients cannot see the URL they were configured with, so links they must
+   * fetch carry it. Unset in-process.
+   */
+  readonly origin?: string | undefined;
 }
 
 /**
@@ -215,14 +221,16 @@ export const toolAllowedFor = (scope: McpInvocationScope | undefined, tool: stri
 /**
  * T3 Code renders `t3-thread://` links as thread chips. Other MCP clients cannot open them, so
  * they get the Hub link Copy thread copies, which opens the thread in either app or a browser.
+ * A known `title` labels the chip for clients that cannot load this environment's threads.
  */
 export const threadLinkFor = (
   scope: Pick<McpInvocationScope, "environmentId" | "client">,
   threadId: ThreadId,
+  title?: string,
 ): string => {
   const hubOrigin = scope.client?.hubOrigin;
   const ref = { environmentId: scope.environmentId, threadId };
-  return hubOrigin === undefined ? formatThreadLink(ref) : hostedThreadLink(ref, hubOrigin);
+  return hubOrigin === undefined ? formatThreadLink(ref, title) : hostedThreadLink(ref, hubOrigin);
 };
 
 export class McpInvocationContext extends Context.Service<
@@ -238,6 +246,17 @@ export const hiddenFromSubagents = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
   return scope?.thread?.subagent !== true;
+};
+
+/**
+ * `McpSchema.EnabledWhen` for tools that act as the calling thread: a client
+ * from outside has none. Discovery only; `McpToolAccess` still refuses the
+ * call.
+ */
+export const hiddenFromOutsideClients = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return scope === undefined || scope.thread !== undefined;
 };
 
 export type McpCapabilityError<C extends McpCapability> = C extends "preview"

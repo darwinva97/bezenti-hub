@@ -1,8 +1,14 @@
-import { EnvironmentId, ORCHESTRATION_PROTOCOL_VERSION } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ORCHESTRATION_PROTOCOL_VERSION,
+  type ExecutionEnvironmentDescriptor,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as RpcHttp from "../rpc/http.ts";
 import * as ClientCapabilities from "../platform/capabilities.ts";
@@ -31,7 +37,9 @@ const DESCRIPTOR = {
   },
 };
 
-function recordedFetch(responses: ReadonlyArray<Response>) {
+type RecordedResponse = Response | ((init: RequestInit) => Response | Promise<Response>);
+
+function recordedFetch(responses: ReadonlyArray<RecordedResponse>) {
   const calls: Array<readonly [RequestInfo | URL, RequestInit]> = [];
   let responseIndex = 0;
   const fetchFn = ((input, init) => {
@@ -39,7 +47,7 @@ function recordedFetch(responses: ReadonlyArray<Response>) {
     const response = responses[responseIndex++];
     return response === undefined
       ? Promise.reject(new Error(`Unexpected fetch call to ${String(input)}`))
-      : Promise.resolve(response);
+      : Promise.resolve(typeof response === "function" ? response(init ?? {}) : response);
   }) satisfies typeof fetch;
   return { calls, fetchFn };
 }
@@ -50,7 +58,7 @@ const websocketTicket = (ticket: string) =>
     expiresAt: "2026-06-06T01:00:00.000Z",
   });
 
-const makeHarness = (input: { readonly responses: ReadonlyArray<Response> }) =>
+const makeHarness = (input: { readonly responses: ReadonlyArray<RecordedResponse> }) =>
   Effect.sync(() => {
     const fetch = recordedFetch(input.responses);
     const layer = RemoteEnvironmentAuthorization.layer.pipe(
@@ -136,6 +144,121 @@ describe("RemoteEnvironmentAuthorization", () => {
         "/.well-known/t3/environment",
         "/api/auth/websocket-ticket/rpc",
       ]);
+    }),
+  );
+
+  it.effect("reuses a matching descriptor a check just read, once, while fresh", () =>
+    Effect.gen(function* () {
+      const descriptor = {
+        ...DESCRIPTOR,
+        orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
+      } as ExecutionEnvironmentDescriptor;
+      const harness = yield* makeHarness({
+        responses: [
+          websocketTicket("reused"),
+          ...Array.from({ length: 4 }, () => [
+            Response.json(descriptor),
+            websocketTicket("fresh"),
+          ]).flat(),
+          websocketTicket("reused over plain HTTP"),
+          Response.json(descriptor),
+          websocketTicket("fresh"),
+        ],
+      });
+
+      yield* Effect.gen(function* () {
+        const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
+        const authorizeAt = (httpBaseUrl: string) =>
+          remote.authorizeBearer({
+            expectedEnvironmentId: ENVIRONMENT_ID,
+            httpBaseUrl,
+            wsBaseUrl: httpBaseUrl.replace(/^http/, "ws"),
+            bearerToken: "bearer-token",
+            connectionMethod: "direct",
+          });
+        const authorize = authorizeAt(ENDPOINT.httpBaseUrl);
+        const remember = (value: Option.Option<ExecutionEnvironmentDescriptor>) =>
+          remote.rememberCheckedDescriptor(ENDPOINT.httpBaseUrl, value, true);
+
+        yield* remember(Option.some(descriptor));
+        yield* authorize;
+        // Used once.
+        yield* authorize;
+        // Stale.
+        yield* remember(Option.some(descriptor));
+        yield* TestClock.adjust("6 seconds");
+        yield* authorize;
+        // A mismatch reads again, so a host back on the right environment is not blocked.
+        yield* remember(Option.some({ ...descriptor, environmentId: "other" as never }));
+        yield* authorize;
+        // A failed check drops an older match.
+        yield* remember(Option.some(descriptor));
+        yield* remember(Option.none());
+        yield* authorize;
+        // Plain HTTP is no reason to read again where the address keeps its host.
+        yield* remote.rememberCheckedDescriptor(
+          "http://127.0.0.1:3773",
+          Option.some(descriptor),
+          true,
+        );
+        yield* authorizeAt("http://127.0.0.1:3773");
+        // After a network change, a plain LAN address can belong to another machine.
+        yield* remote.rememberCheckedDescriptor(
+          "http://192.168.1.2:3773",
+          Option.some(descriptor),
+          false,
+        );
+        yield* authorizeAt("http://192.168.1.2:3773");
+      }).pipe(Effect.provide(harness.layer));
+
+      expect(harness.fetch.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
+        "/api/auth/websocket-ticket/rpc",
+        ...Array.from({ length: 4 }, () => [
+          "/.well-known/t3/environment",
+          "/api/auth/websocket-ticket/rpc",
+        ]).flat(),
+        "/api/auth/websocket-ticket/rpc",
+        "/.well-known/t3/environment",
+        "/api/auth/websocket-ticket/rpc",
+      ]);
+    }),
+  );
+
+  it.effect("gives up on a silent loopback or LAN address sooner than on a remote one", () =>
+    Effect.gen(function* () {
+      const silent = () => new Promise<Response>(() => {});
+      const harness = yield* makeHarness({ responses: [silent, silent, silent] });
+
+      yield* Effect.gen(function* () {
+        const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
+        const authorizeAt = (httpBaseUrl: string, connectionMethod: "direct" | "ssh" = "direct") =>
+          remote
+            .authorizeBearer({
+              expectedEnvironmentId: ENVIRONMENT_ID,
+              httpBaseUrl,
+              wsBaseUrl: httpBaseUrl.replace(/^http/, "ws"),
+              bearerToken: "bearer-token",
+              connectionMethod,
+            })
+            .pipe(Effect.flip, Effect.forkChild);
+        const lan = yield* authorizeAt("http://192.168.1.2:3773");
+        const tailnet = yield* authorizeAt("http://100.101.102.103:3773");
+        // An SSH forward listens on loopback but reaches a remote host.
+        const forwarded = yield* authorizeAt("http://127.0.0.1:4010", "ssh");
+
+        yield* TestClock.adjust("3 seconds");
+        expect(lan.pollUnsafe()).toBeDefined();
+        expect(tailnet.pollUnsafe()).toBeUndefined();
+        expect(forwarded.pollUnsafe()).toBeUndefined();
+        expect(yield* Fiber.join(lan)).toMatchObject({
+          _tag: "ConnectionTransientError",
+          reason: "timeout",
+        });
+
+        yield* TestClock.adjust("7 seconds");
+        expect(tailnet.pollUnsafe()).toBeDefined();
+        expect(forwarded.pollUnsafe()).toBeDefined();
+      }).pipe(Effect.provide(harness.layer));
     }),
   );
 

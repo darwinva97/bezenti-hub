@@ -436,7 +436,7 @@ it.effect.each(["startup", "open-url", "early-second-instance"] as const)(
         ),
         Effect.provideService(DesktopWebLinks.DesktopWebLinks, ignoreWebLinks),
       );
-    }).pipe(Effect.scoped),
+    }),
 );
 
 it.effect("hands web, app and old pairing links to the renderer and leaves other links alone", () =>
@@ -491,5 +491,5 @@ it.effect("hands web, app and old pairing links to the renderer and leaves other
         }),
       ),
     );
-  }).pipe(Effect.scoped),
+  }),
 );

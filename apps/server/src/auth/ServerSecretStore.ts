@@ -450,28 +450,28 @@ const makeWith = Effect.fn("ServerSecretStore.make")(function* (mode: StoreMode)
     );
 
   const set: ServerSecretStore["Service"]["set"] = (name, value) =>
+    // A refused name stays a SecretStoreNameError; only the write's own failure is wrapped.
     named(
       name,
-      whenOpen(name, withFiles(writeAtomically(entryPath(name), sealFor(name, value)))),
-    ).pipe(
-      Effect.mapError(
-        (cause) => new SecretStorePersistError({ resource: `secret ${name}`, cause }),
+      whenOpen(name, withFiles(writeAtomically(entryPath(name), sealFor(name, value)))).pipe(
+        Effect.mapError(
+          (cause) => new SecretStorePersistError({ resource: `secret ${name}`, cause }),
+        ),
       ),
-      Effect.withSpan("ServerSecretStore.set"),
-    );
+    ).pipe(Effect.withSpan("ServerSecretStore.set"));
 
   // `link` publishes the fully written temp file under the final name, or fails with
   // AlreadyExists, so a concurrent reader never observes a partially written secret.
   const create: ServerSecretStore["Service"]["create"] = (name, value) =>
+    // A refused name stays a SecretStoreNameError; only the write's own failure is wrapped.
     named(
       name,
-      whenOpen(name, withFiles(createExclusively(entryPath(name), sealFor(name, value)))),
-    ).pipe(
-      Effect.mapError(
-        (cause) => new SecretStorePersistError({ resource: `secret ${name}`, cause }),
+      whenOpen(name, withFiles(createExclusively(entryPath(name), sealFor(name, value)))).pipe(
+        Effect.mapError(
+          (cause) => new SecretStorePersistError({ resource: `secret ${name}`, cause }),
+        ),
       ),
-      Effect.withSpan("ServerSecretStore.create"),
-    );
+    ).pipe(Effect.withSpan("ServerSecretStore.create"));
 
   const emptySecretRepair = yield* Semaphore.make(1);
   const isMissingOrNonEmpty = (secret: Option.Option<Uint8Array>) =>

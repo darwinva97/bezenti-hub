@@ -2132,7 +2132,11 @@ it.effect("fails a gt request that exits non-zero after a 2xx status or stops at
         "repos/maria/project/pulls/1.diff",
         "Forgejo CLI failed after the server answered (HTTP 200).",
       ],
-      ["repos/maria/renamed", "Forgejo API request failed (HTTP 301)."],
+      // Hub: Forgejo's API never redirects, so a 3xx reads as an access proxy's sign-in page.
+      [
+        "repos/maria/renamed",
+        "The server redirected to a sign-in page (forgejo.local:3000). It may be behind an access proxy such as Cloudflare Access.",
+      ],
     ] as const) {
       const result = yield* cli
         .api({

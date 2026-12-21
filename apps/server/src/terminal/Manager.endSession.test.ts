@@ -85,7 +85,7 @@ const setup = Effect.gen(function* () {
   const pids: Array<number> = [];
   yield* owned(pids);
 
-  /** A shell in Acme with a background job and a process that left its session. */
+  /** A shell in Acme with a nohup'd background job and a process that left its session. */
   const openShell = Effect.fn("openShell")(function* (terminalId: string) {
     yield* manager.open(
       { threadId: "thread-1", terminalId, cwd: dir, cols: 100, rows: 24 },
@@ -94,10 +94,12 @@ const setup = Effect.gen(function* () {
     const bg = NodePath.join(dir, `${terminalId}.bg`);
     const left = NodePath.join(dir, `${terminalId}.setsid`);
     const shellFile = NodePath.join(dir, `${terminalId}.shell`);
+    // nohup: any close now sends the shell's jobs SIGHUP, which a nohup'd job ignores; only the
+    // Hub's stale close (its whole session) still ends it.
     yield* manager.write({
       threadId: "thread-1",
       terminalId,
-      data: `echo $$ > ${shellFile}; ACME_TOKEN=acme sleep 4207 & echo $! > ${bg}\r`,
+      data: `echo $$ > ${shellFile}; ACME_TOKEN=acme nohup sleep 4207 >/dev/null 2>&1 & echo $! > ${bg}\r`,
     });
     yield* manager.write({
       threadId: "thread-1",

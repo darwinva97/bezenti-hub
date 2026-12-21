@@ -3188,6 +3188,45 @@ it.effect.each(["origin/master", ":/initial"])(
     }),
 );
 
+it.effect("checks a new worktree's base only where the Hub machine makes it", () =>
+  Effect.gen(function* () {
+    // The Hub machine's folder is not a repository, so a check that runs refuses the launch.
+    const placement = Layer.mock(EnvironmentRegistry.EnvironmentRegistry)({
+      hubId: EnvironmentId.make("hub"),
+      hubRunsAgents: true,
+      sandboxesUnavailable: null,
+      sandboxesTurnedOff: false,
+    });
+    const harness = makeHarness({
+      placement,
+      git: { repositoryRoot: () => Effect.succeed(null) },
+    });
+    yield* Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      // A joined machine or a Sandbox has its own checkout; launch() decides there.
+      for (const machine of ["machine:joined", "sandbox:org-acme"]) {
+        yield* launches.checkWorktreeBase({
+          projectId,
+          workspaceStrategy: worktreeStrategy,
+          activeEnvironmentId: EnvironmentId.make(machine),
+        });
+      }
+      const onHub = yield* launches
+        .checkWorktreeBase({
+          projectId,
+          workspaceStrategy: worktreeStrategy,
+          activeEnvironmentId: HUB_MACHINE_ENVIRONMENT_ID,
+        })
+        .pipe(Effect.flip);
+      assert.instanceOf(onHub, ThreadLaunch.ThreadLaunchNotRepositoryError);
+      const unchosen = yield* launches
+        .checkWorktreeBase({ projectId, workspaceStrategy: worktreeStrategy })
+        .pipe(Effect.flip);
+      assert.instanceOf(unchosen, ThreadLaunch.ThreadLaunchNotRepositoryError);
+    }).pipe(Effect.provide(harness.layer));
+  }),
+);
+
 it.effect("leaves uncertain Git detection failures to workspace preparation", () =>
   Effect.gen(function* () {
     const harness = makeHarness({

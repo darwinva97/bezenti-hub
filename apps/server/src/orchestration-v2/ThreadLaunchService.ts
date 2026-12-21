@@ -51,6 +51,7 @@ import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as HubRepository from "../checkpointing/HubRepository.ts";
 import * as SharedFilesStart from "../checkpointing/SharedFilesStart.ts";
 import * as EnvironmentExecutor from "../environment/EnvironmentExecutor.ts";
+import * as HubRunsAgents from "../environment/HubRunsAgents.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import { parseGitCloneProgressLine } from "../project/gitCloneProgress.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
@@ -239,6 +240,8 @@ export class ThreadLaunchService extends Context.Service<
       input: Pick<ThreadLaunchInput, "projectId" | "workspaceStrategy"> & {
         /** Skips the check when this launch was already accepted, so its retry replays. */
         readonly commandId?: CommandId;
+        /** The machine the User chose; a launch placed off the Hub machine is not checked here. */
+        readonly activeEnvironmentId?: EnvironmentId | undefined;
       },
     ) => Effect.Effect<
       void,
@@ -274,6 +277,7 @@ const make = Effect.gen(function* () {
   const cloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
   // Where the server joins machines; without them every Thread runs on the Hub machine.
   const environments = yield* Effect.serviceOption(EnvironmentRegistry.EnvironmentRegistry);
+  const hubRunsAgents = yield* HubRunsAgents.HubRunsAgents;
   const spaces = yield* Effect.serviceOption(SpaceDirectory.SpaceDirectory);
   const terminals = yield* TerminalManager.TerminalManager;
   const git = yield* GitWorkflow.GitWorkflowService;
@@ -408,6 +412,24 @@ const make = Effect.gen(function* () {
     if (Option.isSome(receipt) && receipt.value.status === "accepted") return;
     const project = Option.getOrUndefined(projectOption);
     if (project === undefined) return;
+    // Worktrees are made in the Hub machine's checkout. A launch that goes to a joined machine or a
+    // Sandbox, or a Project whose folder is not on the Hub machine, is left to launch().
+    if (Option.isSome(environments)) {
+      const requested = input.activeEnvironmentId;
+      const preferred = project.preferredEnvironmentId ?? null;
+      const placedOffHub =
+        requested !== undefined
+          ? requested !== HUB_MACHINE_ENVIRONMENT_ID
+          : (preferred !== null && preferred !== HUB_MACHINE_ENVIRONMENT_ID) || !hubRunsAgents;
+      if (placedOffHub) return;
+    }
+    if (
+      Option.isSome(fileSystem) &&
+      !(yield* fileSystem.value
+        .exists(project.workspaceRoot)
+        .pipe(Effect.orElseSucceed(() => true)))
+    )
+      return;
     const cwd = project.workspaceRoot;
     const { baseRef, branch } = strategy;
     const checksBranch = branch !== undefined && !isTemporaryWorktreeBranch(branch);

@@ -1556,6 +1556,9 @@ export const layerWsRpc = (
                       commandId: input.commandId,
                       projectId: input.projectId,
                       workspaceStrategy: input.workspaceStrategy,
+                      ...(input.environmentId === undefined
+                        ? {}
+                        : { activeEnvironmentId: input.environmentId }),
                     })
                     .pipe(
                       Effect.andThen(

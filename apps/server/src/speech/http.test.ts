@@ -114,6 +114,30 @@ effectIt.live("rejects oversized chunked audio without invoking transcription", 
         }),
       );
       expect(changeKey.status).toBe(403);
+      // The Hub's cloud key and text-generation account are the Owner's (settings:write) for now.
+      const cloudTranscribe = yield* Effect.promise(() =>
+        fetch(new URL("cloud/xai/transcribe", url), {
+          method: "POST",
+          headers: { "content-type": "application/octet-stream" },
+          body: new Uint8Array(8),
+        }),
+      );
+      expect(cloudTranscribe.status).toBe(403);
+      const postProcess = yield* Effect.promise(() =>
+        fetch(new URL("post-process", url), {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            options: {
+              speechCustomWords: [],
+              speechPostProcessingPrompt: { mode: "default", customInstructions: "" },
+            },
+            transcript: "um hello world",
+            draft: { text: "", selection: { start: 0, end: 0 } },
+          }),
+        }),
+      );
+      expect(postProcess.status).toBe(403);
       yield* Effect.promise(() =>
         expect(
           fetch(url, {

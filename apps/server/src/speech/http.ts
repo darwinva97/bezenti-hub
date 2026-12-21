@@ -107,7 +107,8 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
       .handle(
         "transcribeCloud",
         Effect.fn("environment.voice.transcribeCloud")(function* (args) {
-          yield* guard(args.endpoint.name);
+          // The Hub's cloud key is the Owner's until the Owner shares it (an open question).
+          yield* guard(args.endpoint.name, AuthSettingsWriteScope);
           const decoded = parseAudio(args.payload);
           if (Option.isNone(decoded)) return yield* failEnvironmentInvalidRequest("invalid_audio");
           const text = yield* cloud
@@ -223,7 +224,8 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
       .handle(
         "postProcess",
         Effect.fn("environment.voice.postProcess")(function* (args) {
-          yield* guard(args.endpoint.name);
+          // Runs on the Hub's own text-generation account: the Owner's, as the cloud key.
+          yield* guard(args.endpoint.name, AuthSettingsWriteScope);
           return yield* postProcessing
             .process(args.payload)
             .pipe(Effect.catch((error) => failEnvironmentInternal("internal_error", error)));

@@ -753,5 +753,8 @@ describe("MaskedPaths: every door says how a Thread's process output reaches it 
       /maskingPullRequestReads\(/,
     );
     expect(files.get("http.ts")).toMatch(/maskedAssetText\(/);
+    expect(files.get("orchestration-v2/ProviderSessionManager.ts")).toMatch(
+      /maskPromptSuggestion\(nativeEvent\.threadId, nativeEvent\.text\)/,
+    );
   });
 });

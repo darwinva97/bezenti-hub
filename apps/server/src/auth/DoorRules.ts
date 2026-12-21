@@ -65,6 +65,10 @@ const GUEST = own("a guest link's own token, for its one Thread; never a session
 const VOICE_USE = own(
   "orchestration:operate (requireEnvironmentScope), as sending a message: transcribes the caller's own audio with the Hub's selected model or configured cloud key; no Space data, never a key in the answer",
 );
+/** The Hub's cloud speech key and text-generation account: the Owner's until shared. */
+const VOICE_OWNER = own(
+  "settings:write (requireEnvironmentScope), an Installation scope only the Owner's sessions keep: spends the Hub's cloud speech key or its text-generation account on the caller's own audio or transcript; never a key in the answer",
+);
 const VOICE_SETTINGS = own(
   "settings:write (requireEnvironmentScope), an Installation scope only the Owner's sessions keep: the Hub's speech models, acceleration and cloud keys (write-only); a linked folder also needs filesystem:read",
 );
@@ -208,14 +212,14 @@ export const HTTP_ENDPOINT_RULES: Readonly<Record<string, DoorRule>> = {
   "voice.models": own(
     "orchestration:operate (requireEnvironmentScope): the Hub's speech models; a linked model's host path only to filesystem:read",
   ),
-  "voice.postProcess": VOICE_USE,
+  "voice.postProcess": VOICE_OWNER,
   "voice.prepareModel": VOICE_USE,
   "voice.removeModel": VOICE_SETTINGS,
   "voice.selectModel": VOICE_SETTINGS,
   "voice.setCloudKey": VOICE_SETTINGS,
   "voice.status": VOICE_USE,
   "voice.transcribe": VOICE_USE,
-  "voice.transcribeCloud": VOICE_USE,
+  "voice.transcribeCloud": VOICE_OWNER,
   "voice.updateAcceleration": VOICE_SETTINGS,
   "voice.updateModelUnloadTimeout": VOICE_SETTINGS,
   "webhooks.webhookGet": WEBHOOK,

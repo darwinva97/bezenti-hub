@@ -72,6 +72,7 @@ import {
   makeProviderRetryTurnItem,
 } from "@t3tools/provider-core/server/failure";
 import * as SecretDelivery from "../vaults/SecretDelivery.ts";
+import * as SecretMasker from "../vaults/SecretMasker.ts";
 
 const layerTestDatabase = SqlitePersistence.layerMemory;
 const layerTestStores = Layer.merge(EventStore.layer, ProjectionStore.layer).pipe(
@@ -660,6 +661,8 @@ function layerTest(input: {
   readonly projectServiceLayer?: Layer.Layer<ProjectService.ProjectService>;
   /** Spec 5: the secrets each Thread's turns receive. */
   readonly secretDelivery?: SecretDelivery.SecretDelivery["Service"];
+  /** Spec 5 ticket 05: how each Thread's text is masked before a client sees it. */
+  readonly secretMasker?: Layer.Layer<SecretMasker.SecretMasker>;
   /** Spec 4: the AI account each Thread's sessions run on. */
   readonly aiGatewaySessions?: Layer.Layer<AiGatewaySessions.AiGatewaySessions>;
   readonly installationGateLayer?: Layer.Layer<ProviderInstallationGate.ProviderInstallationGate>;
@@ -759,6 +762,7 @@ function layerTest(input: {
           ...(input.secretDelivery === undefined
             ? []
             : [Layer.succeed(SecretDelivery.SecretDelivery, input.secretDelivery)]),
+          ...(input.secretMasker === undefined ? [] : [input.secretMasker]),
           ...(input.aiGatewaySessions === undefined ? [] : [input.aiGatewaySessions]),
         ),
       ),
@@ -3395,6 +3399,73 @@ it.effect(
       });
 
       yield* effect.pipe(Effect.scoped, Effect.provide(layerTest({ state, idleTimeoutMs: 1_000 })));
+    }),
+);
+
+// MaskedPaths: `orchestration.subscribePromptSuggestion` is a `history` door; the model's text
+// reaches it masked with the Thread's values, and not at all when they cannot be read.
+it.effect(
+  "ProviderSessionManagerV2 serves prompt suggestions masked with the Thread's values",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const unreadable = yield* Ref.make(false);
+      const secret = "sk-suggested-0123456789";
+      const secretMasker = Layer.mock(SecretMasker.SecretMasker)({
+        forThread: (threadId) =>
+          Ref.get(unreadable).pipe(
+            Effect.flatMap((failing) =>
+              failing
+                ? Effect.fail(new SecretMasker.SecretMaskingError({ threadId: String(threadId) }))
+                : Effect.succeed({
+                    mask: (text: string) => text.replaceAll(secret, "[API_TOKEN]"),
+                  } as SecretMasker.ThreadMasker),
+            ),
+          ),
+      });
+      const effect = Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make("thread-provider-session-manager-masked-suggestion");
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
+        yield* eventSink.write({
+          events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+        });
+        yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+        const queue = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId));
+        const runId = idAllocator.derive.run({ threadId, ordinal: 1 });
+        const suggest = (text: string) =>
+          Queue.offer(queue!, {
+            type: "prompt_suggestion.updated",
+            driver: CODEX_DRIVER,
+            threadId,
+            runId,
+            text,
+          });
+        const received = yield* Queue.unbounded<OrchestrationV2PromptSuggestion>();
+        yield* manager.subscribePromptSuggestion(threadId).pipe(
+          Stream.runForEach((suggestion) => Queue.offer(received, suggestion)),
+          Effect.forkScoped,
+        );
+        assert.isNull(yield* Queue.take(received));
+
+        yield* suggest(`export TOKEN=${secret}`);
+        assert.deepEqual(yield* Queue.take(received), { runId, text: "export TOKEN=[API_TOKEN]" });
+
+        yield* Ref.set(unreadable, true);
+        yield* suggest(`curl -H "Authorization: ${secret}"`);
+        assert.isNull(yield* Queue.take(received));
+      });
+
+      yield* effect.pipe(
+        Effect.scoped,
+        Effect.provide(layerTest({ state, idleTimeoutMs: 1_000, secretMasker })),
+      );
     }),
 );
 

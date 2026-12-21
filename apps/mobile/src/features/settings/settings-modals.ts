@@ -78,11 +78,11 @@ const PAGES: Readonly<Record<SettingsModalId, readonly SettingsModalPage[]>> = {
       device: "navigation-customization",
     },
     { target: "SettingsKeyboard", label: "Keyboard", icon: "keyboard", device: "ios" },
-    { target: "SettingsMicrophone", label: "Microphone", icon: "mic" },
+    { target: "SettingsVoice", label: "Voice", icon: "mic" },
     {
       target: "SettingsAiAccounts",
       label: "AI accounts",
-      icon: { ios: "sparkles", android: "auto_awesome" },
+      icon: "brain",
       needsServer: true,
     },
     {
@@ -157,7 +157,7 @@ const PAGES: Readonly<Record<SettingsModalId, readonly SettingsModalPage[]>> = {
       icon: "arrow.clockwise",
       needsServer: true,
     },
-    { target: "SettingsLabs", label: "Labs", icon: "sparkles", sectionId: "labs" },
+    { target: "SettingsLabs", label: "Labs", icon: "flask", sectionId: "labs" },
     { target: "SettingsDiagnostics", label: "Diagnostics", icon: "stethoscope" },
   ],
 };

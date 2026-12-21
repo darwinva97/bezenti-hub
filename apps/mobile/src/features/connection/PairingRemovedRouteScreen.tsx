@@ -12,7 +12,7 @@ export const PAIRING_REMOVED_MESSAGE =
 export function PairingRemovedRouteScreen() {
   const navigation = useNavigation();
   return (
-    <SettingsScreen formSheet title="Pairing was removed">
+    <SettingsScreen title="Pairing was removed">
       <View className="gap-4 px-5 pt-4">
         <Text accessibilityRole="alert" className="text-base">
           {PAIRING_REMOVED_MESSAGE}

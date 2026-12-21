@@ -111,6 +111,24 @@ export const INSTALLATION_RPC_METHODS = [
   WS_METHODS.secretProvidersScopesPut,
   WS_METHODS.secretProvidersScopesDelete,
   WS_METHODS.secretProvidersScopesAllow,
+  // An issue tracker's credential is the Hub's, as its source-control sign-in; every Project bound
+  // to it reads and writes issues with it.
+  WS_METHODS.issueTrackersConnect,
+  // Workflows (upstream v0.1.11+): definitions are files in the Hub's own home and runs reach across
+  // Spaces and Users, so the whole feature is the Owner's until it is kept to a Space.
+  WS_METHODS.workflowsSubscribe,
+  WS_METHODS.workflowsCounts,
+  WS_METHODS.workflowsGet,
+  WS_METHODS.workflowsAbout,
+  WS_METHODS.workflowsAnswer,
+  WS_METHODS.workflowsResume,
+  WS_METHODS.workflowsCancel,
+  WS_METHODS.workflowsGetDefinition,
+  WS_METHODS.workflowsSaveDefinition,
+  WS_METHODS.workflowsDeleteDefinition,
+  // Approving a Project's worktree layout commands lets them run on the Hub machine for everyone
+  // who makes a worktree there.
+  WS_METHODS.workspaceApproveLayoutCommands,
 ] as const;
 export type InstallationRpcMethod = (typeof INSTALLATION_RPC_METHODS)[number];
 

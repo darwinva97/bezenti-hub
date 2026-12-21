@@ -86,6 +86,7 @@ import {
   ProviderSetupError,
   type ServerLifecycleStreamEvent,
   type ServerConfigStreamEvent,
+  type IssueListInput,
   type ProjectId,
   type ServerProvider,
   serverProviderDeltas,
@@ -479,12 +480,41 @@ type SplitWsRpc = Extract<
   ServerWsRpc,
   { readonly _tag: `${(typeof SPLIT_WS_RPC_PREFIXES)[number]}.${string}` }
 >;
+// Hub: the Hub's own methods take the rest past that limit again, so they are a third group.
+const HUB_WS_RPC_PREFIXES = [
+  "makita",
+  "vaults",
+  "grants",
+  "aiAccounts",
+  "aiGateway",
+  "aiGatewayKeys",
+  "aiUsage",
+  "accessKeys",
+  "spaceTools",
+  "secretProviders",
+  "secrets",
+  "sharedFiles",
+  "githubIdentity",
+  "device",
+  "agentSessions",
+  "workflows",
+  "scheduledTasks",
+  "mcpApps",
+] as const;
+type HubWsRpc = Extract<
+  ServerWsRpc,
+  { readonly _tag: `${(typeof HUB_WS_RPC_PREFIXES)[number]}.${string}` }
+>;
+type OtherWsRpc = Exclude<ServerWsRpc, SplitWsRpc | HubWsRpc>;
 const isSplitWsRpc = (rpc: ServerWsRpc): rpc is SplitWsRpc =>
   SPLIT_WS_RPC_PREFIXES.some((prefix) => rpc._tag.startsWith(`${prefix}.`));
-const isOtherWsRpc = (rpc: ServerWsRpc): rpc is Exclude<ServerWsRpc, SplitWsRpc> =>
-  !isSplitWsRpc(rpc);
+const isHubWsRpc = (rpc: ServerWsRpc): rpc is HubWsRpc =>
+  HUB_WS_RPC_PREFIXES.some((prefix) => rpc._tag.startsWith(`${prefix}.`));
+const isOtherWsRpc = (rpc: ServerWsRpc): rpc is OtherWsRpc =>
+  !isSplitWsRpc(rpc) && !isHubWsRpc(rpc);
 const serverWsRpcs = Array.from(ServerWsRpcGroup.requests.values());
 const SplitWsRpcGroup = RpcGroup.make(...serverWsRpcs.filter(isSplitWsRpc));
+const HubWsRpcGroup = RpcGroup.make(...serverWsRpcs.filter(isHubWsRpc));
 const OtherWsRpcGroup = RpcGroup.make(...serverWsRpcs.filter(isOtherWsRpc));
 function toAuthAccessStreamEvent(
   change: PairingGrantStore.BootstrapCredentialChange | SessionStore.SessionCredentialChange,
@@ -1402,6 +1432,32 @@ export const layerWsRpc = (
         return { ...input, projectIds };
       });
 
+      // Issues are read with the Hub's tracker credentials: a viewer who does not see every Space
+      // gets nothing of the Projects it does not see (null: it sees them all).
+      const hiddenProjectIds = Effect.fn("ws.issues.hiddenProjectIds")(function* () {
+        const visibility = yield* currentVisibility;
+        if (visibility.all) return null;
+        return (yield* projectStore.listShells().pipe(Effect.orDie)).flatMap((project) =>
+          SpaceVisibility.seesProject(visibility, project) ? [] : [project.id],
+        );
+      });
+      const withoutHiddenIssueProjects = Effect.fn("ws.issues.withoutHiddenProjects")(function* (
+        input: IssueListInput,
+      ) {
+        if (input.projectId !== undefined) return input;
+        const hidden = yield* hiddenProjectIds();
+        if (hidden === null || hidden.length === 0) return input;
+        return { ...input, excludeProjectIds: [...(input.excludeProjectIds ?? []), ...hidden] };
+      });
+      /** A tracker binding of a Project the viewer does not see is left out, as the Project is. */
+      const withoutHiddenBindings = <B>(
+        bindings: Readonly<Record<ProjectId, B>>,
+        hidden: ReadonlySet<string>,
+      ) =>
+        Object.fromEntries(
+          Object.entries(bindings).filter(([projectId]) => !hidden.has(projectId)),
+        ) as Readonly<Record<ProjectId, B>>;
+
       const mutateProject = Effect.fn("ws.projects.mutate")(function* (mutation: ProjectMutation) {
         return yield* mutateProjectWithClone(
           projectService,
@@ -1412,18 +1468,41 @@ export const layerWsRpc = (
       });
 
       const handlers = ServerWsRpcGroup.of({
-        [WS_METHODS.issuesList]: (input) => issues.list(input),
+        [WS_METHODS.issuesList]: (input) =>
+          withoutHiddenIssueProjects(input).pipe(Effect.flatMap(issues.list)),
         [WS_METHODS.issuesDetail]: (input) => issues.detail(input),
         [WS_METHODS.issuesComments]: (input) => issues.comments(input),
         [WS_METHODS.issuesTemplates]: (input) => issues.templates(input),
         [WS_METHODS.issuesCandidates]: (input) => issues.candidates(input),
-        [WS_METHODS.issuesLinkedThreads]: (input) => threadIssues.linkedThreads(input),
+        [WS_METHODS.issuesLinkedThreads]: (input) =>
+          threadIssues.linkedThreads(input).pipe(
+            Effect.flatMap(({ threads }) =>
+              visibleThreadIdsOf(threads.map((thread) => thread.id)).pipe(
+                Effect.map((visible) => ({
+                  threads: threads.filter((thread) => visible.includes(thread.id)),
+                })),
+              ),
+            ),
+          ),
         [WS_METHODS.issuesCreate]: (input) => issues.create(input),
         [WS_METHODS.issuesComment]: (input) => issues.comment(input),
         [WS_METHODS.issuesUpdate]: (input) => issues.update(input),
         [WS_METHODS.issuesSetState]: (input) => issues.setState(input),
         [WS_METHODS.issuesReact]: (input) => issues.react(input),
-        [WS_METHODS.issueTrackersList]: () => issueTrackers.list,
+        [WS_METHODS.issueTrackersList]: () =>
+          Effect.all([issueTrackers.list, hiddenProjectIds()]).pipe(
+            Effect.map(([list, hidden]) => {
+              if (hidden === null || hidden.length === 0) return list;
+              const hiddenIds = new Set<string>(hidden);
+              return {
+                ...list,
+                bindings: withoutHiddenBindings(list.bindings, hiddenIds),
+                ...(list.accountBindings === undefined
+                  ? {}
+                  : { accountBindings: withoutHiddenBindings(list.accountBindings, hiddenIds) }),
+              };
+            }),
+          ),
         [WS_METHODS.issueTrackersConnect]: (input) => issueTrackers.connect(input),
         [WS_METHODS.issueTrackersBindProject]: (input) => issueTrackers.bindProject(input),
         [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command) =>
@@ -1822,28 +1901,33 @@ export const layerWsRpc = (
         [WS_METHODS.workflowsAbout]: (input) =>
           workflows.about(input).pipe(Effect.mapError(toWorkflowRequestError)),
         [WS_METHODS.workflowsAnswer]: (input) =>
-          serverAuth.listClientSessions(currentSessionId).pipe(
-            Effect.map((sessions) =>
-              EnvironmentAuth.clientSessionLabel(
-                sessions.find((session) => session.current)?.client,
+          serverAuth
+            .listClientSessions({
+              sessionId: currentSessionId,
+              ...(principal.userId === undefined ? {} : { userId: principal.userId }),
+            })
+            .pipe(
+              Effect.map((sessions) =>
+                EnvironmentAuth.clientSessionLabel(
+                  sessions.find((session) => session.current)?.client,
+                ),
               ),
-            ),
-            Effect.orElseSucceed(() => EnvironmentAuth.clientSessionLabel(undefined)),
-            // The label names it to others; the session tells its own client the answer is its own.
-            Effect.map((label) => ({ label, sessionId: currentSessionId })),
-            Effect.flatMap((answeredBy) =>
-              workflows.answer(
-                input.runId,
-                input.name,
-                {
-                  choice: input.choice,
-                  ...(input.reason === undefined ? {} : { reason: input.reason }),
-                },
-                answeredBy,
+              Effect.orElseSucceed(() => EnvironmentAuth.clientSessionLabel(undefined)),
+              // The label names it to others; the session tells its own client the answer is its own.
+              Effect.map((label) => ({ label, sessionId: currentSessionId })),
+              Effect.flatMap((answeredBy) =>
+                workflows.answer(
+                  input.runId,
+                  input.name,
+                  {
+                    choice: input.choice,
+                    ...(input.reason === undefined ? {} : { reason: input.reason }),
+                  },
+                  answeredBy,
+                ),
               ),
+              Effect.mapError(toWorkflowRequestError),
             ),
-            Effect.mapError(toWorkflowRequestError),
-          ),
         [WS_METHODS.workflowsResume]: (input) =>
           workflows.resume(input.runId).pipe(Effect.mapError(toWorkflowRequestError)),
         [WS_METHODS.workflowsCancel]: (input) =>
@@ -3369,10 +3453,13 @@ export const layerWsRpc = (
           ),
       });
       const splitHandlers: Pick<typeof handlers, SplitWsRpc["_tag"]> = handlers;
-      const otherHandlers: Pick<typeof handlers, Exclude<ServerWsRpc, SplitWsRpc>["_tag"]> =
-        handlers;
+      const hubHandlers: Pick<typeof handlers, HubWsRpc["_tag"]> = handlers;
+      const otherHandlers: Pick<typeof handlers, OtherWsRpc["_tag"]> = handlers;
       return Context.merge(
-        yield* SplitWsRpcGroup.toHandlers(splitHandlers),
+        Context.merge(
+          yield* SplitWsRpcGroup.toHandlers(splitHandlers),
+          yield* HubWsRpcGroup.toHandlers(hubHandlers),
+        ),
         yield* OtherWsRpcGroup.toHandlers(otherHandlers),
       );
     }),

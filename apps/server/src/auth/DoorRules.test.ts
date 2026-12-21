@@ -27,6 +27,7 @@ import {
   MCP_TOOL_RULES,
   RAW_ROUTE_RULES,
 } from "./DoorRules.ts";
+import { MAKITA_ALLOWED_TOOLS } from "../mcp/McpInvocationContext.ts";
 import { spaceAccessForRpcMethod } from "./RpcSpaceAccess.ts";
 
 const SRC = NodePath.resolve(NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)), "..");
@@ -849,11 +850,18 @@ describe("every door of the Hub declares its rule", () => {
       // Ticket 26: only where its configuration may close issues; the Hub decides the close.
       "makita_close_issue",
     ]);
-    // A merge or an approval is only requested, never made by a tool.
-    expect(Object.keys(MCP_TOOL_RULES).filter((name) => /merge|approv/u.test(name))).toEqual([
-      "makita_request_merge",
-      "makita_request_approval",
-    ]);
+    // A merge or an approval is only requested, never made by a Makita tool; upstream's
+    // `pull_request_merge` (v0.1.11+) is a person's agent's, never listed to a Makita Thread.
+    expect(
+      Object.keys(MCP_TOOL_RULES).filter(
+        (name) => name.startsWith("makita_") && /merge|approv/u.test(name),
+      ),
+    ).toEqual(["makita_request_merge", "makita_request_approval"]);
+    expect(
+      Object.keys(MCP_TOOL_RULES).filter(
+        (name) => /merge|approv/u.test(name) && MAKITA_ALLOWED_TOOLS.has(name),
+      ),
+    ).toEqual(["makita_request_merge", "makita_request_approval"]);
     // No RPC merges or lands anything.
     expect([...WsRpcGroup.requests.keys()].filter((tag) => /merge|land/iu.test(tag))).toEqual([]);
   });

@@ -2,7 +2,11 @@
 // connection per WebSocket. Raw bytes, so pages keep their own origin, HMR sockets and TLS.
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
-import { allowsPreviewTunnel, AuthTerminalOperateScope } from "@t3tools/contracts";
+import {
+  allowsPreviewTunnel,
+  AuthSettingsWriteScope,
+  AuthTerminalOperateScope,
+} from "@t3tools/contracts";
 import type * as NodeNet from "node:net";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -14,7 +18,7 @@ import * as Stream from "effect/Stream";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import type * as Socket from "effect/socket/Socket";
 
-import { authenticateMediaRequest } from "../auth/http.ts";
+import { authenticateMediaRequest, failEnvironmentScopeRequired } from "../auth/http.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import { requestUrl } from "../requestUrl.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
@@ -166,7 +170,13 @@ const handler = Effect.gen(function* () {
   ) {
     return HttpServerResponse.text("Bad Request", { status: 400 });
   }
-  const session = yield* authenticateMediaRequest(AuthTerminalOperateScope);
+  // Hub: raw TCP into the Hub machine's loopback ports, where the AI gateway and the Hub's own
+  // services listen, is the Owner's alone. settings:write is an Installation scope only the
+  // Owner's sessions hold (heldByUser); the tunnel also needs terminal:operate, as upstream.
+  const session = yield* authenticateMediaRequest(AuthSettingsWriteScope);
+  if (!session.scopes.includes(AuthTerminalOperateScope)) {
+    return yield* failEnvironmentScopeRequired(AuthTerminalOperateScope);
+  }
   const sessions = yield* SessionStore.SessionStore;
   const tunnel = yield* PreviewTunnel;
   const connection = NodeHttpServerRequest.toIncomingMessage(request).socket;

@@ -4,6 +4,7 @@ import { expect, it } from "@effect/vitest";
 import {
   AuthOrchestrationReadScope,
   AuthSessionId,
+  AuthSettingsWriteScope,
   AuthTerminalOperateScope,
   DEFAULT_SERVER_SETTINGS,
   type ManagedPolicySummary,
@@ -81,7 +82,10 @@ const makeSettings = Effect.fn(function* (
   };
 });
 
-/** Serves the tunnel route; `wsTicket=reader` authenticates without terminal:operate. */
+/**
+ * Serves the tunnel route; `wsTicket=reader` authenticates without terminal:operate, and
+ * `wsTicket=member` without settings:write (a session that is not the Owner's).
+ */
 const serveTunnel = (
   sessionInvalidated: Effect.Effect<void> = Effect.never,
   settings?: Layer.Layer<ServerSettingsService>,
@@ -107,9 +111,16 @@ const serveTunnel = (
                 sessionId: AuthSessionId.make("tunnel-test"),
                 subject: "tunnel-test",
                 method: "bearer-access-token",
+                // Hub: the tunnel is the Owner's; only the Owner's sessions hold settings:write.
                 scopes: request.url.includes("wsTicket=reader")
-                  ? [AuthOrchestrationReadScope]
-                  : [AuthOrchestrationReadScope, AuthTerminalOperateScope],
+                  ? [AuthOrchestrationReadScope, AuthSettingsWriteScope]
+                  : request.url.includes("wsTicket=member")
+                    ? [AuthOrchestrationReadScope, AuthTerminalOperateScope]
+                    : [
+                        AuthOrchestrationReadScope,
+                        AuthTerminalOperateScope,
+                        AuthSettingsWriteScope,
+                      ],
               }),
           }),
         ),
@@ -176,6 +187,12 @@ it.effect.each([
     case: "a session without terminal:operate",
     target: "listed",
     ticket: "reader",
+    portRefused: false,
+  },
+  {
+    case: "a session that is not the Owner's (no settings:write)",
+    target: "listed",
+    ticket: "member",
     portRefused: false,
   },
 ] as const)("refuses $case with 403 before dialling", ({ target, ticket, portRefused }) =>

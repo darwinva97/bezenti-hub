@@ -370,6 +370,42 @@ export const RPC_SPACE_ACCESS = {
   [WS_METHODS.pullRequestsRequestReviewers]: "workProject",
   [WS_METHODS.pullRequestsLabelCandidates]: "project",
   [WS_METHODS.pullRequestsSetLabels]: "workProject",
+  // Issues (upstream v0.1.11+), read and written with the Hub's tracker credentials, as pull
+  // requests: a Project the session sees to read, one it works in to write. Without a Project
+  // named, the handler leaves out every Project the session does not see (`excludeProjectIds`).
+  [WS_METHODS.issuesList]: "project",
+  [WS_METHODS.issuesDetail]: "project",
+  [WS_METHODS.issuesComments]: "project",
+  [WS_METHODS.issuesTemplates]: "project",
+  [WS_METHODS.issuesCandidates]: "project",
+  // Names an issue, not a Project: the handler answers only the linked Threads the session sees.
+  [WS_METHODS.issuesLinkedThreads]: "filtered",
+  [WS_METHODS.issuesCreate]: "workProject",
+  [WS_METHODS.issuesComment]: "workProject",
+  [WS_METHODS.issuesUpdate]: "workProject",
+  [WS_METHODS.issuesSetState]: "workProject",
+  [WS_METHODS.issuesReact]: "workProject",
+  // The Hub's tracker accounts (names, never a credential); the handler drops the bindings of
+  // Projects the session does not see. Connecting one is the Owner's (INSTALLATION_RPC_METHODS).
+  [WS_METHODS.issueTrackersList]: "filtered",
+  // Binding needs settings:write too, which only the Owner's sessions hold.
+  [WS_METHODS.issueTrackersBindProject]: "workProject",
+  // Answering a feedback card is its Thread's creator's, as a message; nothing leaves the Hub.
+  [WS_METHODS.agentFeedbackAnswerRequest]: "owned",
+  // Signing a Thread's MCP server in acts inside its live session (and needs providers:manage).
+  [WS_METHODS.providerMcpSignInStart]: "owned",
+  [WS_METHODS.providerMcpSignInComplete]: "owned",
+  // A provider's mode limits for a folder on the Hub's own disk.
+  [WS_METHODS.serverGetProviderRuntimeModeLimits]: "readDirectory",
+  // A Project's tracked folders and the layout commands its files hold; approving them is the
+  // Owner's (INSTALLATION_RPC_METHODS).
+  [WS_METHODS.workspaceListFolders]: "project",
+  [WS_METHODS.workspaceLayoutCommands]: "project",
+  // Folders on the Hub's own disk, named by `workspaceRoot` / `worktreePath` (DIRECTORY_TARGET_FIELDS).
+  [WS_METHODS.workspaceScanFolders]: "readDirectory",
+  [WS_METHODS.workspaceTaskFolder]: "readDirectory",
+  // Adds a worktree to the Thread's task folder: its creator's, like its files.
+  [WS_METHODS.workspaceAddTaskFolderRepository]: "owned",
   // Git and other work on a folder with no Thread to place it: on the Hub's own disk.
   [WS_METHODS.subscribeVcsStatus]: "readDirectory",
   [WS_METHODS.subscribeVcsBranch]: "readDirectory",
@@ -475,10 +511,12 @@ const DIRECTORY_FIELDS: Partial<Record<string, ReadonlyArray<string>>> = {
 };
 const PROJECT_KEYS = new Set(["projectId", "projectIds"]);
 // Other paths a folder RPC opens, besides its `cwd`.
-const DIRECTORY_TARGET_FIELDS: Partial<Record<string, ReadonlyArray<string>>> = {
+export const DIRECTORY_TARGET_FIELDS: Partial<Record<string, ReadonlyArray<string>>> = {
   // Its RPC sends a null `path` (the managed folder); checked should a client ever name one.
   [WS_METHODS.vcsCreateWorktree]: ["path"],
   [WS_METHODS.vcsRemoveWorktree]: ["path"],
+  [WS_METHODS.workspaceScanFolders]: ["workspaceRoot"],
+  [WS_METHODS.workspaceTaskFolder]: ["worktreePath"],
 };
 
 /**
@@ -747,7 +785,8 @@ export const guardRpcPayload = Effect.fn("RpcSpaceAccess.guardRpcPayload")(funct
     );
     if (projects.some((id) => !workable.has(id as ProjectId))) {
       return yield* new SpaceActionDeniedError({
-        message: "Only Members and Admins of this Project's Space can change its pull requests.",
+        message:
+          "Only Members and Admins of this Project's Space can change its pull requests or issues.",
       });
     }
     return;

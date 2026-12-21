@@ -44,7 +44,12 @@ import {
 } from "./RpcAuthorization.ts";
 import * as CurrentPrincipal from "./CurrentPrincipal.ts";
 import * as RpcAuthorization from "./RpcAuthorization.ts";
-import { guardRpcPayload, RPC_SPACE_ACCESS, spaceAccessForRpcMethod } from "./RpcSpaceAccess.ts";
+import {
+  DIRECTORY_TARGET_FIELDS,
+  guardRpcPayload,
+  RPC_SPACE_ACCESS,
+  spaceAccessForRpcMethod,
+} from "./RpcSpaceAccess.ts";
 import { everything } from "../spaces/SpaceVisibility.ts";
 import type * as SchemaAST from "effect/SchemaAST";
 import { layerSeesEverything } from "../spaces/SpaceVisibility.testkit.ts";
@@ -149,7 +154,11 @@ describe("RPC authorization scopes", () => {
     for (const [tag, access] of Object.entries(RPC_SPACE_ACCESS)) {
       if (access !== "readDirectory" && access !== "workDirectory") continue;
       const fields = payloadFields(WsRpcGroup.requests.get(tag as never)!.payloadSchema.ast);
-      expect([tag, fields.has("cwd") || fields.has("paths")]).toEqual([tag, true]);
+      const named = DIRECTORY_TARGET_FIELDS[tag] ?? [];
+      expect([
+        tag,
+        fields.has("cwd") || fields.has("paths") || named.some((field) => fields.has(field)),
+      ]).toEqual([tag, true]);
     }
   });
 
@@ -429,7 +438,7 @@ it.effect("allows issue reads but requires a source-control grant before comment
       ),
     );
     const reader = yield* RpcTest.makeClient(group).pipe(
-      Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([AuthOrchestrationReadScope]))),
+      Effect.provide(Layer.merge(handlers, scopeAuthorization([AuthOrchestrationReadScope]))),
     );
     const comment = {
       projectId: ProjectId.make("web"),
@@ -450,7 +459,7 @@ it.effect("allows issue reads but requires a source-control grant before comment
       Effect.provide(
         Layer.merge(
           handlers,
-          RpcAuthorization.layer([AuthOrchestrationReadScope, AuthSourceControlWriteScope]),
+          scopeAuthorization([AuthOrchestrationReadScope, AuthSourceControlWriteScope]),
         ),
       ),
     );
@@ -647,7 +656,7 @@ describe("settings mutation authorization", () => {
           runOnWorktreeCreate: true,
         },
       ];
-      const update = (scopes: Parameters<typeof RpcAuthorization.layer>[0]) => {
+      const update = (scopes: ReadonlyArray<AuthEnvironmentScope>) => {
         let handled = 0;
         return RpcTest.makeClient(group).pipe(
           Effect.provide(
@@ -658,7 +667,7 @@ describe("settings mutation authorization", () => {
                   return DEFAULT_SERVER_SETTINGS;
                 }),
               ),
-              RpcAuthorization.layer(scopes),
+              scopeAuthorization(scopes),
             ),
           ),
           Effect.map((client) => ({ client, handled: () => handled })),
@@ -721,7 +730,7 @@ describe("settings mutation authorization", () => {
                 };
               }),
             ),
-            RpcAuthorization.layer([AuthSettingsWriteScope]),
+            scopeAuthorization([AuthSettingsWriteScope]),
           ),
         ),
       );
@@ -762,9 +771,9 @@ it.effect("answering a secret request with a reference needs provider management
         handled.push(answer.type);
       }),
     );
-    const clientWith = (...scopes: Parameters<typeof RpcAuthorization.layer>[0]) =>
+    const clientWith = (...scopes: ReadonlyArray<AuthEnvironmentScope>) =>
       RpcTest.makeClient(group).pipe(
-        Effect.provide(Layer.merge(handler, RpcAuthorization.layer(scopes))),
+        Effect.provide(Layer.merge(handler, scopeAuthorization(scopes))),
       );
     const request = { threadId: ThreadId.make("thread"), turnItemId: TurnItemId.make("item") };
     const reference = {
@@ -1024,7 +1033,7 @@ it.effect("requires provider management to send /logout through chat", () =>
       { type: "image" as const, id: "shot", name: "shot.png", mimeType: "image/png", sizeBytes: 1 },
     ];
     const operator = yield* RpcTest.makeClient(group).pipe(
-      Effect.provide(Layer.merge(handler, RpcAuthorization.layer([AuthOrchestrationOperateScope]))),
+      Effect.provide(Layer.merge(handler, scopeAuthorization([AuthOrchestrationOperateScope]))),
     );
     const dispatch = operator[ORCHESTRATION_V2_WS_METHODS.dispatchCommand];
     yield* dispatch(message("hello", "hello"));
@@ -1041,7 +1050,7 @@ it.effect("requires provider management to send /logout through chat", () =>
       Effect.provide(
         Layer.merge(
           handler,
-          RpcAuthorization.layer([AuthOrchestrationOperateScope, AuthProvidersManageScope]),
+          scopeAuthorization([AuthOrchestrationOperateScope, AuthProvidersManageScope]),
         ),
       ),
     );

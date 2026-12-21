@@ -164,6 +164,10 @@ export const HTTP_ENDPOINT_RULES: Readonly<Record<string, DoorRule>> = {
   "mcpOAuth.mcpProtectedResource": OAUTH,
   "mcpOAuth.protectedResource": OAUTH,
   "mcpOAuth.register": OAUTH,
+  // RFC 7009: the token is its own proof; any answer is 200, so it tells nothing about a token.
+  "mcpOAuth.revoke": own(
+    "public: revokes only the MCP token it is handed (its own proof), ending that client's session; 200 whatever the token; no Space data",
+  ),
   "mcpOAuth.token": OAUTH,
   "metadata.descriptor": own("public: the environment's descriptor, no Space data"),
   "orchestration.shellSnapshot": own("SpaceVisibility.spaceFilter, like subscribeShell"),
@@ -259,6 +263,10 @@ export const RAW_ROUTE_RULES: Readonly<Record<string, DoorRule>> = {
   "guest/http.ts: POST `${GUEST_ROUTE_PREFIX}/messages`": GUEST,
   "guest/http.ts: POST `${GUEST_ROUTE_PREFIX}/redeem`": GUEST,
   'http.ts: GET "*"': own("public: the web app's static files"),
+  // Upstream v0.1.13: lets the desktop app tell the backend it launched from any other listener.
+  "http.ts: GET DESKTOP_READINESS_PROOF_PATH": own(
+    "public, but answers only a launch handed a readiness secret (ServerConfig.desktopReadinessSecret): an HMAC of the caller's challenge (128 characters at most), 404 otherwise; no Space data",
+  ),
   // Vaults ticket 07: public on purpose (verifiers fetch them unsigned in): public keys only.
   "http.ts: GET IDENTITY_DISCOVERY_PATH": own(
     "public: the issuer's discovery document; the static handler's answer while identity is unused",
@@ -282,6 +290,11 @@ export const RAW_ROUTE_RULES: Readonly<Record<string, DoorRule>> = {
   ),
   "preview/hubPreviewRoute.ts: * `${HUB_PREVIEW_ROUTE_PREFIX}/*`": rpc(WS_METHODS.previewProxyUrl),
   "preview/hubPreviewRoute.ts: middleware": rpc(WS_METHODS.previewProxyUrl),
+  // Upstream v0.1.11+: raw TCP into the Hub machine's loopback ports, where the AI gateway and the
+  // Hub's own services listen: never anyone but the Owner.
+  "preview/PreviewTunnel.ts: GET PREVIEW_TUNNEL_ROUTE": own(
+    "a media WebSocket ticket (authenticateMediaRequest) holding settings:write, an Installation scope only the Owner's sessions hold (heldByUser), and terminal:operate; loopback ports of the Hub machine only, never the server's own; closes with its session or when the tunnel is turned off (enablePreviewTunnel, managed policy)",
+  ),
   "auth/clientAdmission.ts: middleware": own(
     "every request: public clients wait for an Owner; answers nothing else itself",
   ),
@@ -309,9 +322,51 @@ const PULL_REQUEST_LINK = own(
   "visibleShells on the Thread, then the orchestrator's Role rules on its command",
 );
 const TASK = rpc(WS_METHODS.scheduledTasksUpsert);
+// Upstream v0.1.11+: the forge tools act on a Thread the caller sees (requireThread:
+// visibleShells), then on that Thread's Project's pull requests with its forge credential.
+const PULL_REQUEST_READ = own(
+  "visibleShells on the Thread (requireThread); that Thread's Project's pull requests, as pullRequests.detail",
+);
+const PULL_REQUEST_WRITE = own(
+  "a writing caller (writesWithCapability) on a Thread it sees (requireThread: visibleShells); that Thread's Project's pull requests, as pullRequests.update",
+);
+// Issues: the caller's own Thread's Project, or a Project the caller's User sees; writes need a
+// writing caller and, for a Thread named, the Thread rules of writesThreads.
+const ISSUE_READ = own(
+  "the issues capability; a Project the caller's User sees (SpaceVisibility.seesProject), by default its own Thread's, as issues.detail",
+);
+const ISSUE_WRITE = own(
+  "the issues capability and a writing caller; a Project the caller's User works in, by default its own Thread's, as issues.update; a Thread named must be one the caller sees (writesThreads)",
+);
 
 export const MCP_TOOL_RULES: Readonly<Record<string, DoorRule>> = {
   create_threads: OWN_THREAD,
+  ci_logs: PULL_REQUEST_READ,
+  ci_rerun: PULL_REQUEST_WRITE,
+  comment_on_issue: ISSUE_WRITE,
+  create_issue: ISSUE_WRITE,
+  link_issue: ISSUE_WRITE,
+  list_issues: ISSUE_READ,
+  list_thread_issues: VISIBLE_THREAD,
+  pull_request_create: PULL_REQUEST_WRITE,
+  pull_request_list: PULL_REQUEST_READ,
+  pull_request_merge: PULL_REQUEST_WRITE,
+  pull_request_read: PULL_REQUEST_READ,
+  pull_request_respond: PULL_REQUEST_WRITE,
+  pull_request_review: PULL_REQUEST_WRITE,
+  pull_request_update: PULL_REQUEST_WRITE,
+  read_issue: ISSUE_READ,
+  set_issue_state: ISSUE_WRITE,
+  // Agent feedback: stored on the Hub only (FeedbackService); nothing is sent off it.
+  t3_feedback: own(
+    "an orchestrating caller (writes), while Agent feedback is on (hiddenWhileFeedbackOff); stores a report on the Hub about the caller's own Thread, never sent anywhere",
+  ),
+  t3_submit_output: OWN_THREAD,
+  // Workflows are the Owner's (INSTALLATION_RPC_METHODS): outside clients only, the Owner's alone.
+  t3_workflow: own(
+    "an outside client (hiddenFromThreads) of the Owner, while Workflows is on; starting or changing runs needs the broadest access (writesOwnerWork)",
+  ),
+  unlink_issue: ISSUE_WRITE,
   delegate_task: OWN_THREAD,
   delete_scheduled_task: rpc(WS_METHODS.scheduledTasksDelete),
   device_close: DEVICE,
@@ -509,6 +564,7 @@ export const AMBIENT_COOKIE_RULES: Readonly<Record<string, AmbientCookieRule>> =
   'http.ts: GET "*"': none(
     "public static files; HTML is not framed by a preview (frame-ancestors)",
   ),
+  "http.ts: GET DESKTOP_READINESS_PROOF_PATH": none("reads no credential"),
   "http.ts: GET IDENTITY_DISCOVERY_PATH": refused(
     "reads no cookie and no session: public on purpose, the same for every caller",
   ),
@@ -529,6 +585,7 @@ export const AMBIENT_COOKIE_RULES: Readonly<Record<string, AmbientCookieRule>> =
   "preview/hubPreviewRoute.ts: middleware": none(
     "a preview's own host: only that preview's host-only cookie, never a Hub cookie",
   ),
+  "preview/PreviewTunnel.ts: GET PREVIEW_TUNNEL_ROUTE": BY_ENVIRONMENT_AUTH,
   "server.ts: middleware": none("waits for startup; reads no credential"),
   "speech/stream.ts: GET SPEECH_STREAM_PATH": BY_ENVIRONMENT_AUTH,
   'ws.ts: GET "/ws"': BY_ENVIRONMENT_AUTH,
@@ -625,6 +682,8 @@ export const IDENTITY_DOORS: Readonly<Record<string, string>> = {
   "mcpOAuth.mcpProtectedResource": MCP_METADATA,
   "mcpOAuth.protectedResource": MCP_METADATA,
   "mcpOAuth.register": MCP_METADATA,
+  "mcpOAuth.revoke":
+    "ends the MCP client session of the token it is handed (RFC 7009), with that token's sign-in; answers 200 whatever the token",
   "mcpOAuth.token":
     "spends the MCP client's code for its session, which carries the approving session's Keycloak sign-in",
   "platformInvitations.create":
@@ -754,6 +813,12 @@ export const KEYCLOAK_SESSION_CREDENTIALS: Readonly<Record<string, LoginCredenti
     where: ["github_link_codes.code_hash"],
     outlivesLogin:
       "not a way into the Hub (Makita ticket 08): one code links one named GitHub account to its User, single-use, 15 minutes at most, ended by a newer code or an unlink; the proof is a comment that account writes",
+  },
+  // Upstream v0.1.13: a digest of the worktree layout commands the Owner approved for a Project.
+  "approved layout commands": {
+    where: ["layout_command_approvals.command_hash"],
+    outlivesLogin:
+      "data, not a way in: a digest of a Project's layout commands, so changed commands ask the Owner again",
   },
   "the master key backup": {
     where: [],

@@ -2074,7 +2074,7 @@ it.effect(
     }).pipe(
       Effect.provide(
         Layer.mergeAll(
-          Layer.fresh(layerConfigSources),
+          Layer.fresh(layerOwnerConfigSources),
           Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
           Layer.mock(ServerBrowser.ServerBrowser)({}),
         ),
@@ -2161,7 +2161,7 @@ it.effect(
     }).pipe(
       Effect.provide(
         Layer.mergeAll(
-          Layer.fresh(layerConfigSources),
+          Layer.fresh(layerOwnerConfigSources),
           Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
           Layer.mock(ServerBrowser.ServerBrowser)({}),
         ),
@@ -3709,6 +3709,7 @@ describe("Space visibility", () => {
       Layer.provide(
         Layer.mergeAll(
           Layer.mock(CheckpointStore.CheckpointStore)({}),
+          ModelManifest.layerTest,
           layerNoSecrets,
           Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
             resolveLink: () => Effect.die("no title links in these tests"),
@@ -6112,7 +6113,7 @@ describe("Space visibility", () => {
             const read = (client: Client) =>
               outcome(client[WS_METHODS.pullRequestsDetail](ref as never));
             const refused =
-              "Only Members and Admins of this Project's Space can change its pull requests.";
+              "Only Members and Admins of this Project's Space can change its pull requests or issues.";
             const asGus = yield* connect(server, gus.userId, Layer.empty, AuthStandardClientScopes);
             assert.equal(yield* merge(asGus), refused);
             assert.notEqual(yield* read(asGus), "SpaceResourceNotFoundError");
@@ -6641,7 +6642,7 @@ const makeWorkflowClient = Effect.fn("test.makeWorkflowClient")(function* (
   );
 });
 const layerWorkflowRpcTest = Layer.mergeAll(
-  Layer.fresh(layerConfigSources),
+  Layer.fresh(layerOwnerConfigSources),
   Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
   Layer.mock(ServerBrowser.ServerBrowser)({}),
 );

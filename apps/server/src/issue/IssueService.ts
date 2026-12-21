@@ -59,6 +59,8 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import * as IssueTrackerRegistry from "./IssueTrackerRegistry.ts";
+import * as SecretMasker from "../vaults/SecretMasker.ts";
+import { maskingIssueReads } from "../vaults/maskIssues.ts";
 
 const DEFAULT_LIST_LIMIT = 50;
 const SCOPE_CONCURRENCY = 4;
@@ -946,7 +948,9 @@ const make = Effect.gen(function* () {
     },
   );
 
-  return IssueService.of({
+  // Hub: what an issue shows is masked with the asking User's values, as a pull request's is.
+  const masker = yield* Effect.serviceOption(SecretMasker.SecretMasker);
+  const reads = {
     list,
     detail: traced("detail", detail),
     linkMetadata: traced("linkMetadata", linkMetadata),
@@ -958,6 +962,9 @@ const make = Effect.gen(function* () {
     update: interactive(traced("update", update)),
     setState: interactive(traced("setState", setState)),
     react: interactive(traced("react", react)),
+  };
+  return IssueService.of({
+    ...maskingIssueReads(masker, reads),
     projectScope,
     resolveUrl,
   });

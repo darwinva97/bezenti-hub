@@ -9,6 +9,7 @@ import {
   AI_GATEWAY_CONTRACT_VERSION,
   AI_GATEWAY_FIELD,
   AiGatewaySessionError,
+  CHECKPOINT_RANGE_CONTRACT_VERSION,
   CheckpointRef,
   type ChatAttachment,
   ENVIRONMENT_EXECUTOR_CONTRACT_VERSION,
@@ -25,7 +26,6 @@ import {
   type EnvironmentId,
   type EnvironmentOrchestrationCapabilities,
   type EnvironmentProviderSummary,
-  type OrchestrationV2CheckpointSkipped,
   type PreviewEvent,
   type ProjectId,
   type ProviderDriverKind,
@@ -92,6 +92,8 @@ import {
 import * as ProjectCheckouts from "./ProjectCheckouts.ts";
 import * as ScratchWorkspace from "./ScratchWorkspace.ts";
 import {
+  type CheckpointCaptureAnswer,
+  checkpointCaptureOf,
   ProviderEventJson,
   REMOTE_OPERATIONS,
   REMOTE_STREAM_ITEMS,
@@ -1171,12 +1173,31 @@ const make = Effect.gen(function* () {
       isGitRepository: Effect.fn("RemoteEnvironments.checkpoints.isGitRepository")((cwd) =>
         callCheckpoint<boolean>(link, "checkpoint.isGitRepository", { cwd }),
       ),
+      // A machine before contract 19 ignores `withRange` and answers the bare skipped files.
       captureCheckpoint: Effect.fn("RemoteEnvironments.checkpoints.capture")((input) =>
-        callCheckpoint<OrchestrationV2CheckpointSkipped | undefined>(
+        callCheckpoint<CheckpointCaptureAnswer>(
           link,
           "checkpoint.capture",
-          definedOnly(input),
-        ),
+          definedOnly({ ...input, withRange: true }),
+        ).pipe(Effect.map(checkpointCaptureOf)),
+      ),
+      // An older machine has no such call: its HEAD is never taken as clean, so it is captured.
+      resolveCleanHead: Effect.fn("RemoteEnvironments.checkpoints.resolveCleanHead")((cwd) =>
+        link.contractVersion < CHECKPOINT_RANGE_CONTRACT_VERSION
+          ? Effect.succeed(null)
+          : callCheckpoint<string | null>(link, "checkpoint.resolveCleanHead", { cwd }),
+      ),
+      captureHeadCheckpoint: Effect.fn("RemoteEnvironments.checkpoints.captureHeadCheckpoint")(
+        (input) =>
+          link.contractVersion < CHECKPOINT_RANGE_CONTRACT_VERSION
+            ? Effect.fail(
+                new VcsUnsupportedOperationError({
+                  operation: "RemoteEnvironments.checkpoints.captureHeadCheckpoint",
+                  kind: "git",
+                  detail: "This machine is too old to snapshot a clean folder from its HEAD.",
+                }),
+              )
+            : callCheckpoint<void>(link, "checkpoint.captureHeadCheckpoint", definedOnly(input)),
       ),
       hasCheckpointRef: Effect.fn("RemoteEnvironments.checkpoints.hasRef")((input) =>
         callCheckpoint<boolean>(link, "checkpoint.hasRef", definedOnly(input)),

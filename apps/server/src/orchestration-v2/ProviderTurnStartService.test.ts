@@ -2425,7 +2425,6 @@ effectIt.effect.each([
         sideChat,
       });
       yield* harness.start;
-      expect(harness.settledRuns).toEqual([]);
       expect(harness.startTurn.mock.calls.map(([turn]) => turn.message.text)).toEqual([
         withInlineContext("SIDE_CHAT_CONTEXT", "Continue where you left off."),
       ]);
@@ -2792,7 +2791,6 @@ effectIt.effect.each(["before-start", "during-fork"] as const)(
       expect(harness.projection().providerThreads[0]?.handoffIds).toEqual([
         "side-chat-fork-context",
       ]);
-      expect(harness.settledRuns).toEqual([]);
       expect(
         harness.prepareProviderHandoff.mock.calls[0]?.[0].items.map((item) => item.id),
       ).toEqual([items[0]!.id]);

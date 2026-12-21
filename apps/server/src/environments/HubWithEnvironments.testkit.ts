@@ -84,6 +84,15 @@ import * as TerminalManager from "../terminal/Manager.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as JoinedWorkspaceRoots from "../workspace/JoinedWorkspaceRoots.ts";
 import * as KnownWorkspaces from "../workspace/KnownWorkspaces.ts";
+import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
+import * as TaskFolders from "../workspace/TaskFolders.ts";
+import * as LayoutCommandApprovals from "../workspace/LayoutCommandApprovals.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as ModelManifest from "../provider/ModelManifest.ts";
+import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspaceEntries from "../workspace/WorkspaceEntries.ts";
 import * as WorkspaceFileSystem from "../workspace/WorkspaceFileSystem.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
@@ -242,6 +251,26 @@ const layerHubOrchestration = CheckpointDiffQuery.layer.pipe(
   Layer.provide(RuntimeLayer.layerCheckpointStoreProvided),
   Layer.provideMerge(RuntimeLayer.layer),
   Layer.provideMerge(ProjectStore.layer),
+  // What starting a turn and restoring a worktree need. These tests make no worktree on the Hub
+  // machine, so no setup script runs there.
+  Layer.provide(
+    Layer.mergeAll(
+      ModelManifest.layerTest,
+      Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({}),
+      TaskFolders.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            TaskFolderStore.layer,
+            LayoutCommandApprovals.layer,
+            ManagedPolicy.layerTest(),
+            ProjectStore.layer,
+            ProjectionStore.layer,
+            GitVcsDriver.layer,
+          ),
+        ),
+      ),
+    ),
+  ),
   Layer.provide(McpSessionRegistryTestkit.layer),
   Layer.provide(McpProviderSessions.layer),
   Layer.provide(layerCheckpoints),
@@ -516,7 +545,13 @@ const startEnvironment = Effect.fn("HubWithEnvironments.startEnvironment")(funct
     Layer.provide(
       Layer.mergeAll(
         input.adapters,
-        RuntimePolicy.layer,
+        // The machine's own policy, as a server's; the Hub sends each turn the one it resolved.
+        RuntimePolicy.layerFromProjectStore.pipe(
+          Layer.provide(WorkspaceFolders.layer.pipe(Layer.provide(TaskFolderStore.layer))),
+          Layer.provide(
+            Layer.mergeAll(ProjectStore.layer, layerNoProviders, ServerSettings.layerTest()),
+          ),
+        ),
         layerCheckpoints,
         layerNoProviders,
         ProjectStore.layer,

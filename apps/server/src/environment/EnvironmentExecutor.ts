@@ -574,12 +574,13 @@ const makeMoveWorkspace = (input: {
               worktreesDir: config.value.worktreesDir,
               platform,
               // The policy a terminal's shell gets, where the normal setup script runs.
-              scriptEnv: (runtimeEnv) =>
+              scriptEnv: (runtimeEnv, threadId) =>
                 TerminalManager.createTerminalSpawnEnv(
                   process.env,
                   runtimeEnv,
                   platform as NodeJS.Platform,
                   home,
+                  threadId,
                 ),
             },
             request,
@@ -1180,6 +1181,16 @@ export const layerCheckpointStore: Layer.Layer<
       captureCheckpoint: Effect.fn("EnvironmentExecutor.checkpoints.captureCheckpoint")(
         function* (input) {
           return yield* (yield* checkpoints).captureCheckpoint(input);
+        },
+      ),
+      resolveCleanHead: Effect.fn("EnvironmentExecutor.checkpoints.resolveCleanHead")(
+        function* (cwd) {
+          return yield* (yield* checkpoints).resolveCleanHead(cwd);
+        },
+      ),
+      captureHeadCheckpoint: Effect.fn("EnvironmentExecutor.checkpoints.captureHeadCheckpoint")(
+        function* (input) {
+          return yield* (yield* checkpoints).captureHeadCheckpoint(input);
         },
       ),
       hasCheckpointRef: Effect.fn("EnvironmentExecutor.checkpoints.hasCheckpointRef")(

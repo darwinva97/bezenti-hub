@@ -910,8 +910,29 @@ export const make = Effect.fn("EnvironmentAgent.make")(function* (input: Environ
         );
       case "checkpoint.hasRef":
         return checkpoints.hasCheckpointRef(request as RemoteInput<"checkpoint.hasRef">);
-      case "checkpoint.capture":
-        return checkpoints.captureCheckpoint(request as RemoteInput<"checkpoint.capture">);
+      case "checkpoint.capture": {
+        // A Hub before contract 19 does not ask `withRange` and reads the bare skipped files.
+        const { withRange, ...input } = request as RemoteInput<"checkpoint.capture">;
+        return checkpoints
+          .captureCheckpoint(input)
+          .pipe(
+            Effect.map(({ range, skipped }) =>
+              withRange === true
+                ? skipped === undefined
+                  ? { range }
+                  : { range, skipped }
+                : skipped,
+            ),
+          );
+      }
+      case "checkpoint.resolveCleanHead":
+        return checkpoints.resolveCleanHead(
+          (request as RemoteInput<"checkpoint.resolveCleanHead">).cwd,
+        );
+      case "checkpoint.captureHeadCheckpoint":
+        return checkpoints.captureHeadCheckpoint(
+          request as RemoteInput<"checkpoint.captureHeadCheckpoint">,
+        );
       case "checkpoint.restore":
         return checkpoints.restoreCheckpoint(request as RemoteInput<"checkpoint.restore">);
       case "checkpoint.diff":

@@ -107,7 +107,10 @@ it.layer(layerTest)("checkpoints and large files", (it) => {
       yield* writeBig(tmp, "media/intro.mp4", 51 * MiB);
       yield* writeBig(tmp, "media/exactly-50.bin", 50 * MiB);
 
-      const report = yield* store.captureCheckpoint({ cwd: tmp, checkpointRef: ref("a") });
+      const { skipped: report } = yield* store.captureCheckpoint({
+        cwd: tmp,
+        checkpointRef: ref("a"),
+      });
 
       const tree = yield* treeOf(tmp, ref("a"));
       expect(tree).toContain("notes.txt");
@@ -152,7 +155,10 @@ it.layer(layerTest)("checkpoints and large files", (it) => {
       expect(yield* treeOf(tmp, ref("c0"))).toContain("clip.bin");
 
       yield* writeBig(tmp, "clip.bin", 55 * MiB, "grown");
-      const report = yield* store.captureCheckpoint({ cwd: tmp, checkpointRef: ref("c1") });
+      const { skipped: report } = yield* store.captureCheckpoint({
+        cwd: tmp,
+        checkpointRef: ref("c1"),
+      });
       expect(report?.files).toEqual([{ path: "clip.bin", sizeBytes: 55 * MiB }]);
 
       yield* store.restoreCheckpoint({ cwd: tmp, checkpointRef: ref("c0") });
@@ -175,7 +181,10 @@ it.layer(layerTest)("checkpoints and large files", (it) => {
       yield* write(tmp, "notes.txt", "before\n");
 
       // git add reads the exclusions from stdin, so the capture still works.
-      const report = yield* store.captureCheckpoint({ cwd: tmp, checkpointRef: ref("many") });
+      const { skipped: report } = yield* store.captureCheckpoint({
+        cwd: tmp,
+        checkpointRef: ref("many"),
+      });
       expect(report?.fileCount).toBe(names.length);
       expect(report?.files.length).toBe(50);
       expect(
@@ -200,7 +209,10 @@ it.layer(layerTest)("checkpoints and large files", (it) => {
       yield* write(tmp, ".gitignore", "*.mov\n");
       yield* writeBig(tmp, "raw.mov", 80 * MiB);
 
-      const report = yield* store.captureCheckpoint({ cwd: tmp, checkpointRef: ref("d") });
+      const { skipped: report } = yield* store.captureCheckpoint({
+        cwd: tmp,
+        checkpointRef: ref("d"),
+      });
       expect(yield* treeOf(tmp, ref("d"))).not.toContain("raw.mov");
       expect(report?.fileCount ?? 0).toBe(0);
 
@@ -222,7 +234,10 @@ it.layer(layerTest)("checkpoints and large files", (it) => {
       yield* write(tmp, "target/committed.txt", "changed\n");
       yield* write(tmp, "src/main.ts", "main\n");
 
-      const report = yield* store.captureCheckpoint({ cwd: tmp, checkpointRef: ref("e0") });
+      const { skipped: report } = yield* store.captureCheckpoint({
+        cwd: tmp,
+        checkpointRef: ref("e0"),
+      });
       const tree = yield* treeOf(tmp, ref("e0"));
       expect(tree).toContain("src/main.ts");
       expect(tree).toContain("target/committed.txt");
@@ -240,7 +255,10 @@ it.layer(layerTest)("checkpoints and large files", (it) => {
       expect(yield* exists(tmp, "dist/app.js")).toBe(true);
 
       yield* write(tmp, ".gitignore", "!dist/\n");
-      const reincluded = yield* store.captureCheckpoint({ cwd: tmp, checkpointRef: ref("e1") });
+      const { skipped: reincluded } = yield* store.captureCheckpoint({
+        cwd: tmp,
+        checkpointRef: ref("e1"),
+      });
       expect(yield* treeOf(tmp, ref("e1"))).toContain("dist/app.js");
       expect(reincluded?.folders).toEqual(["node_modules/", "packages/web/node_modules/"]);
     }),
@@ -315,9 +333,11 @@ it.layer(layerTest)("checkpoints and large files", (it) => {
       expect(yield* git(tmp, ["config", "--list", "--local"])).toBe(before.config);
       expect(yield* fileSystem.readFileString(infoExclude)).toBe(before.exclude);
       expect(yield* exists(tmp, ".gitignore")).toBe(false);
+      // No scratch index is left behind. The capture index kept for the next capture
+      // (`t3-checkpoint-indexes`, in the Git directory, never the worktree) is meant to stay.
       expect(
-        (yield* fileSystem.readDirectory(NodePath.join(tmp, ".git"))).filter((name) =>
-          name.startsWith("t3-checkpoint-"),
+        (yield* fileSystem.readDirectory(NodePath.join(tmp, ".git"))).filter(
+          (name) => name.startsWith("t3-checkpoint-") && name !== "t3-checkpoint-indexes",
         ),
       ).toEqual([]);
       // The user's own git still sees both, exactly as before.

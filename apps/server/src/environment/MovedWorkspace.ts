@@ -242,8 +242,11 @@ export const prepareMovedWorkspace = Effect.fn("MovedWorkspace.prepare")(functio
     /** Where this machine keeps the worktrees it makes. */
     readonly worktreesDir: string;
     readonly platform: string;
-    /** The environment the setup script gets, as a terminal's (normal setup runs in one). */
-    readonly scriptEnv: (runtimeEnv: Record<string, string>) => NodeJS.ProcessEnv;
+    /**
+     * The environment the setup script gets, as a terminal's (normal setup runs in one), tagged
+     * with the Thread so the servers it starts are found as the Thread's.
+     */
+    readonly scriptEnv: (runtimeEnv: Record<string, string>, threadId: string) => NodeJS.ProcessEnv;
   },
   input: MovePrepareInput,
 ): Effect.fn.Return<MovePrepareResult, CheckpointStoreError> {
@@ -397,6 +400,7 @@ export const prepareMovedWorkspace = Effect.fn("MovedWorkspace.prepare")(functio
       cwd,
       env: deps.scriptEnv(
         projectScriptRuntimeEnv({ project: { cwd: checkout }, worktreePath: cwd }),
+        input.threadId,
       ),
       allowNonZeroExit: true,
       timeoutMs: SETUP_SCRIPT_TIMEOUT_MS,

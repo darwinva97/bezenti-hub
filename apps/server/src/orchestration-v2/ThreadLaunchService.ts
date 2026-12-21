@@ -380,7 +380,6 @@ const make = Effect.gen(function* () {
     const asker = yield* live(input.askedByAgent.threadId ?? threadId);
     // A thread that cannot be read might be below Full access, the one that asked included.
     return TaskFolders.projectCommandsForAgent(
-      undefined,
       asker ?? { runtimeMode: "approval-required", interactionMode: "default" },
       maxRuntimeMode,
     );

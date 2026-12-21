@@ -456,7 +456,7 @@ export const make = Effect.gen(function* () {
     const { source, cwd } = yield* workspaceOf(thread, "Share");
     const id = NodeCrypto.randomUUID();
     const ref = preparedRef(threadId, id);
-    const skipped = yield* source.workspace.checkpoints.captureCheckpoint({
+    const { skipped } = yield* source.workspace.checkpoints.captureCheckpoint({
       cwd,
       checkpointRef: ref,
     });

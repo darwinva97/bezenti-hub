@@ -39,13 +39,13 @@ import {
   workflow,
 } from "./workflow.ts";
 import { type AgentResult, WorkflowAgentError, WorkflowAgents } from "./WorkflowAgents.ts";
-import WorkflowsMigration from "../persistence/Migrations/110_Workflows.ts";
-import WorkflowSkippedRunsMigration from "../persistence/Migrations/113_WorkflowSkippedRuns.ts";
+import WorkflowsMigration from "../persistence/Migrations/214_Workflows.ts";
+import WorkflowSkippedRunsMigration from "../persistence/Migrations/217_WorkflowSkippedRuns.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import WorkflowRunTagsMigration from "../persistence/Migrations/115_WorkflowRunTags.ts";
-import WorkflowMailSenderMigration from "../persistence/Migrations/117_WorkflowMailSender.ts";
-import WorkflowPoolsMigration from "../persistence/Migrations/118_WorkflowPools.ts";
-import WorkflowRunSubjectMigration from "../persistence/Migrations/119_WorkflowRunSubject.ts";
+import WorkflowRunTagsMigration from "../persistence/Migrations/219_WorkflowRunTags.ts";
+import WorkflowMailSenderMigration from "../persistence/Migrations/221_WorkflowMailSender.ts";
+import WorkflowPoolsMigration from "../persistence/Migrations/222_WorkflowPools.ts";
+import WorkflowRunSubjectMigration from "../persistence/Migrations/223_WorkflowRunSubject.ts";
 import * as WorkflowEngine from "./WorkflowEngine.ts";
 import {
   Issue,
@@ -365,7 +365,6 @@ const fix = workflow(
     version: 1,
     payload: Schema.Struct({
       project: Schema.String,
-      environment: Schema.optional(Schema.String),
       // Lands with a model of its own, which a continued thread cannot take.
       reshape: Schema.optional(Schema.Boolean),
       /** The address of the issue the fix is for. */
@@ -378,7 +377,6 @@ const fix = workflow(
       const written = yield* agent("write", {
         brief: "Write the fix.",
         project: payload.project,
-        ...(payload.environment === undefined ? {} : { environment: payload.environment }),
         ...(payload.issue === undefined
           ? {}
           : { issue: { project: payload.project, url: payload.issue } }),
@@ -623,7 +621,6 @@ const fakeAgents = () => {
   >();
   const interrupted: Array<{
     readonly threadId: string;
-    readonly environment?: string | undefined;
     readonly turnId?: string | undefined;
   }> = [];
   let threads = 0;
@@ -665,7 +662,6 @@ const fakeAgents = () => {
           return {
             threadId: input.thread ?? `thread-${++threads}`,
             turnId: input.key,
-            ...(input.environment === undefined ? {} : { environment: input.environment }),
           };
         }),
       result: (started) => {
@@ -2108,7 +2104,7 @@ it.effect("a continued thread keeps how it started", () =>
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
 
-it.effect("an agent step in a linked environment keeps its thread there", () =>
+it.effect("cancelling a run stops only its step's own turn on a continued thread", () =>
   Effect.gen(function* () {
     const { boot, agents } = yield* harness();
     yield* boot(
@@ -2116,11 +2112,10 @@ it.effect("an agent step in a linked environment keeps its thread there", () =>
         const workflows = yield* Workflows.Workflows;
         const run = yield* workflows.start(
           "fix",
-          { project: "/work/app", environment: "env-b" },
+          { project: "/work/app" },
           { idempotencyKey: "e1" },
         );
-        const write = yield* agents.started(run.runId, "write/0");
-        assert.equal(write.environment, "env-b");
+        yield* agents.started(run.runId, "write/0");
         yield* agents.end(run.runId, "write/0", { output: { branch: "fix/1" } });
         yield* workflows.waitFor(run.runId, status("waiting"));
         yield* workflows.signal(
@@ -2129,20 +2124,13 @@ it.effect("an agent step in a linked environment keeps its thread there", () =>
           { id: "m1" },
         );
 
-        // The step that continues the thread names no environment: the thread carries it.
         const land = yield* agents.started(run.runId, "land/0");
-        assert.equal(land.environment, "env-b");
         assert.equal(land.thread, "thread-1");
         yield* workflows.waitFor(run.runId, (current) => current.detail === "agent land");
-        const { steps } = yield* workflows.get(run.runId);
-        assert.deepStrictEqual(
-          steps.filter((step) => step.kind === "agent").map((step) => step.environmentId),
-          ["env-b", "env-b"],
-        );
         yield* workflows.cancel(run.runId, "not needed");
         // Only the step's own turn: someone else's turn on that thread is left alone.
         assert.deepStrictEqual(agents.interrupted, [
-          { threadId: "thread-1", environment: "env-b", turnId: `${run.runId}/land/0` },
+          { threadId: "thread-1", turnId: `${run.runId}/land/0` },
         ]);
       }),
     );

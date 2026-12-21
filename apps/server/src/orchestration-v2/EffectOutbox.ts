@@ -191,6 +191,8 @@ const CLEANUP_EFFECT_TYPES = [
 const HUB_EFFECT_TYPES = [
   "scheduled-tasks.cleanup",
   "attachment.cleanup",
+  // A deleted Thread's rows in the Hub's database.
+  "thread-content.purge",
   "thread-title.generate",
   "delegated-tasks.stop",
 ] as const satisfies ReadonlyArray<OrchestrationEffectRequestV2["type"]>;

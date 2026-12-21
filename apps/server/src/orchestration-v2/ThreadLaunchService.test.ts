@@ -163,9 +163,9 @@ interface HarnessOptions {
   readonly providers?: ReadonlyArray<ServerProvider>;
   readonly git?: Partial<GitWorkflow.GitWorkflowService["Service"]>;
   /** The Hub's Environments and Spaces, where a test places Threads. */
-  readonly placement?: Layer.Layer<
-    EnvironmentRegistry.EnvironmentRegistry | SpaceDirectory.SpaceDirectory
-  >;
+  readonly placement?:
+    | Layer.Layer<EnvironmentRegistry.EnvironmentRegistry | SpaceDirectory.SpaceDirectory>
+    | Layer.Layer<EnvironmentRegistry.EnvironmentRegistry>;
   readonly dispatch?: (
     command: Parameters<ThreadManagement.ThreadManagementService["Service"]["dispatch"]>[0],
     dispatch: ThreadManagement.ThreadManagementService["Service"]["dispatch"],
@@ -310,6 +310,15 @@ function makeHarness(options: HarnessOptions = {}) {
         layerOrchestrator,
         ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
         NodeServices.layer,
+        // The test Project's folder is on the Hub machine, where a new worktree's base is checked.
+        Layer.effect(
+          FileSystem.FileSystem,
+          Effect.map(FileSystem.FileSystem, (fileSystem) => ({
+            ...fileSystem,
+            exists: (path: string) =>
+              path === project.workspaceRoot ? Effect.succeed(true) : fileSystem.exists(path),
+          })),
+        ).pipe(Layer.provide(NodeServices.layer)),
         IdAllocator.layer,
         options.placement ?? Layer.empty,
         options.getLaunchSettings === undefined

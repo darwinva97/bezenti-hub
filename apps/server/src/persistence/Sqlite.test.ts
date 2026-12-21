@@ -96,3 +96,28 @@ it.effect("drops planner statistics a database already has", () => {
     Effect.ensuring(Effect.sync(() => NodeFS.rmSync(tempDir, { recursive: true, force: true }))),
   );
 });
+
+it.effect("drops the node indexes no query uses and keeps the turn item one", () => {
+  const tempDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-sqlite-indexes-"));
+  const persistence = SqlitePersistence.layerFromPath(NodePath.join(tempDir, "state.sqlite")).pipe(
+    Layer.provide(NodeServices.layer),
+  );
+
+  return Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const indexes = yield* sql<{ readonly name: string }>`
+      SELECT name FROM sqlite_schema WHERE type = 'index' AND name IN (
+        'orchestration_v2_projection_nodes_parent_idx',
+        'orchestration_v2_projection_nodes_provider_turn_idx',
+        'orchestration_v2_projection_turn_items_provider_turn_idx'
+      )
+    `;
+    assert.deepStrictEqual(
+      indexes.map((row) => row.name),
+      ["orchestration_v2_projection_turn_items_provider_turn_idx"],
+    );
+  }).pipe(
+    Effect.provide(persistence),
+    Effect.ensuring(Effect.sync(() => NodeFS.rmSync(tempDir, { recursive: true, force: true }))),
+  );
+});

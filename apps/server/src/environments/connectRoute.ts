@@ -213,7 +213,7 @@ const receive = Effect.fn("EnvironmentConnection.receive")(function* (
   while (true) {
     const text = yield* nextFrame.pipe(
       Effect.timeoutOption(ENVIRONMENT_RECONNECTING_AFTER_MS),
-      Effect.catchTags({ SocketError: () => Effect.succeed(undefined) }),
+      Effect.catchTags({ SocketError: () => Effect.undefined }),
     );
     if (text === undefined) return "peer-closed" as const;
     if (Option.isNone(text)) return "heartbeat-timeout" as const;

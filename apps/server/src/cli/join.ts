@@ -225,7 +225,7 @@ const decodeJoinError = Schema.decodeUnknownOption(Schema.Struct({ message: Sche
  * without, and it isolates nothing.
  */
 const requirePodmanForDedicated = Effect.fn("cli.join.requirePodmanForDedicated")(function* () {
-  if (process.env.T3CODE_SANDBOX_RUNTIME === "process") {
+  if ((yield* HostProcess.Environment).T3CODE_SANDBOX_RUNTIME === "process") {
     yield* Console.warn(
       "T3CODE_SANDBOX_RUNTIME=process: this dedicated machine will run its work as a plain process, isolating nothing. Use it for development only.",
     );

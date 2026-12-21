@@ -388,7 +388,7 @@ describe("Hub con Environments: a machine lent to Spaces", () => {
           registry
             .chooseForThread({ userId, requested, projectId, providerInstanceId: INSTANCE })
             .pipe(
-              Effect.map(() => "placed"),
+              Effect.as("placed"),
               Effect.catch((error) =>
                 Effect.succeed(
                   error._tag === "ThreadEnvironmentUnavailableError" ? error.reason : error._tag,
@@ -724,7 +724,7 @@ describe("Hub con Environments: a machine lent to Spaces", () => {
               providerInstanceId: INSTANCE,
             })
             .pipe(
-              Effect.map(() => "placed"),
+              Effect.as("placed"),
               Effect.catch((error) =>
                 Effect.succeed(
                   error._tag === "ThreadEnvironmentUnavailableError" ? error.reason : error._tag,

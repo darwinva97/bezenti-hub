@@ -475,10 +475,9 @@ const checkoutOn = Effect.fn(function* (
 ) {
   const executor = yield* hub
     .service(EnvironmentExecutor.EnvironmentExecutorRegistry)
-    .get(environment.environmentId)
-    .pipe(Effect.orDie);
-  return Option.getOrThrow(yield* executor.workspace.paths.checkout(projectId).pipe(Effect.orDie));
-});
+    .get(environment.environmentId);
+  return Option.getOrThrow(yield* executor.workspace.paths.checkout(projectId));
+}, Effect.orDie);
 
 const readText = (path: string) => Effect.promise(() => NodeFSP.readFile(path, "utf8"));
 
@@ -988,7 +987,7 @@ describe("Hub con Environments: disconnections", () => {
               ? item
               : undefined;
           },
-          Effect.succeed(undefined),
+          Effect.undefined,
         ).pipe(Effect.timeoutOption("3 seconds"));
         assert.isTrue(Option.isNone(another));
         const notices = (yield* projectionOf(hub, threadId)).turnItems.filter(

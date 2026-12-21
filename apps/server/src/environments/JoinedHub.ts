@@ -74,8 +74,16 @@ export const toProviderSummary = (provider: ServerProvider): EnvironmentProvider
   },
 });
 
+class DiskSpaceReadError extends Schema.TaggedError<DiskSpaceReadError>()("DiskSpaceReadError", {
+  directory: Schema.String,
+  cause: Schema.Defect(),
+}) {}
+
 export const readDiskSpace = (directory: string) =>
-  Effect.tryPromise(() => NodeFSP.statfs(directory)).pipe(
+  Effect.tryPromise({
+    try: () => NodeFSP.statfs(directory),
+    catch: (cause) => new DiskSpaceReadError({ directory, cause }),
+  }).pipe(
     Effect.map((stats): EnvironmentDiskSpace => ({
       totalBytes: stats.blocks * stats.bsize,
       availableBytes: stats.bavail * stats.bsize,

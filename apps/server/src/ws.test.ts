@@ -217,6 +217,7 @@ import {
 } from "./wsOrchestrationSubscriptions.ts";
 import * as CurrentPrincipal from "./auth/CurrentPrincipal.ts";
 import * as SpaceDirectory from "./spaces/SpaceDirectory.ts";
+import * as AiAccountReach from "./ai/AiAccountReach.ts";
 import { layerSeesEverything } from "./spaces/SpaceVisibility.testkit.ts";
 import * as SpaceVisibility from "./spaces/SpaceVisibility.ts";
 import {
@@ -886,8 +887,6 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
       shell("live", "parent", "running"),
       ...Array.from({ length: 25 }, (_, index) => shell(`recent-${index}`, null, null, 1)),
       shell("old", null, null, 30),
-      shell("remote-parent", null, null, 40),
-      shell("remote-child-parent", "parent", null),
     ];
     const firstSnapshot = (input: {
       readonly omitIdleSubagents?: boolean;
@@ -904,7 +903,6 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
                 pinnedAt: null,
                 snoozedUntil: null,
                 mayBeLive: thread.activityRunStatus !== null,
-                hasRemoteTasks: thread.id.startsWith("remote-"),
               })),
             ),
           readShellSnapshot: (options?: { readonly threadIds?: ReadonlyArray<string> }) =>
@@ -948,17 +946,15 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
     const withoutChildren = yield* firstSnapshot({ omitIdleSubagents: true });
     assert.deepEqual(
       withoutChildren?.threads.map((thread) => thread.id),
-      ["parent", "live", ...recent, "old", "remote-parent", "remote-child-parent"],
+      ["parent", "live", ...recent, "old"],
     );
-    // A linked environment's clients nest its task under its parent, so that parent stays: an
-    // older settled thread or an idle subagent.
     const withoutOld = yield* firstSnapshot({ omitIdleSubagents: true, omitOlderSettled: true });
     assert.deepEqual(
       withoutOld?.threads.map((thread) => thread.id),
-      ["parent", "live", ...recent, "remote-parent", "remote-child-parent"],
+      ["parent", "live", ...recent],
     );
     assert.deepEqual(withoutOld?.olderSettled?.counts, [
-      { projectId: ProjectId.make("project"), count: 2 },
+      { projectId: ProjectId.make("project"), count: 1 },
     ]);
   }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
 );
@@ -1092,7 +1088,7 @@ it.live.each([
       const services = Layer.mergeAll(
         layerUnusedConfigRpcServices,
         Layer.mock(ServerBrowser.ServerBrowser)({
-          profileReporter: Effect.succeed(() => Effect.void),
+          profileReporter: () => Effect.succeed(() => Effect.void),
         }),
         Layer.mock(EnvironmentAuth.EnvironmentAuth)({
           authenticateWebSocketUpgrade: () =>
@@ -1106,6 +1102,7 @@ it.live.each([
         Layer.mock(SessionStore.SessionStore)({
           cookieName: "compression-test",
           legacyCookieName: undefined,
+          previewOrigin: undefined,
           markConnected: () => Effect.void,
           markDisconnected: () => Effect.void,
           awaitInvalidation: () => Effect.never,
@@ -1144,7 +1141,7 @@ it.live.each([
             }),
           ),
           Layer.provide(services),
-          Layer.provide(layerConfigSources),
+          Layer.provide(layerOwnerConfigSources),
         ),
       );
       const server = Context.get(context, HttpServer.HttpServer);
@@ -1883,6 +1880,9 @@ it.effect("a missing thread worktree gets its project's skills in the cwd snapsh
             IdAllocator.layer,
             Layer.mock(LegacyV1ThreadImporter.LegacyV1ThreadImporter)({}),
             Layer.mock(ThreadCommandExecutor.ThreadCommandExecutor)({}),
+            Layer.mock(SpaceDirectory.SpaceDirectory)({}),
+            Layer.mock(EffectiveVaults.EffectiveVaults)({}),
+            Layer.mock(AiAccountReach.AiAccountReach)({}),
           ),
         ),
       ),
@@ -1911,18 +1911,19 @@ it.effect("a missing thread worktree gets its project's skills in the cwd snapsh
       },
     ).pipe(
       Effect.provide(
-        layerWsRpc(
-          {
-            sessionId: AuthSessionId.make("worktree-skills-test"),
-            subject: "worktree-skills-test",
-            method: "browser-session-cookie",
-            scopes: [],
-          },
-          {},
-          yield* ServerBrowser.ServerBrowser,
-          () => Effect.void,
-          { secretReferences: true },
-        ).pipe(Layer.provide(services)),
+        layerWsRpc(yield* ServerBrowser.ServerBrowser, () => Effect.void, {
+          secretReferences: true,
+        }).pipe(
+          Layer.provide(services),
+          Layer.provide(
+            CurrentPrincipal.layer({
+              sessionId: AuthSessionId.make("worktree-skills-test"),
+              subject: "worktree-skills-test",
+              method: "browser-session-cookie",
+              scopes: [],
+            }),
+          ),
+        ),
       ),
     );
 
@@ -1947,7 +1948,7 @@ it.effect("a missing thread worktree gets its project's skills in the cwd snapsh
   }).pipe(
     Effect.provide(
       Layer.mergeAll(
-        Layer.fresh(layerConfigSources),
+        Layer.fresh(layerOwnerConfigSources),
         Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
         Layer.mock(ServerBrowser.ServerBrowser)({}),
       ),
@@ -1990,20 +1991,21 @@ it.effect("a git action that fails partway still refreshes the repository status
         response._tag === "Exit" ? Queue.offer(exits, response.exit) : Effect.void,
     }).pipe(
       Effect.provide(
-        layerWsRpc(
-          {
-            sessionId: AuthSessionId.make("git-test"),
-            subject: "git-test",
-            method: "browser-session-cookie",
-            scopes: [AuthSourceControlWriteScope],
-          },
-          {},
-          yield* ServerBrowser.ServerBrowser,
-          () => Effect.void,
-          { secretReferences: true },
+        Layer.merge(
+          layerWsRpc(yield* ServerBrowser.ServerBrowser, () => Effect.void, {
+            secretReferences: true,
+          }),
+          RpcAuthorization.layer,
         ).pipe(
           Layer.provide(services),
-          Layer.merge(RpcAuthorization.layer([AuthSourceControlWriteScope])),
+          Layer.provide(
+            CurrentPrincipal.layer({
+              sessionId: AuthSessionId.make("git-test"),
+              subject: "git-test",
+              method: "browser-session-cookie",
+              scopes: [AuthSourceControlWriteScope],
+            }),
+          ),
         ),
       ),
     );
@@ -2020,7 +2022,7 @@ it.effect("a git action that fails partway still refreshes the repository status
   }).pipe(
     Effect.provide(
       Layer.mergeAll(
-        Layer.fresh(layerConfigSources),
+        Layer.fresh(layerOwnerConfigSources),
         Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
         Layer.mock(ServerBrowser.ServerBrowser)({}),
       ),
@@ -2070,20 +2072,21 @@ it.effect("a publish whose push fails still refreshes the new remote", () =>
         response._tag === "Exit" ? Queue.offer(exits, response.exit._tag) : Effect.void,
     }).pipe(
       Effect.provide(
-        layerWsRpc(
-          {
-            sessionId: AuthSessionId.make("publish-test"),
-            subject: "publish-test",
-            method: "browser-session-cookie",
-            scopes: [AuthSourceControlWriteScope],
-          },
-          {},
-          yield* ServerBrowser.ServerBrowser,
-          () => Effect.void,
-          { secretReferences: true },
+        Layer.merge(
+          layerWsRpc(yield* ServerBrowser.ServerBrowser, () => Effect.void, {
+            secretReferences: true,
+          }),
+          RpcAuthorization.layer,
         ).pipe(
           Layer.provide(services),
-          Layer.merge(RpcAuthorization.layer([AuthSourceControlWriteScope])),
+          Layer.provide(
+            CurrentPrincipal.layer({
+              sessionId: AuthSessionId.make("publish-test"),
+              subject: "publish-test",
+              method: "browser-session-cookie",
+              scopes: [AuthSourceControlWriteScope],
+            }),
+          ),
         ),
       ),
     );
@@ -2107,7 +2110,7 @@ it.effect("a publish whose push fails still refreshes the new remote", () =>
   }).pipe(
     Effect.provide(
       Layer.mergeAll(
-        Layer.fresh(layerConfigSources),
+        Layer.fresh(layerOwnerConfigSources),
         Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
         Layer.mock(ServerBrowser.ServerBrowser)({}),
       ),
@@ -2553,7 +2556,7 @@ it.effect("ACP session RPCs list a thread missing its history and repair it on i
     } as unknown as ProviderInstance;
     const dependencies = Layer.mergeAll(
       layerUnusedConfigRpcServices,
-      Layer.fresh(layerConfigSources),
+      Layer.fresh(layerOwnerConfigSources),
       Layer.mock(ExternalLauncher.ExternalLauncher)({}),
       Layer.mock(ProviderRegistry.ProviderRegistry)({}),
       Layer.mock(UsageLimitSources.UsageLimitSources)({}),
@@ -2603,21 +2606,20 @@ it.effect("ACP session RPCs list a thread missing its history and repair it on i
     const services = AcpRegistrySessions.layer.pipe(Layer.provideMerge(dependencies));
     const client = yield* RpcTest.makeClient(acpSessionRpcs).pipe(
       Effect.provide(
-        layerWsRpc(
-          {
-            sessionId: AuthSessionId.make("acp-test"),
-            subject: "acp-test",
-            method: "browser-session-cookie",
-            scopes: [],
-          },
-          {},
-          yield* ServerBrowser.ServerBrowser,
-          () => Effect.void,
-          { secretReferences: true },
+        Layer.merge(
+          layerWsRpc(yield* ServerBrowser.ServerBrowser, () => Effect.void, {
+            secretReferences: true,
+          }),
+          RpcAuthorization.layer,
         ).pipe(
           Layer.provide(services),
-          Layer.merge(
-            RpcAuthorization.layer([AuthOrchestrationReadScope, AuthOrchestrationOperateScope]),
+          Layer.provide(
+            CurrentPrincipal.layer({
+              sessionId: AuthSessionId.make("acp-test"),
+              subject: "acp-test",
+              method: "browser-session-cookie",
+              scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+            }),
           ),
         ),
       ),
@@ -2946,45 +2948,45 @@ describe("Space visibility", () => {
     ],
   ) {
     const browser = yield* ServerBrowser.ServerBrowser;
-    return yield* RpcTest.makeClient(group).pipe(
-      Effect.provide(
-        Layer.merge(
-          layerWsRpc(browser, () => Effect.void, { secretReferences: true }),
-          RpcAuthorization.layer,
-        ).pipe(
-          Layer.provideMerge(SpaceVisibility.layerCurrentViewer),
-          Layer.provideMerge(
-            CurrentPrincipal.layer({
-              sessionId: AuthSessionId.make(`session-${userId}`),
-              subject: "user-sign-in",
-              ...(userId === undefined ? {} : { userId }),
-              method: "browser-session-cookie",
-              scopes,
+    // Built in the test's scope: the orchestration's background fibers outlive the client's setup.
+    const services = yield* Layer.build(
+      Layer.merge(
+        layerWsRpc(browser, () => Effect.void, { secretReferences: true }),
+        RpcAuthorization.layer,
+      ).pipe(
+        Layer.provideMerge(SpaceVisibility.layerCurrentViewer),
+        Layer.provideMerge(
+          CurrentPrincipal.layer({
+            sessionId: AuthSessionId.make(`session-${userId}`),
+            subject: "user-sign-in",
+            ...(userId === undefined ? {} : { userId }),
+            method: "browser-session-cookie",
+            scopes,
+          }),
+        ),
+        Layer.provide(
+          Layer.mergeAll(
+            layerUnusedConfigRpcServices,
+            Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+            Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+            Layer.mock(UsageLimitSources.UsageLimitSources)({}),
+            Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+            Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+            Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+              namedProjectsRoot: process.cwd(),
             }),
-          ),
-          Layer.provide(
-            Layer.mergeAll(
-              layerUnusedConfigRpcServices,
-              Layer.mock(ExternalLauncher.ExternalLauncher)({}),
-              Layer.mock(ProviderRegistry.ProviderRegistry)({}),
-              Layer.mock(UsageLimitSources.UsageLimitSources)({}),
-              Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
-              Layer.mock(DirectEndpoints.DirectEndpoints)({}),
-              Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
-                namedProjectsRoot: process.cwd(),
-              }),
-              Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
-              Layer.mock(ServerEnvironment.ServerEnvironment)({}),
-              Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
-              Layer.mock(ServerRuntimeStartup.ServerRuntimeStartup)({}),
-              // The real Spaces, Projects and Thread reads over the hub's database.
-              Layer.succeedContext(server.services),
-              overrides,
-            ),
+            Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
+            Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+            Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+            Layer.mock(ServerRuntimeStartup.ServerRuntimeStartup)({}),
+            // The real Spaces, Projects and Thread reads over the hub's database.
+            Layer.succeedContext(server.services),
+            overrides,
           ),
         ),
       ),
     );
+    return yield* RpcTest.makeClient(group).pipe(Effect.provide(services));
   });
 
   const shellIds = (snapshot: {
@@ -3145,12 +3147,12 @@ describe("Space visibility", () => {
         const hint = (scope: { readonly userId?: UserId }) =>
           threadNotFound(
             Context.get(server.services, ThreadManagement.ThreadManagementService),
+            scope as never,
             ThreadId.make("hint"),
             "Not found.",
           ).pipe(
             Effect.flip,
             Effect.map((failure) => failure.message),
-            Effect.provideService(McpInvocationContext.McpInvocationContext, scope as never),
             Effect.provide(Layer.succeedContext(server.services)),
           );
         assert.equal(yield* hint({}), "Not found. Did you mean `mcp:hint`?");
@@ -3422,6 +3424,12 @@ describe("Space visibility", () => {
     },
     textGeneration: {},
   } as never;
+  // No secret provider is configured: every reference reads as unreadable.
+  const layerNoSecrets = Layer.succeed(SecretResolver.SecretResolver, {
+    read: (references) => Effect.succeed(references.map(() => undefined)),
+    invalidate: () => Effect.void,
+    label: (provider) => Effect.succeed(provider),
+  });
   const layerOrchestration = (server: Effect.Success<typeof serveAuthHttp>) =>
     RuntimeLayer.layer.pipe(
       Layer.provide(ProviderTurnStartServiceTestkit.layer),
@@ -3430,6 +3438,7 @@ describe("Space visibility", () => {
       Layer.provide(
         Layer.mergeAll(
           Layer.mock(CheckpointStore.CheckpointStore)({}),
+          layerNoSecrets,
           Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
             resolveLink: () => Effect.die("no title links in these tests"),
           }),
@@ -3522,6 +3531,7 @@ describe("Space visibility", () => {
               getOrCreateRandom: () => Effect.succeed(new Uint8Array(32)),
             } as unknown as ServerSecretStore.ServerSecretStore["Service"]),
           ),
+          Layer.provide(layerNoSecrets),
           Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
         ),
       ),

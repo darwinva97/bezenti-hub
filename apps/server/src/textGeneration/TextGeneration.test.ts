@@ -13,10 +13,12 @@ import * as Effect from "effect/Effect";
 
 import * as AiGatewaySessions from "../ai/AiGatewaySessions.ts";
 import * as HubRunsAgents from "../environment/HubRunsAgents.ts";
+import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import * as TextGeneration from "./TextGeneration.ts";
+import * as TextGenerators from "./TextGenerators.ts";
 
 const instance = (id: string, driver: string, wrote: Array<string>) => ({
   instanceId: ProviderInstanceId.make(id),
@@ -27,6 +29,7 @@ const instance = (id: string, driver: string, wrote: Array<string>) => ({
       enabled: true,
       installed: true,
       auth: { status: "authenticated" },
+      models: [],
     }),
   },
   textGeneration: {
@@ -55,6 +58,10 @@ const generateTitle = (options: { readonly aiAccounts: boolean; readonly fallbac
         getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS),
       } as never),
       Effect.provideService(HubRunsAgents.HubRunsAgents, true),
+      Effect.provideService(TextGenerators.TextGenerators, {
+        runner: () => Effect.undefined,
+      } as never),
+      Effect.provide(ProviderInstallationGate.layer),
       Effect.provideService(AiGatewaySessions.AiGatewaySessions, {
         applies: () => Effect.succeed(options.aiAccounts),
       } as never),

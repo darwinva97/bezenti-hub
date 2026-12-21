@@ -67,10 +67,7 @@ const seedCheckpoints = Effect.fn(function* (
   } = {},
 ) {
   const name = options.name ?? "protocol";
-  const projection = yield* hub
-    .service(Orchestrator.OrchestratorV2)
-    .getThreadProjection(threadId)
-    .pipe(Effect.orDie);
+  const projection = yield* hub.service(Orchestrator.OrchestratorV2).getThreadProjection(threadId);
   const now = projection.thread.createdAt;
   const scopeId = CheckpointScopeId.make(`scope:${name}`);
   const nodeId = NodeId.make(`node:${name}`);
@@ -81,54 +78,52 @@ const seedCheckpoints = Effect.fn(function* (
       CheckpointRef.make(`refs/t3/orchestration-v2/checkpoints/${name}/ordinal/${index + 1}`),
     checkpointId: CheckpointId.make(`checkpoint:${name}:${index + 1}`),
   }));
-  yield* hub.server.eventSink
-    .write({
-      events: [
-        {
-          id: EventId.make(`event:${name}-scope`),
-          type: "checkpoint-scope.created",
+  yield* hub.server.eventSink.write({
+    events: [
+      {
+        id: EventId.make(`event:${name}-scope`),
+        type: "checkpoint-scope.created",
+        threadId,
+        occurredAt: now,
+        payload: {
+          id: scopeId,
           threadId,
-          occurredAt: now,
-          payload: {
-            id: scopeId,
-            threadId,
-            runId: null,
-            nodeId,
-            parentScopeId: null,
-            providerThreadId: null,
-            kind: "root_run",
-            ordinalWithinParent: 0,
-            advancesAppRunCount: true,
-            cwd: options.cwd ?? "/remote/projects/protocol",
-            createdAt: now,
-          },
+          runId: null,
+          nodeId,
+          parentScopeId: null,
+          providerThreadId: null,
+          kind: "root_run",
+          ordinalWithinParent: 0,
+          advancesAppRunCount: true,
+          cwd: options.cwd ?? "/remote/projects/protocol",
+          createdAt: now,
         },
-        ...seeded.map((checkpoint) => ({
-          id: EventId.make(`event:${name}-checkpoint:${checkpoint.ordinal}`),
-          type: "checkpoint.captured" as const,
+      },
+      ...seeded.map((checkpoint) => ({
+        id: EventId.make(`event:${name}-checkpoint:${checkpoint.ordinal}`),
+        type: "checkpoint.captured" as const,
+        threadId,
+        occurredAt: now,
+        payload: {
+          id: checkpoint.checkpointId,
           threadId,
-          occurredAt: now,
-          payload: {
-            id: checkpoint.checkpointId,
-            threadId,
-            scopeId,
-            runId: null,
-            nodeId,
-            parentCheckpointId: null,
-            ordinalWithinScope: checkpoint.ordinal,
-            appRunOrdinal: checkpoint.ordinal,
-            ref: checkpoint.ref,
-            status: "ready" as const,
-            files: [],
-            capturedAt: now,
-            uploadedToHub: false,
-          },
-        })),
-      ],
-    })
-    .pipe(Effect.orDie);
+          scopeId,
+          runId: null,
+          nodeId,
+          parentCheckpointId: null,
+          ordinalWithinScope: checkpoint.ordinal,
+          appRunOrdinal: checkpoint.ordinal,
+          ref: checkpoint.ref,
+          status: "ready" as const,
+          files: [],
+          capturedAt: now,
+          uploadedToHub: false,
+        },
+      })),
+    ],
+  });
   return seeded as [(typeof seeded)[number], ...typeof seeded];
-});
+}, Effect.orDie);
 
 /** The machine answers the Hub's next request, which must be `method` with `payload`. */
 const answerNext = Effect.fn(function* (

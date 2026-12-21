@@ -357,8 +357,8 @@ describe("HtmlRender", () => {
       const reused = yield* htmlRender.publish({ mayRead: anyFile, threadId, ...page });
       yield* mcpSessions.set({ ...session, browserToolsAvailable: true });
       expect(yield* mcpSessions.takeHtmlRender(threadId, page)).toEqual(reused);
-      const first = yield* htmlRender.publish({ threadId, ...page });
-      const second = yield* htmlRender.publish({ threadId, ...page });
+      const first = yield* htmlRender.publish({ mayRead: anyFile, threadId, ...page });
+      const second = yield* htmlRender.publish({ mayRead: anyFile, threadId, ...page });
       expect(yield* mcpSessions.takeHtmlRender(threadId, page)).toEqual(first);
       expect(yield* mcpSessions.takeHtmlRender(threadId, page)).toEqual(second);
       expect(yield* mcpSessions.takeHtmlRender(threadId, page)).toBe(undefined);
@@ -393,11 +393,11 @@ describe("HtmlRender", () => {
       yield* fileSystem.writeFileString(file, "<!doctype html><p>First draft</p>");
       const page = { path: file, title: "Report", height: 300 };
 
-      const first = yield* htmlRender.publish({ threadId, ...page });
+      const first = yield* htmlRender.publish({ mayRead: anyFile, threadId, ...page });
       yield* fileSystem.writeFileString(file, "<!doctype html><p>Second draft</p>");
-      const second = yield* htmlRender.publish({ threadId, ...page });
+      const second = yield* htmlRender.publish({ mayRead: anyFile, threadId, ...page });
       const inline = { html: "<!doctype html><p>First draft</p>", title: "Report", height: 300 };
-      const inlineReference = yield* htmlRender.publish({ threadId, ...inline });
+      const inlineReference = yield* htmlRender.publish({ mayRead: anyFile, threadId, ...inline });
 
       const stored = yield* fileSystem.readFileString(
         resolveAttachmentPathById({
@@ -455,7 +455,7 @@ describe("HtmlRender", () => {
         internal,
       ]) {
         const error = yield* htmlRender
-          .publish({ threadId, path: file, title: "X", height: 200 })
+          .publish({ mayRead: anyFile, threadId, path: file, title: "X", height: 200 })
           .pipe(Effect.flip);
         expect(error, file).toBeInstanceOf(HtmlRender.HtmlRenderFileError);
       }
@@ -463,7 +463,7 @@ describe("HtmlRender", () => {
       yield* fileSystem.writeFileString(huge, "");
       yield* fileSystem.truncate(huge, 25 * 1024 * 1024 + 1);
       const tooLarge = yield* htmlRender
-        .publish({ threadId, path: huge, title: "X", height: 200 })
+        .publish({ mayRead: anyFile, threadId, path: huge, title: "X", height: 200 })
         .pipe(Effect.flip);
       expect(tooLarge).toBeInstanceOf(HtmlRender.HtmlRenderFileTooLargeError);
     }).pipe(Effect.provide(layerTest)),
@@ -482,6 +482,7 @@ describe("HtmlRender", () => {
 
       const error = yield* htmlRender
         .publish({
+          mayRead: anyFile,
           threadId: ThreadId.make("thread-html-path-link"),
           path: symlinked,
           title: "X",

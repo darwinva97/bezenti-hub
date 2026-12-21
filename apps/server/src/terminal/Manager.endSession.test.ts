@@ -74,7 +74,11 @@ const setup = Effect.gen(function* () {
     logsDir: NodePath.join(dir, "logs"),
     ptyAdapter,
     shellResolver: () => "/bin/bash",
-    env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: dir, TERM: "xterm-256color" },
+    env: {
+      PATH: (yield* HostProcess.Environment).PATH ?? "/usr/bin:/bin",
+      HOME: dir,
+      TERM: "xterm-256color",
+    },
     processKillGraceMs: 200,
     endSessionProcesses: SessionProcesses.endSession,
   });

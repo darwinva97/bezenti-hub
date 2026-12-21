@@ -210,11 +210,8 @@ const awaitRunSettled = (hub: Hub, threadId: ThreadId, ordinal: number) =>
   Effect.gen(function* () {
     const settled = ["completed", "failed", "interrupted", "cancelled"];
     const orchestrator = hub.service(Orchestrator.OrchestratorV2);
-    const afterSequence = yield* hub
-      .service(EventSink.EventSinkV2)
-      .latestSequence({ threadId })
-      .pipe(Effect.orDie);
-    const run = (yield* orchestrator.getThreadProjection(threadId).pipe(Effect.orDie)).runs.find(
+    const afterSequence = yield* hub.service(EventSink.EventSinkV2).latestSequence({ threadId });
+    const run = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
       (candidate) => candidate.ordinal === ordinal,
     );
     if (run !== undefined && settled.includes(run.status)) return run.status;
@@ -231,10 +228,9 @@ const awaitRunSettled = (hub: Hub, threadId: ThreadId, ordinal: number) =>
           : Result.failVoid;
       }),
       Stream.runHead,
-      Effect.orDie,
     );
     return Option.getOrThrow(next);
-  });
+  }).pipe(Effect.orDie);
 
 interface Answer<A> {
   readonly status: number;
@@ -632,7 +628,7 @@ describe("Hub con Environments: the Sandboxes' base image", () => {
       const hub = yield* makeHub({
         sandboxImageBuilder: SandboxImage.SandboxImageBuilder.of({
           // `podman info` timed out, or Podman was set up after the Hub started.
-          cannotBuildReason: Effect.sync(() => reason),
+          cannotBuildReason: Effect.succeed(reason),
           inspect: Effect.fn(function* () {
             yield* Effect.void;
             return null;

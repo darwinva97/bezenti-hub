@@ -135,7 +135,7 @@ const HOST_RESOURCES = {
 
 // Providers run on the Environments: the Hub machine has none of its own.
 const layerNoProviders = Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
-  getInstance: () => Effect.succeed(undefined),
+  getInstance: () => Effect.undefined,
   listInstances: Effect.succeed([]),
   listUnavailable: Effect.succeed([]),
   streamChanges: Effect.never as never,

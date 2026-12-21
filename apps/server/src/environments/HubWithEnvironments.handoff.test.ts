@@ -19,6 +19,7 @@ import type {
   ProviderTextGeneration,
   ThreadHandoffGenerationInput,
 } from "@t3tools/provider-core/server/textGeneration";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -76,6 +77,7 @@ const recordingTextGeneration = (
     generateBranchName: unused,
     generateThreadTitle: unused,
     generateReviewGuide: unused,
+    generateTranscriptionPostProcessing: unused,
     generateThreadHandoff: (input) =>
       Effect.suspend(() => {
         asked.push(input);
@@ -745,12 +747,14 @@ describe("Hub con Environments: what a handoff may carry", () => {
 
   it.live("a summary that takes too long is cancelled on the source and assembled instead", () =>
     Effect.gen(function* () {
-      const previous = process.env.T3CODE_MOVE_HANDOFF_TIMEOUT_MS;
-      process.env.T3CODE_MOVE_HANDOFF_TIMEOUT_MS = "1500";
+      // The default HostProcess environment is the live process env the move service reads.
+      const hostEnv = yield* HostProcess.Environment;
+      const previous = hostEnv.T3CODE_MOVE_HANDOFF_TIMEOUT_MS;
+      hostEnv.T3CODE_MOVE_HANDOFF_TIMEOUT_MS = "1500";
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {
-          if (previous === undefined) delete process.env.T3CODE_MOVE_HANDOFF_TIMEOUT_MS;
-          else process.env.T3CODE_MOVE_HANDOFF_TIMEOUT_MS = previous;
+          if (previous === undefined) delete hostEnv.T3CODE_MOVE_HANDOFF_TIMEOUT_MS;
+          else hostEnv.T3CODE_MOVE_HANDOFF_TIMEOUT_MS = previous;
         }),
       );
       const cancelled = yield* Deferred.make<void>();

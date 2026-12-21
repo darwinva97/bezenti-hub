@@ -619,7 +619,7 @@ const makeClient = Effect.gen(function* () {
       (): number | undefined => 0,
       (length, chunk) => {
         if (length === undefined || chunk.length > body.length - length) {
-          return Effect.succeed(undefined);
+          return Effect.undefined;
         }
         body.set(chunk, length);
         return Effect.succeed(length + chunk.length);

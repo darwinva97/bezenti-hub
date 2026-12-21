@@ -1796,10 +1796,8 @@ const make = Effect.fn("AiAccounts.make")(function* (options: AiAccountsOptions)
         });
       }),
     ).pipe(
-      Effect.catch((error) =>
-        // A name taken meanwhile says so; anything else stays as it was.
-        nameTaken(owner, input.name).pipe(Effect.andThen(Effect.fail(error))),
-      ),
+      // A name taken meanwhile says so; anything else stays as it was.
+      Effect.tapError(() => nameTaken(owner, input.name)),
     );
     yield* syncNow;
     return yield* managedSummaryOf(accountId);
@@ -2176,7 +2174,7 @@ const make = Effect.fn("AiAccounts.make")(function* (options: AiAccountsOptions)
   /** The sealed token of an account, when the store has one the Hub can read. */
   const sealedOf = (tokenId: string | null) =>
     tokenId === null
-      ? Effect.succeed(undefined)
+      ? Effect.undefined
       : tokens.get(tokenId).pipe(
           Effect.map((stored) => (Option.isSome(stored) ? parseToken(stored.value) : undefined)),
           Effect.orElseSucceed(() => undefined),

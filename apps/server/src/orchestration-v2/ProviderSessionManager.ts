@@ -657,13 +657,8 @@ export const layerWithOptions = (
           );
         },
       );
-      const readLinkedEnvironments = Effect.gen(function* () {
-        if (options.configureMcp === false || Option.isNone(serverSettings)) return undefined;
-        return yield* serverSettings.value.getSettings.pipe(
-          Effect.map((settings) => settings.linkedEnvironmentsEnabled),
-          Effect.orElseSucceed(() => null),
-        );
-      });
+      // The Hub has no linked environments (peer links), so no session ever reloads for them.
+      const readLinkedEnvironments: Effect.Effect<boolean | null | undefined> = Effect.undefined;
       const layerScope = yield* Effect.scope;
       // Group signals stop providers before restart capture; drop post-signal events so recovery owns that state.
       const shutdownSignal = { received: false };

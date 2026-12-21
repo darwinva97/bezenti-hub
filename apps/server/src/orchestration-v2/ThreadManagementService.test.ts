@@ -32,6 +32,7 @@ import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as SpaceDirectory from "../spaces/SpaceDirectory.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
@@ -210,6 +211,7 @@ it.effect.each([
   const threadId = ThreadId.make("thread:thread-management:worktree-gone");
   const dispatched: Array<string> = [];
   const layerTest = ThreadManagementService.layerWithLegacyImporter.pipe(
+    Layer.provide(Layer.mock(SpaceDirectory.SpaceDirectory)({})),
     Layer.provide(
       Layer.succeed(ThreadWorktreeRestore, {
         restore: () =>

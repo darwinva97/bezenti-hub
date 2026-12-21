@@ -660,12 +660,7 @@ export const layer = HttpApiBuilder.group(
               result.sessionMethod === "browser-session-cookie" &&
               result.expiresAt
             ) {
-              yield* appendSessionCookie(
-                request,
-                sessions.cookieName,
-                credential.token,
-                result.expiresAt,
-              );
+              yield* appendSessionCookie(sessions.cookieName, credential.token, result.expiresAt);
               yield* appendCredentialResponseHeaders;
             }
             return result;

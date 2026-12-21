@@ -4,6 +4,7 @@
  * other than the Owner records only a new folder in the Hub's Projects folder (or one the Hub
  * made), and a worktree inside its Project or of its Project's repository.
  */
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -258,7 +259,8 @@ export const isHomeFolder = Effect.fn("directoryRoots.isHomeFolder")(function* (
 ) {
   const { path } = services;
   const real = yield* realOf(services, directory);
-  const home = process.env.HOME ?? process.env.USERPROFILE;
+  const hostEnv = yield* HostProcess.Environment;
+  const home = hostEnv.HOME ?? hostEnv.USERPROFILE;
   if (home !== undefined && home !== "" && real === (yield* realOf(services, home))) return true;
   const parent = path.dirname(real);
   return parent === real || parent === "/home" || parent === "/Users" || real === "/root";

@@ -1673,7 +1673,7 @@ export const make = Effect.gen(function* () {
     fromSessionId,
   ) =>
     (fromSessionId === undefined
-      ? Effect.succeed(undefined)
+      ? Effect.undefined
       : sessions
           .identityLoginOf(fromSessionId)
           .pipe(Effect.mapError((cause) => new ServerAuthPairingLinkCreationError({ cause })))

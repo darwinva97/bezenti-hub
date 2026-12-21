@@ -14,7 +14,11 @@ import type { AnyProviderDriver, ProviderInstance } from "@t3tools/provider-core
 import { makeManualOnlyProviderMaintenanceCapabilities } from "@t3tools/provider-core/server/maintenanceResolver";
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
-import { defineSecretProviderDriver } from "@t3tools/secret-provider-core/server/driver";
+import {
+  defineSecretProviderDriver,
+  readError,
+  readValue,
+} from "@t3tools/secret-provider-core/server/driver";
 import { defineSecretProvider } from "@t3tools/secret-provider-core/shared/definition";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -90,11 +94,13 @@ const setup = Effect.fn("SecretCheckTest.setup")(function* (
             Effect.sync(() => {
               reads.push(reference);
               const answers = vault.get(reference) ?? [];
-              return answers.length > 1 ? answers.shift() : answers[0];
+              const answer = answers.length > 1 ? answers.shift() : answers[0];
+              return answer === undefined ? readError("not-found") : readValue(answer);
             }),
           ),
         ),
       ),
+    test: () => Effect.succeed({ ok: true }),
   });
 
   const driver: AnyProviderDriver = {

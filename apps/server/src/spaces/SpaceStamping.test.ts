@@ -20,6 +20,7 @@ import * as ProviderSessionManager from "../orchestration-v2/ProviderSessionMana
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { ThreadWorktreeRestore } from "../workspace/restoreMissingWorktree.ts";
 import * as SpaceDirectory from "./SpaceDirectory.ts";
 
 // Every Thread reaches the orchestrator through ThreadManagementService.dispatch: the web
@@ -28,6 +29,7 @@ const makeLayer = (dispatched: Array<OrchestrationV2Command>) =>
   ThreadManagementService.layerWithLegacyImporter.pipe(
     Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
     Layer.provide(Layer.mock(LegacyV1ThreadImporter.LegacyV1ThreadImporter)({})),
+    Layer.provide(Layer.mock(ThreadWorktreeRestore)({})),
     Layer.provide(
       Layer.mock(Orchestrator.OrchestratorV2)({
         dispatch: (command) =>

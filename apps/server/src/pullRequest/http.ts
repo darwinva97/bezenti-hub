@@ -34,8 +34,8 @@ export const layer = HttpApiBuilder.group(
           args.payload,
           principal,
         ).pipe(
-          Effect.catch(() =>
-            Effect.fail(new PullRequestUnavailableError({ reason: "provider-unsupported" })),
+          Effect.mapError(
+            () => new PullRequestUnavailableError({ reason: "provider-unsupported" }),
           ),
         );
         return yield* pullRequests

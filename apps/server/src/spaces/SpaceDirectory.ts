@@ -182,10 +182,10 @@ export class SpaceAccessDeniedError extends Schema.TaggedError<SpaceAccessDenied
 /** Another Organization already has this name, as `organizationNameKey` compares them. */
 export class OrganizationNameTakenError extends Schema.TaggedError<OrganizationNameTakenError>()(
   "OrganizationNameTakenError",
-  { name: Schema.String },
+  { organizationName: Schema.String },
 ) {
   override get message(): string {
-    return `There is already an Organization called "${this.name}". Choose another name.`;
+    return `There is already an Organization called "${this.organizationName}". Choose another name.`;
   }
 }
 
@@ -1201,7 +1201,7 @@ const make = Effect.gen(function* () {
             SELECT name FROM spaces WHERE kind = 'organization'
           `;
           if (names.some((row) => organizationNameKey(row.name) === key)) {
-            return yield* new OrganizationNameTakenError({ name: tidy });
+            return yield* new OrganizationNameTakenError({ organizationName: tidy });
           }
           yield* sql`
             INSERT INTO spaces (space_id, kind, name, created_at, created_by_user_id)

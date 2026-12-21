@@ -222,10 +222,15 @@ const layerWith = (
             const time = DateTime.formatIso(yield* DateTime.now);
             yield* encodeStallLine({ time, kind: "pause", ...pause }).pipe(
               Effect.flatMap((line) =>
-                Effect.try(() =>
-                  stallSink.write(`${line}
-`),
-                ),
+                Effect.try({
+                  try: () => stallSink.write(`${line}\n`),
+                  catch: (cause) =>
+                    new RotatingFileSinkError({
+                      operation: "write",
+                      filePath: stallLog.filePath,
+                      cause,
+                    }),
+                }),
               ),
               Effect.ignore,
             );

@@ -745,9 +745,7 @@ const make = Effect.gen(function* () {
     return yield* identityTokens.value
       .forThread({ facts, ...identity })
       .pipe(
-        Effect.catch(() =>
-          Effect.fail(new SecretDeliveryError({ reason: "identity", entries: [name] })),
-        ),
+        Effect.mapError(() => new SecretDeliveryError({ reason: "identity", entries: [name] })),
       );
   });
 

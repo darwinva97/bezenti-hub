@@ -1370,7 +1370,7 @@ const make = Effect.gen(function* () {
         Effect.map((read) => decodeReplyTarget(read.body)),
         Effect.catchIf(
           (error) => error.reason === "not-found",
-          () => Effect.succeed(undefined),
+          () => Effect.undefined,
         ),
         Effect.catch(githubRefusal("read that review comment")),
       );

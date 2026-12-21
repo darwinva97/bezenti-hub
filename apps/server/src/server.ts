@@ -984,29 +984,32 @@ const layerJoinedRoutes = (joined: JoinedHubState) =>
 
 const layerMakeRoutes = Layer.mergeAll(
   Layer.mergeAll(
-    HttpApiBuilder.layer(EnvironmentHttpApi).pipe(
-      Layer.provide(AuthHttp.layer),
-      Layer.provide(AppSignInHttp.layer),
-      Layer.provide(KeycloakSignInHttp.layerApi),
-      Layer.provide(McpOAuthHttp.layer.pipe(Layer.provide(McpOAuth.layer))),
-      Layer.provide(OrchestrationHttp.layer),
-      Layer.provide(PullRequestHttp.layer),
-      Layer.provide(ProjectHttp.layer),
-      Layer.provide(SpacesHttp.layer),
-      Layer.provide(InvitationsHttp.layer),
-      Layer.provide(InvitationsHttp.layerPlatform),
-      Layer.provide(InstallationUsersHttp.layer),
-      Layer.provide(AuditHttp.layer),
-      Layer.provide(SignInSettingsHttp.layer),
-      Layer.provide(HubEnvironmentsHttp.layer),
-      Layer.provide(SandboxImageHttp.layer),
-      Layer.provide(VaultsHttp.layer.pipe(Layer.provide(MasterKeyBackup.layer))),
-      Layer.provide(GrantsHttp.layer),
-      Layer.provide(speechHttpApiLayer),
-      Layer.provide(ServerHttp.layerServerEnvironmentHttpApi),
-      Layer.provide(WebhookRoute.layer),
-      Layer.provide(AuthHttp.layerAuthenticatedAuth),
-    ),
+    HttpApiBuilder.layer(EnvironmentHttpApi)
+      .pipe(
+        Layer.provide(AuthHttp.layer),
+        Layer.provide(AppSignInHttp.layer),
+        Layer.provide(KeycloakSignInHttp.layerApi),
+        Layer.provide(McpOAuthHttp.layer.pipe(Layer.provide(McpOAuth.layer))),
+        Layer.provide(OrchestrationHttp.layer),
+        Layer.provide(PullRequestHttp.layer),
+        Layer.provide(ProjectHttp.layer),
+        Layer.provide(SpacesHttp.layer),
+        Layer.provide(InvitationsHttp.layer),
+        Layer.provide(InvitationsHttp.layerPlatform),
+        Layer.provide(InstallationUsersHttp.layer),
+        Layer.provide(AuditHttp.layer),
+      )
+      .pipe(
+        Layer.provide(SignInSettingsHttp.layer),
+        Layer.provide(HubEnvironmentsHttp.layer),
+        Layer.provide(SandboxImageHttp.layer),
+        Layer.provide(VaultsHttp.layer.pipe(Layer.provide(MasterKeyBackup.layer))),
+        Layer.provide(GrantsHttp.layer),
+        Layer.provide(speechHttpApiLayer),
+        Layer.provide(ServerHttp.layerServerEnvironmentHttpApi),
+        Layer.provide(WebhookRoute.layer),
+        Layer.provide(AuthHttp.layerAuthenticatedAuth),
+      ),
     ServerHttp.layerOtlpTracesProxyRoute,
     // Where Keycloak sends the browser back (Keycloak sign-in, ticket 02), and where it posts
     // its back-channel logout tokens (ticket 07).

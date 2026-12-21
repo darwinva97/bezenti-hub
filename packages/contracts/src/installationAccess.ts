@@ -39,6 +39,8 @@ export const INSTALLATION_RPC_METHODS = [
   WS_METHODS.serverRunStorageCleanup,
   WS_METHODS.serverGetStorageCleanupReport,
   WS_METHODS.serverGetDatabaseStorage,
+  // Compacts the Installation's database and restarts the server.
+  WS_METHODS.serverReclaimDatabaseSpace,
   WS_METHODS.serverGetTraceDiagnostics,
   WS_METHODS.serverGetHealth,
   WS_METHODS.serverGetProcessDiagnostics,
@@ -48,6 +50,10 @@ export const INSTALLATION_RPC_METHODS = [
   WS_METHODS.serverRetryResourceTelemetry,
   WS_METHODS.subscribeResourceTelemetry,
   WS_METHODS.serverCheckOtlpEndpoint,
+  // A settings secret's source, read with the Installation's providers.
+  WS_METHODS.serverCheckSecretSource,
+  // Spends the Installation's stored text-generation key.
+  WS_METHODS.serverListTextGeneratorModels,
   WS_METHODS.serverPrepareTriage,
   WS_METHODS.serverGetUsageSummary,
   WS_METHODS.serverRefreshUsageRates,
@@ -57,6 +63,7 @@ export const INSTALLATION_RPC_METHODS = [
   WS_METHODS.providerAuthComplete,
   WS_METHODS.providerAuthRespond,
   WS_METHODS.providerAuthCancel,
+  WS_METHODS.providerAuthRemoveMethod,
   WS_METHODS.providerAuthLogout,
   WS_METHODS.providerAuthSubscribe,
   WS_METHODS.chatGptReconnectProfile,

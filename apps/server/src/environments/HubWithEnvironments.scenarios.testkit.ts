@@ -360,11 +360,8 @@ export const awaitUploaded = Effect.fn(function* (
 ) {
   const orchestrator = hub.service(Orchestrator.OrchestratorV2);
   // Events after this sequence are streamed, so a mark the projection does not show yet is seen.
-  const afterSequence = yield* hub
-    .service(EventSink.EventSinkV2)
-    .latestSequence({ threadId })
-    .pipe(Effect.orDie);
-  const projection = yield* orchestrator.getThreadProjection(threadId).pipe(Effect.orDie);
+  const afterSequence = yield* hub.service(EventSink.EventSinkV2).latestSequence({ threadId });
+  const projection = yield* orchestrator.getThreadProjection(threadId);
   const uploaded = projection.checkpoints.some(
     (checkpoint) => checkpoint.appRunOrdinal === appRunOrdinal && checkpoint.uploadedToHub === true,
   );
@@ -381,9 +378,8 @@ export const awaitUploaded = Effect.fn(function* (
         ),
     ),
     Stream.runHead,
-    Effect.orDie,
   );
-});
+}, Effect.orDie);
 
 /** The machine's agent, with turns that edit a file the turn's checkpoint then carries. */
 export const withEditingTurns = (
@@ -445,11 +441,8 @@ export const settledMove = Effect.fn(function* (hub: Hub, threadId: ThreadId) {
   const orchestrator = hub.service(Orchestrator.OrchestratorV2);
   const settled = (thread: OrchestrationV2AppThread) =>
     thread.move != null && thread.move.status !== "running";
-  const afterSequence = yield* hub
-    .service(EventSink.EventSinkV2)
-    .latestSequence({ threadId })
-    .pipe(Effect.orDie);
-  const { thread } = yield* orchestrator.getThreadProjection(threadId).pipe(Effect.orDie);
+  const afterSequence = yield* hub.service(EventSink.EventSinkV2).latestSequence({ threadId });
+  const { thread } = yield* orchestrator.getThreadProjection(threadId);
   if (settled(thread)) return thread;
   const found = yield* orchestrator.streamStoredEventsFrom({ threadId, afterSequence }).pipe(
     Stream.filterMap(({ event }) =>
@@ -458,10 +451,9 @@ export const settledMove = Effect.fn(function* (hub: Hub, threadId: ThreadId) {
         : Result.failVoid,
     ),
     Stream.runHead,
-    Effect.orDie,
   );
   return Option.getOrThrow(found);
-});
+}, Effect.orDie);
 
 export const readText = (path: string) => Effect.promise(() => NodeFSP.readFile(path, "utf8"));
 
@@ -471,9 +463,9 @@ export const checkoutOn = Effect.fn(function* (
   projectId: ProjectId,
 ) {
   const registry = hub.service(EnvironmentExecutor.EnvironmentExecutorRegistry);
-  const executor = yield* registry.get(environment.environmentId).pipe(Effect.orDie);
-  return Option.getOrThrow(yield* executor.workspace.paths.checkout(projectId).pipe(Effect.orDie));
-});
+  const executor = yield* registry.get(environment.environmentId);
+  return Option.getOrThrow(yield* executor.workspace.paths.checkout(projectId));
+}, Effect.orDie);
 
 /** A recorded turn on the Laptop that writes `notes.md`, its checkpoint in the Hub repository. */
 export const turnOnLaptop = Effect.fn(function* (input: {

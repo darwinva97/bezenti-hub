@@ -15,7 +15,11 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
-import { defineSecretProviderDriver } from "@t3tools/secret-provider-core/server/driver";
+import {
+  defineSecretProviderDriver,
+  readError,
+  readValue,
+} from "@t3tools/secret-provider-core/server/driver";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import { defineSecretProvider } from "@t3tools/secret-provider-core/shared/definition";
 import * as Effect from "effect/Effect";
@@ -60,15 +64,20 @@ const fakeVault = () => {
     }),
     read: (_config, references) =>
       Effect.sync(() =>
-        references.map((reference) => (state.unlocked ? state.values.get(reference) : undefined)),
+        references.map((reference) => {
+          if (!state.unlocked) return readError("unavailable");
+          const value = state.values.get(reference);
+          return value === undefined ? readError("not-found") : readValue(value);
+        }),
       ),
+    test: () => Effect.succeed({ ok: true }),
   });
   return {
     state,
     layer: SecretResolver.layer({
       drivers: [driver],
       secretProviders: Effect.succeed({ [vault]: { kind: FAKE_KIND, label: "Vault", config: {} } }),
-    }).pipe(Layer.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer))),
+    }).pipe(Layer.provide(Layer.merge(NodeServices.layer, PlatformNodeCrypto.layer))),
   };
 };
 
@@ -202,8 +211,8 @@ const withService = <A, E>(
 const realKeyring = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "secret-files-key-" });
-  return yield* Effect.flatMap(ServerSecretStore.MasterKeyring, ({ keyring }) =>
-    Effect.succeed(Option.getOrThrow(keyring)),
+  return yield* Effect.map(ServerSecretStore.MasterKeyring, ({ keyring }) =>
+    Option.getOrThrow(keyring),
   ).pipe(
     Effect.provide(
       ServerSecretStore.layer.pipe(

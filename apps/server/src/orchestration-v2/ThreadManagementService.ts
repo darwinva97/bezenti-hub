@@ -1125,7 +1125,7 @@ const makeWith = Effect.fn("ThreadManagementService.make")(function* (
                 commandType: command.type,
                 cause: new EnvironmentRegistry.ThreadEnvironmentUnavailableError({
                   environmentId,
-                  name: "The Sandbox",
+                  environmentName: "The Sandbox",
                   reason: "sandbox-failed",
                   detail: error.detail,
                 }),

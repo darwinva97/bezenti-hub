@@ -201,6 +201,15 @@ class ServerBrowserDownloadsCleanupError extends Schema.TaggedError<ServerBrowse
   }
 }
 
+class ServerBrowserProfilesCleanupError extends Schema.TaggedError<ServerBrowserProfilesCleanupError>()(
+  "ServerBrowserProfilesCleanupError",
+  { operation: Schema.Literals(["remove-shared", "reconcile", "sweep"]), cause: Schema.Defect() },
+) {
+  override get message(): string {
+    return `The server preview could not clean up its browser profiles (${this.operation}).`;
+  }
+}
+
 export class ServerBrowserLaunchError extends Schema.TaggedError<ServerBrowserLaunchError>()(
   "ServerBrowserLaunchError",
   { cause: Schema.Defect() },
@@ -1458,12 +1467,14 @@ const make = Effect.gen(function* () {
     ),
   );
   // `profiles/` is keyed by no User: whose its sign-ins are cannot be told, so it goes.
-  yield* Effect.tryPromise(() =>
-    NodeFSP.rm(NodePath.join(config.stateDir, "server-browser", "profiles"), {
-      recursive: true,
-      force: true,
-    }),
-  ).pipe(
+  yield* Effect.tryPromise({
+    try: () =>
+      NodeFSP.rm(NodePath.join(config.stateDir, "server-browser", "profiles"), {
+        recursive: true,
+        force: true,
+      }),
+    catch: (cause) => new ServerBrowserProfilesCleanupError({ operation: "remove-shared", cause }),
+  }).pipe(
     Effect.catch((cause) =>
       Effect.logWarning("server preview could not remove the old shared profiles", { cause }),
     ),
@@ -3638,19 +3649,21 @@ const make = Effect.gen(function* () {
    * removed User, a Space they left, a folder named under another key, or one that does not say.
    */
   const reconcileProfiles = (userId?: string) =>
-    Effect.tryPromise(() =>
-      contexts.reconcile(
-        async (entry) => {
-          if (entry.owner === null) return false;
-          const place = profiles.place(entry.owner, "");
-          if (place.userFolder !== entry.userFolder || place.spaceFolder !== entry.spaceFolder) {
-            return false;
-          }
-          return runPromise(profiles.keeps(entry.owner));
-        },
-        userId === undefined ? undefined : profiles.userFolder(userId),
-      ),
-    ).pipe(Effect.withSpan("ServerBrowser.reconcileProfiles"));
+    Effect.tryPromise({
+      try: () =>
+        contexts.reconcile(
+          async (entry) => {
+            if (entry.owner === null) return false;
+            const place = profiles.place(entry.owner, "");
+            if (place.userFolder !== entry.userFolder || place.spaceFolder !== entry.spaceFolder) {
+              return false;
+            }
+            return runPromise(profiles.keeps(entry.owner));
+          },
+          userId === undefined ? undefined : profiles.userFolder(userId),
+        ),
+      catch: (cause) => new ServerBrowserProfilesCleanupError({ operation: "reconcile", cause }),
+    }).pipe(Effect.withSpan("ServerBrowser.reconcileProfiles"));
 
   /** Closes `userId`'s open tabs whose profile they may no longer use, throwaway ones included. */
   const closeTabsOutOfReach = (userId: string) =>
@@ -3664,9 +3677,11 @@ const make = Effect.gen(function* () {
 
   const sweepProfiles = Clock.currentTimeMillis.pipe(
     Effect.flatMap((now) =>
-      Effect.tryPromise(() =>
-        contexts.sweep({ now, maxIdleMs: PROFILE_MAX_IDLE_MS, maxBytes: PROFILE_MAX_BYTES }),
-      ),
+      Effect.tryPromise({
+        try: () =>
+          contexts.sweep({ now, maxIdleMs: PROFILE_MAX_IDLE_MS, maxBytes: PROFILE_MAX_BYTES }),
+        catch: (cause) => new ServerBrowserProfilesCleanupError({ operation: "sweep", cause }),
+      }),
     ),
     Effect.withSpan("ServerBrowser.sweepProfiles"),
   );

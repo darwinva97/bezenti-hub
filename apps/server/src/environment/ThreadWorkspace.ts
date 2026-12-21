@@ -498,7 +498,7 @@ export const make = Effect.gen(function* () {
     target: Target,
   ): Effect.Effect<SecretDelivery.SecretPlan | undefined, TerminalError> =>
     Option.isNone(secretDelivery)
-      ? Effect.succeed(undefined)
+      ? Effect.undefined
       : secretDelivery.value
           .plan({ threadId: ThreadId.make(threadId), actingUserId: caller.userId, target })
           .pipe(Effect.mapError(secretsUnavailable(threadId)));

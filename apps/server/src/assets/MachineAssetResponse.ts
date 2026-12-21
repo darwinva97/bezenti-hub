@@ -5,12 +5,12 @@
  */
 import type { UserId } from "@t3tools/contracts";
 import { hostPreviewMimeTypeFromExtension } from "@t3tools/shared/filePreview";
-import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import { HttpServerResponse } from "effect/http";
 import * as Mime from "effect/http/Mime";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import { maskedAssetResponse, SNIFF_BYTES } from "../vaults/maskAssets.ts";
@@ -38,9 +38,10 @@ const refused = (status: number, text: string) =>
 const notFound = () => refused(404, "Not Found");
 
 /** A window the machine answered with something else than the bytes it was asked for. */
-export class MachineAssetBrokenError extends Data.TaggedError("MachineAssetBrokenError")<{
-  readonly detail: string;
-}> {}
+export class MachineAssetBrokenError extends Schema.TaggedError<MachineAssetBrokenError>()(
+  "MachineAssetBrokenError",
+  { detail: Schema.String },
+) {}
 
 const sameIdentity = (
   left: MachineAssetInspection["identity"],

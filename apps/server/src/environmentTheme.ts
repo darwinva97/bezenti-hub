@@ -13,7 +13,7 @@ import {
   THEME_CSS_MAX_LENGTH,
 } from "@t3tools/contracts";
 import { fromJsonStringPretty } from "@t3tools/shared/schemaJson";
-import { themeCssLoadsRemoteFiles } from "@t3tools/shared/themeCss";
+import { themeCssProblem } from "@t3tools/shared/themeCss";
 import { BUILT_IN_THEME_IDS, UNPUBLISHABLE_THEME_IDS } from "@t3tools/shared/themePalettes";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -335,11 +335,14 @@ const make = Effect.gen(function* () {
         problem: "has no colors. Give canvas and accent, or at least one color role.",
       });
     }
-    if (file.css !== undefined && themeCssLoadsRemoteFiles(file.css)) {
+    // The Hub's own CSS rules (the same the web applies); comments are inert, so they may name anything.
+    const cssCode = file.css?.replace(/\/\*[\s\S]*?\*\//g, "");
+    const cssProblem =
+      cssCode === undefined || cssCode.trim() === "" ? null : themeCssProblem(cssCode);
+    if (cssProblem !== null) {
       return yield* new EnvironmentThemeRefusedError({
         themeId,
-        problem:
-          "has CSS that loads files. Remove @import, image-set(), and url() that is not data: or #id.",
+        problem: `has CSS that loads files or that a theme may not use. ${cssProblem}`,
       });
     }
     const contents = yield* encodeEnvironmentThemeFileJson(file).pipe(

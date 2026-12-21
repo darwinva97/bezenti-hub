@@ -66,6 +66,7 @@ const resolver = SecretResolver.SecretResolver.of({
       ),
     ),
   invalidate: () => Effect.void,
+  label: (provider) => Effect.succeed(provider),
 });
 
 const driver = ProviderDriverKind.make;

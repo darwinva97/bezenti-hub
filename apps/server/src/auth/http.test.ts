@@ -135,18 +135,8 @@ it.effect("sets the selected browser session cookies through the HTTP route", ()
           expect(devCookies).toContainEqual(
             expect.stringMatching(/^t3_session_[^=]*=;.*Max-Age=0/),
           );
+          // Over HTTPS only through a trusted proxy (the X-Forwarded-Proto test below).
           expect(devCookies.filter((cookie) => /;\s*Secure/i.test(cookie))).toEqual([]);
-          const httpsResponse = await environmentA.handler(
-            postJson(
-              "/api/auth/browser-session",
-              { credential: DEV_TOKEN },
-              { "x-forwarded-proto": "https" },
-            ),
-            requestContext,
-          );
-          const httpsCookies = httpsResponse.headers.getSetCookie();
-          expect(httpsCookies).toHaveLength(2);
-          for (const cookie of httpsCookies) expect(cookie).toMatch(/;\s*Secure/i);
           const devCookieHeader = devCookie?.split(";", 1)[0] ?? "";
           const environmentBSession = await environmentB.handler(
             new Request("http://127.0.0.1/api/auth/session", {
@@ -215,7 +205,7 @@ it.effect(
           }),
         ),
         (environment) =>
-          Effect.tryPromise(async () => {
+          Effect.promise(async () => {
             const signedIn = await environment.handler(
               postJson("/api/auth/browser-session", { credential: DEV_TOKEN }, https),
               requestContext,
@@ -430,7 +420,7 @@ it.effect("only a trusted proxy's X-Forwarded-Proto makes the session cookies Se
     return yield* Effect.acquireUseRelease(
       Effect.sync(() => HttpRouter.toWebHandler(layerRoutes, { disableLogger: true })),
       (environment) =>
-        Effect.tryPromise(async () => {
+        Effect.promise(async () => {
           const signIn = (peer: string) =>
             environment
               .handler(

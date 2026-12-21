@@ -825,7 +825,7 @@ export const layerWithOptions = (
         EnvironmentExecutor.EnvironmentExecutorRegistry,
       );
       const availableEnvironments: Effect.Effect<ReadonlyArray<EnvironmentId> | undefined> =
-        Option.isSome(environments) ? environments.value.list : Effect.succeed(undefined);
+        Option.isSome(environments) ? environments.value.list : Effect.undefined;
       if (Option.isSome(environments)) {
         const changes = yield* environments.value.changes;
         yield* PubSub.take(changes).pipe(

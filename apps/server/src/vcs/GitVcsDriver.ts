@@ -1023,8 +1023,9 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
       allowNonZeroExit: true,
     });
     const value = configured.exitCode === 0 ? configured.stdout.trim() : "";
-    const xdg = process.env.XDG_CONFIG_HOME;
-    const home = process.env.HOME ?? process.env.USERPROFILE;
+    const hostEnv = yield* HostProcess.Environment;
+    const xdg = hostEnv.XDG_CONFIG_HOME;
+    const home = hostEnv.HOME ?? hostEnv.USERPROFILE;
     const file =
       value.length > 0
         ? path.resolve(cwd, value)

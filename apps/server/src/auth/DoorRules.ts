@@ -61,6 +61,13 @@ const THREAD_READ = own(
   "SpaceVisibility.visibleThreadIds like getThreadProjection: hidden answers thread_not_found",
 );
 const GUEST = own("a guest link's own token, for its one Thread; never a session");
+/** Dictation on the Hub machine: whoever works Threads uses it; its settings are the Owner's. */
+const VOICE_USE = own(
+  "orchestration:operate (requireEnvironmentScope), as sending a message: transcribes the caller's own audio with the Hub's selected model or configured cloud key; no Space data, never a key in the answer",
+);
+const VOICE_SETTINGS = own(
+  "settings:write (requireEnvironmentScope), an Installation scope only the Owner's sessions keep: the Hub's speech models, acceleration and cloud keys (write-only); a linked folder also needs filesystem:read",
+);
 
 export const HTTP_ENDPOINT_RULES: Readonly<Record<string, DoorRule>> = {
   "appSignIn.approve": ACCOUNT,
@@ -191,6 +198,26 @@ export const HTTP_ENDPOINT_RULES: Readonly<Record<string, DoorRule>> = {
   "grants.give": GRANT_MAKES_ACTIVE,
   "grants.accept": GRANT_MAKES_ACTIVE,
   "grants.claimOffer": GRANT_MAKES_ACTIVE,
+  "voice.cancelModelDownload": VOICE_SETTINGS,
+  "voice.cloudKeys": own(
+    "orchestration:operate (requireEnvironmentScope): which cloud providers have a key, never the key",
+  ),
+  "voice.cloudModels": VOICE_USE,
+  "voice.downloadModel": VOICE_SETTINGS,
+  "voice.linkModels": VOICE_SETTINGS,
+  "voice.models": own(
+    "orchestration:operate (requireEnvironmentScope): the Hub's speech models; a linked model's host path only to filesystem:read",
+  ),
+  "voice.postProcess": VOICE_USE,
+  "voice.prepareModel": VOICE_USE,
+  "voice.removeModel": VOICE_SETTINGS,
+  "voice.selectModel": VOICE_SETTINGS,
+  "voice.setCloudKey": VOICE_SETTINGS,
+  "voice.status": VOICE_USE,
+  "voice.transcribe": VOICE_USE,
+  "voice.transcribeCloud": VOICE_USE,
+  "voice.updateAcceleration": VOICE_SETTINGS,
+  "voice.updateModelUnloadTimeout": VOICE_SETTINGS,
   "webhooks.webhookGet": WEBHOOK,
   "webhooks.webhookPatch": WEBHOOK,
   "webhooks.webhookPost": WEBHOOK,
@@ -259,6 +286,9 @@ export const RAW_ROUTE_RULES: Readonly<Record<string, DoorRule>> = {
   "http.ts: middleware": own("compression; answers nothing itself"),
   "server.ts: middleware": own("waits for startup; answers nothing itself"),
   'ws.ts: GET "/ws"': own("a session; every RPC by RPC_SPACE_ACCESS"),
+  "speech/stream.ts: GET SPEECH_STREAM_PATH": own(
+    "a media WebSocket ticket (authenticateWebSocketUpgrade) with orchestration:operate, as voice.transcribe: live transcription of the caller's own audio; no Space data",
+  ),
 };
 
 const OWN_THREAD = own(
@@ -349,6 +379,9 @@ export const MCP_TOOL_RULES: Readonly<Record<string, DoorRule>> = {
   list_space_tools: OWN_THREAD,
   request_secret: OWN_THREAD,
   run_scheduled_task_now: rpc(WS_METHODS.scheduledTasksRunNow),
+  send_to_user: own(
+    "the calling agent's own Thread (actsAsCaller), hidden from outside clients; echoes its input into that Thread, reads nothing",
+  ),
   schedule_task: TASK,
   t3_attachment_discard: rpc(WS_METHODS.attachmentsDelete),
   t3_attachment_prepare_upload: rpc(WS_METHODS.attachmentsCreateUploadUrl),
@@ -411,6 +444,8 @@ export const MCP_TOOL_RULES: Readonly<Record<string, DoorRule>> = {
   task_cancel: OWN_THREAD,
   task_status: OWN_THREAD,
   thread_history: OWN_THREAD,
+  // The calling agent's own session's deferred tools (requireThreadScope); no Space data.
+  tool_search: OWN_THREAD,
   unlink_pull_request: PULL_REQUEST_LINK,
   unlink_pull_requests: PULL_REQUEST_LINK,
   unwatch_pull_request: PULL_REQUEST_LINK,
@@ -491,6 +526,7 @@ export const AMBIENT_COOKIE_RULES: Readonly<Record<string, AmbientCookieRule>> =
     "a preview's own host: only that preview's host-only cookie, never a Hub cookie",
   ),
   "server.ts: middleware": none("waits for startup; reads no credential"),
+  "speech/stream.ts: GET SPEECH_STREAM_PATH": BY_ENVIRONMENT_AUTH,
   'ws.ts: GET "/ws"': BY_ENVIRONMENT_AUTH,
 };
 

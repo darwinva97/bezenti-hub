@@ -156,11 +156,15 @@ export const RPC_SPACE_ACCESS = {
   [ORCHESTRATION_V2_WS_METHODS.searchThreads]: "filtered",
   [ORCHESTRATION_V2_WS_METHODS.getOlderSettledThreads]: "filtered",
   [ORCHESTRATION_V2_WS_METHODS.getWorktreeThreadIds]: "filtered",
+  // Hidden ids are dropped before the read (`visibleThreadIdsOf`), as if they did not exist.
+  [ORCHESTRATION_V2_WS_METHODS.getThreadTitles]: "filtered",
+  [ORCHESTRATION_V2_WS_METHODS.getThreadLinkMetadata]: "filtered",
   // The family is also read through SpaceVisibility, so a fork elsewhere stays hidden.
   [ORCHESTRATION_V2_WS_METHODS.getThreadFamily]: "thread",
   [ORCHESTRATION_V2_WS_METHODS.getThreadProjection]: "thread",
   [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: "thread",
   [ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput]: "thread",
+  [ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion]: "thread",
   [ORCHESTRATION_V2_WS_METHODS.searchThread]: "thread",
   [ORCHESTRATION_V2_WS_METHODS.searchThreadStream]: "thread",
   [ORCHESTRATION_V2_WS_METHODS.getTurnItem]: "thread",
@@ -368,8 +372,10 @@ export const RPC_SPACE_ACCESS = {
   [WS_METHODS.pullRequestsSetLabels]: "workProject",
   // Git and other work on a folder with no Thread to place it: on the Hub's own disk.
   [WS_METHODS.subscribeVcsStatus]: "readDirectory",
+  [WS_METHODS.subscribeVcsBranch]: "readDirectory",
   [WS_METHODS.vcsPull]: "workDirectory",
   [WS_METHODS.vcsRefreshStatus]: "readDirectory",
+  [WS_METHODS.vcsRefreshBranch]: "readDirectory",
   [WS_METHODS.gitResolvePullRequest]: "readDirectory",
   [WS_METHODS.vcsListRefs]: "readDirectory",
   [WS_METHODS.vcsCreateWorktree]: "workDirectory",
@@ -409,6 +415,9 @@ export const RPC_SPACE_ACCESS = {
   [WS_METHODS.scheduledTasksGetWebhookDelivery]: TASK_BY_ID,
   [WS_METHODS.pullRequestsRoutingIdentity]: { unscoped: "a host's identity, no Project" },
   [WS_METHODS.pullRequestsSubscribeRefreshes]: { unscoped: "refresh signals, no Project data" },
+  [WS_METHODS.pullRequestsSubscribeLinkedThreadRefreshes]: {
+    unscoped: "refresh signals, no Thread or Project data",
+  },
   [WS_METHODS.sourceControlAppAccess]: SOURCE_CONTROL_ACCOUNT,
   [WS_METHODS.sourceControlStarred]: SOURCE_CONTROL_ACCOUNT,
   [WS_METHODS.serverDiscoverSourceControl]: SOURCE_CONTROL_ACCOUNT,

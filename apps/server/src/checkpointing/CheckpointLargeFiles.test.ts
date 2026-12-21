@@ -5,6 +5,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
 import { CheckpointRef, type VcsError } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -272,20 +273,22 @@ it.layer(layerTest)("checkpoints and large files", (it) => {
       yield* write(xdg, "git/ignore", "*.tmp\n");
       yield* write(xdg, "empty-gitconfig", "");
       yield* write(tmp, "scratch.tmp", "noise\n");
+      // The default HostProcess environment is the live process env, so git children see it.
+      const hostEnv = yield* HostProcess.Environment;
       const saved = {
-        XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME,
-        GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL,
+        XDG_CONFIG_HOME: hostEnv.XDG_CONFIG_HOME,
+        GIT_CONFIG_GLOBAL: hostEnv.GIT_CONFIG_GLOBAL,
       };
       yield* Effect.gen(function* () {
-        process.env.XDG_CONFIG_HOME = xdg;
-        process.env.GIT_CONFIG_GLOBAL = NodePath.join(xdg, "empty-gitconfig");
+        hostEnv.XDG_CONFIG_HOME = xdg;
+        hostEnv.GIT_CONFIG_GLOBAL = NodePath.join(xdg, "empty-gitconfig");
         yield* store.captureCheckpoint({ cwd: tmp, checkpointRef: ref("g0") });
       }).pipe(
         Effect.ensuring(
           Effect.sync(() => {
             for (const [key, value] of Object.entries(saved)) {
-              if (value === undefined) delete process.env[key];
-              else process.env[key] = value;
+              if (value === undefined) delete hostEnv[key];
+              else hostEnv[key] = value;
             }
           }),
         ),

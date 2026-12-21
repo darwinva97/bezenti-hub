@@ -18,7 +18,7 @@ const watched: Array<string> = [];
 vi.mock("../../provider/acp/AntigravityTurnOutcome.ts", () => ({
   watchAntigravityPromptOutcome: (profileDirectory: string) => {
     watched.push(profileDirectory);
-    return Effect.succeed(() => Effect.succeed(undefined));
+    return Effect.succeed(() => Effect.undefined);
   },
 }));
 

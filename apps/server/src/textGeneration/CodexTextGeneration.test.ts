@@ -844,6 +844,7 @@ it.effect(
                   Effect.succeed(instances.find((candidate) => candidate.instanceId === id)),
               }),
               ServerSettings.layerTest({}),
+              HubRunsAgents.layerRunsAgents,
               Layer.mock(TextGenerators.TextGenerators)({
                 runner: (id) =>
                   Effect.succeed(

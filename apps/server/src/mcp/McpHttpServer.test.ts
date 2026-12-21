@@ -1577,8 +1577,10 @@ it.effect("gives outside clients an upload URL on the origin their request reach
       if (!NetAddress.isInetAddress(address)) throw new Error("Expected a TCP test server");
       expect(new URL(direct.uploadUrl).origin).toBe(`http://127.0.0.1:${address.port}`);
 
+      // The Hub takes a forwarded scheme only from a trusted proxy, through the client-connection
+      // middleware this transport-only server does not run, so a bare header changes nothing.
       const proxied = yield* prepareUpload({ "x-forwarded-proto": "https" });
-      expect(new URL(proxied.uploadUrl).protocol).toBe("https:");
+      expect(new URL(proxied.uploadUrl).protocol).toBe("http:");
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

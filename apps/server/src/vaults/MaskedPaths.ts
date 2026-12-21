@@ -36,6 +36,7 @@ export const WS_DOOR_RULES: Record<string, DoorRule> = {
   "provider.auth.respond": none("the Owner's provider sign-in and install flows"),
   "provider.auth.cancel": none("the Owner's provider sign-in and install flows"),
   "provider.auth.logout": none("the Owner's provider sign-in and install flows"),
+  "provider.auth.removeMethod": none("the Owner's provider sign-in and install flows"),
   "provider.auth.subscribe": none("the Owner's provider sign-in and install flows"),
   "provider.install.start": none("the Owner's provider sign-in and install flows"),
   "provider.install.cancel": none("the Owner's provider sign-in and install flows"),
@@ -46,6 +47,9 @@ export const WS_DOOR_RULES: Record<string, DoorRule> = {
   "server.runStorageCleanup": none("the Hub's settings, providers and resource figures"),
   "server.getStorageCleanupReport": none("the Hub's settings, providers and resource figures"),
   "server.getDatabaseStorage": none("the Hub's settings, providers and resource figures"),
+  "server.reclaimDatabaseSpace": none("the Hub's settings, providers and resource figures"),
+  "server.checkSecretSource": none("whether a secret reference resolves, never its value"),
+  "server.listTextGeneratorModels": none("the Hub's settings, providers and resource figures"),
   "server.updateSettings": none("the Hub's settings, providers and resource figures"),
   "server.discoverSourceControl": none("the Hub's settings, providers and resource figures"),
   "server.searchAcpRegistry": none("the Hub's settings, providers and resource figures"),
@@ -183,6 +187,7 @@ export const WS_DOOR_RULES: Record<string, DoorRule> = {
   "pullRequests.invalidate": none("nothing"),
   "pullRequests.reportState": none("nothing"),
   "pullRequests.subscribeRefreshes": none("that something changed"),
+  "pullRequests.subscribeLinkedThreadRefreshes": none("that something changed"),
   "pullRequests.reviewerCandidates": none("people"),
   "pullRequests.requestReviewers": none("nothing"),
   "pullRequests.labelCandidates": none("labels"),
@@ -299,6 +304,8 @@ export const WS_DOOR_RULES: Record<string, DoorRule> = {
   "worktreeSetup.cancel": none("nothing"),
   "vcs.pull": masked("vaults/maskGitProgress.ts"),
   "vcs.refreshStatus": none("refs and status"),
+  "vcs.refreshBranch": none("refs and status"),
+  subscribeVcsBranch: none("refs and status"),
   "git.runStackedAction": masked("vaults/maskGitProgress.ts"),
   "git.resolvePullRequest": masked("vaults/maskGitProgress.ts"),
   "git.preparePullRequestThread": masked("vaults/maskGitProgress.ts"),
@@ -360,6 +367,8 @@ export const WS_DOOR_RULES: Record<string, DoorRule> = {
   "orchestration.searchThreadStream": HISTORY,
   "orchestration.getArchivedShellSnapshot": HISTORY,
   "orchestration.getThreadFamily": HISTORY,
+  "orchestration.getThreadTitles": HISTORY,
+  "orchestration.getThreadLinkMetadata": HISTORY,
   "orchestration.getWorktreeThreadIds": HISTORY,
   "orchestration.getOlderSettledThreads": HISTORY,
   "orchestration.getThreadProjection": HISTORY,
@@ -367,11 +376,31 @@ export const WS_DOOR_RULES: Record<string, DoorRule> = {
   "orchestration.subscribeShell": HISTORY,
   "orchestration.subscribeThread": HISTORY,
   "orchestration.subscribeCommandOutput": masked("vaults/heldText.ts"),
+  "orchestration.subscribePromptSuggestion": {
+    history: "a suggested next prompt, masked as ProviderSessionManager keeps it (never stored)",
+  },
 };
 
 /** HttpApi endpoints. */
 export const HTTP_DOOR_RULES: Record<string, DoorRule> = {
   "metadata.descriptor": none("the Hub's description"),
+  // Voice input: settings and models, and the text of what a User said (never process output).
+  "voice.cloudKeys": none("which speech providers have a key, never a key"),
+  "voice.setCloudKey": none("nothing"),
+  "voice.status": none("voice input settings and speech models"),
+  "voice.prepareModel": none("voice input settings and speech models"),
+  "voice.models": none("voice input settings and speech models"),
+  "voice.downloadModel": none("voice input settings and speech models"),
+  "voice.selectModel": none("voice input settings and speech models"),
+  "voice.cancelModelDownload": none("voice input settings and speech models"),
+  "voice.removeModel": none("voice input settings and speech models"),
+  "voice.linkModels": none("voice input settings and speech models"),
+  "voice.updateAcceleration": none("voice input settings and speech models"),
+  "voice.updateModelUnloadTimeout": none("voice input settings and speech models"),
+  "voice.cloudModels": none("voice input settings and speech models"),
+  "voice.transcribe": none("the text of what the User said"),
+  "voice.transcribeCloud": none("the text of what the User said"),
+  "voice.postProcess": none("the text of what the User said"),
   "auth.session": none("sessions and sign-in"),
   "auth.browserSession": none("sessions and sign-in"),
   "auth.token": none("sessions and sign-in"),
@@ -497,6 +526,7 @@ export const RAW_DOOR_RULES: Record<string, DoorRule> = {
   "device/DeviceHubProxy.ts: * `${DeviceService.DEVICE_HUB_ROUTE_PREFIX}/*`":
     none("device simulators"),
   'environments/JoinedHub.ts: GET "/health"': none("health"),
+  "speech/stream.ts: GET SPEECH_STREAM_PATH": none("the text of what the User said"),
   "environments/connectRoute.ts: GET ENVIRONMENT_CONNECT_PATH": {
     history: "the executor wire: each operation is in EXECUTOR_OPERATIONS",
   },
@@ -556,6 +586,8 @@ export const RAW_DOOR_RULES: Record<string, DoorRule> = {
 /** MCP tools: their answers go to the calling agent. */
 export const MCP_DOOR_RULES: Record<string, DoorRule> = {
   create_threads: none("the calling agent's own work; what it says next is an event (masked)"),
+  send_to_user: none("the calling agent's own work; what it says next is an event (masked)"),
+  tool_search: none("tool names and descriptions"),
   delegate_task: none("the calling agent's own work; what it says next is an event (masked)"),
   delete_scheduled_task: none(
     "the calling agent's own work; what it says next is an event (masked)",

@@ -246,7 +246,8 @@ const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function* <A, E,
         // Only the Hub's shell runs it. New threads still start at the
         // project's default mode, never at this ceiling by default.
         access: "full-access",
-        client: { deviceType: "bot" },
+        // Issued in this process and sent only to this machine's own server.
+        client: { deviceType: "bot", ipAddress: "127.0.0.1" },
       }),
       (session) =>
         environmentAuth.revokeSession(session.sessionId).pipe(Effect.ignore({ log: true })),

@@ -714,7 +714,10 @@ it.live("an app approval code approves only an app sign-in, at its own level", (
       );
       expect(browser.status).toBe(401);
       const exchanged = yield* auth
-        .exchangeBootstrapCredentialForAccessToken(code, undefined, { deviceType: "bot" })
+        .exchangeBootstrapCredentialForAccessToken(code, undefined, {
+          deviceType: "bot",
+          ipAddress: "127.0.0.1",
+        })
         .pipe(Effect.flip);
       expect(exchanged._tag).toBe("ServerAuthInvalidCredentialError");
       // Supervised and Auto share scopes, so only the code's own level may spend it.

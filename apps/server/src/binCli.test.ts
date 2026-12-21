@@ -2,15 +2,19 @@
 import * as NodeHttp from "node:http";
 import * as NodeURL from "node:url";
 
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
+import * as ServerConfig from "./config.ts";
 import { migrationManifest, runMigrations } from "./persistence/Migrations.ts";
 import {
   makePersistedServerRuntimeState,
@@ -32,6 +36,12 @@ it.live("keeps migration warnings out of JSON thread output", () =>
         VALUES (${futureId}, 'FutureMigration')
       `;
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: `${stateDir}/statev2.sqlite` })));
+    // The Hub started once before: its secret store and master key exist.
+    yield* Effect.flatMap(ServerSecretStore.ServerSecretStore, () => Effect.void).pipe(
+      Effect.provide(
+        ServerSecretStore.layer.pipe(Layer.provideMerge(ServerConfig.layerTest(root, root))),
+      ),
+    );
 
     const server = yield* Effect.acquireRelease(
       Effect.promise(async () => {
@@ -118,5 +128,5 @@ it.live("keeps migration warnings out of JSON thread output", () =>
     );
     assert.strictEqual(Number(exitCode), 0, stderr);
     assert.deepStrictEqual(JSON.parse(stdout), []);
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );

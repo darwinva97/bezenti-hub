@@ -3204,6 +3204,8 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
         };
 
         // A hook that prints the value: the real action, the real hook, its output masked.
+        // The fixture repository is copied from a template that may carry no hooks folder.
+        NodeFS.mkdirSync(NodePath.dirname(hook), { recursive: true });
         NodeFS.writeFileSync(hook, `#!/bin/sh\necho "checking ${value}"\n`, { mode: 0o755 });
         NodeFS.writeFileSync(NodePath.join(repoDir, "notes.md"), "first\n");
         yield* runStackedAction(

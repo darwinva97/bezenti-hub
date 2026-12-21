@@ -81,6 +81,7 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as EnvironmentExecutor from "../environment/EnvironmentExecutor.ts";
 import { ProviderSessionReleasedDuringStartError } from "./ProviderSessionReleasedDuringStart.ts";
 import * as SecretDelivery from "../vaults/SecretDelivery.ts";
+import * as SecretMasker from "../vaults/SecretMasker.ts";
 import * as SpaceTools from "../spaceTools/SpaceTools.ts";
 import * as AiGatewayActivity from "../ai/AiGatewayActivity.ts";
 import * as AiGatewaySessions from "../ai/AiGatewaySessions.ts";
@@ -602,6 +603,16 @@ export const layerWithOptions = (
       const promptSuggestionStore = yield* SubscriptionRef.make<
         ReadonlyMap<ThreadId, NonNullable<OrchestrationV2PromptSuggestion>>
       >(new Map());
+      // Spec 5 ticket 05: a suggestion is the model's text, so it is masked like the Thread's history.
+      // One whose Thread's values cannot be read is dropped, never shown raw.
+      const secretMasker = yield* Effect.serviceOption(SecretMasker.SecretMasker);
+      const maskPromptSuggestion = (threadId: ThreadId, text: string) =>
+        Option.isNone(secretMasker)
+          ? Effect.succeedSome(text)
+          : secretMasker.value.forThread(threadId).pipe(
+              Effect.map((masker) => Option.some(masker.mask(text))),
+              Effect.orElseSucceed(() => Option.none<string>()),
+            );
       const idAllocator = yield* IdAllocator.IdAllocatorV2;
       const providerEventIngestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
@@ -3061,19 +3072,21 @@ export const layerWithOptions = (
               return commandOutput.append(nativeEvent);
             }
             if (nativeEvent.type === "prompt_suggestion.updated") {
-              return SubscriptionRef.update(promptSuggestionStore, (current) => {
-                const next = new Map(current);
-                next.delete(nativeEvent.threadId);
-                next.set(nativeEvent.threadId, {
-                  runId: nativeEvent.runId,
-                  text: nativeEvent.text,
-                });
-                for (const threadId of next.keys()) {
-                  if (next.size <= MAX_PROMPT_SUGGESTIONS) break;
-                  next.delete(threadId);
-                }
-                return next;
-              });
+              return maskPromptSuggestion(nativeEvent.threadId, nativeEvent.text).pipe(
+                Effect.flatMap((text) =>
+                  SubscriptionRef.update(promptSuggestionStore, (current) => {
+                    const next = new Map(current);
+                    next.delete(nativeEvent.threadId);
+                    if (Option.isNone(text)) return next;
+                    next.set(nativeEvent.threadId, { runId: nativeEvent.runId, text: text.value });
+                    for (const threadId of next.keys()) {
+                      if (next.size <= MAX_PROMPT_SUGGESTIONS) break;
+                      next.delete(threadId);
+                    }
+                    return next;
+                  }),
+                ),
+              );
             }
             const tracked = retryStalls.track(nativeEvent);
             const event = tracked.event;

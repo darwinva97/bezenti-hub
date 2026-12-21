@@ -9650,7 +9650,8 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         .pipe(Effect.withTracer(tracer));
       assert.deepEqual(snapshot.threads.map((thread) => thread.id).sort(), targetIds.toSorted());
       assert.isEmpty(snapshot.archivedThreads);
-      for (const thread of snapshot.threads) assert.equal(thread.visibleItemCount, 2);
+      // A deleted root still counts toward what its retained forks inherit.
+      for (const thread of snapshot.threads) assert.equal(thread.visibleItemCount, 3);
       const shellRowReads = statements.filter((statement) =>
         statement.includes("AS forked_from_run_source_thread_id"),
       ).length;

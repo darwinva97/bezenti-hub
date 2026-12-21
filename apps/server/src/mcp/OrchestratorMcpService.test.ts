@@ -3482,7 +3482,7 @@ describe("OrchestratorMcpService provider resolution", () => {
     );
 
     it.effect(
-      "lists, for a User, only tasks of Projects they see, and the webhook of their own",
+      "lists, for a User, only tasks of Projects they see, and no webhook URL, even their own",
       () =>
         Effect.gen(function* () {
           const upserted = yield* Ref.make(0);
@@ -3527,7 +3527,8 @@ describe("OrchestratorMcpService provider resolution", () => {
             listed.tasks.map((listedTask) => [listedTask.scheduledTaskId, listedTask.webhookUrl]),
             [
               ["scheduled-task:owners", undefined],
-              ["scheduled-task:graces", "https://t3.example/hooks/secret"],
+              // Only creation returns the URL, which starts runs; a list never does.
+              ["scheduled-task:graces", undefined],
             ],
           );
         }),

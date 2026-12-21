@@ -2690,10 +2690,10 @@ export const layer = Layer.effect(EnvironmentAuth, make).pipe(
 );
 
 // Commands beside the Hub (`t3 ...`): the store opens read-only while a Hub runs, and the CLI
-// database layer never migrates a running server's database.
-const layerStorage = Layer.mergeAll(
-  ServerSecretStore.layerClient,
-  SqlitePersistence.layerCliConfig,
+// database layer never migrates a running server's database. Built one after the other: both may
+// take the T3 home's ownership lock for a moment, and in parallel each would find the other's.
+const layerStorage = ServerSecretStore.layerClient.pipe(
+  Layer.provideMerge(SqlitePersistence.layerCliConfig),
 );
 
 export const layerRuntime = layer.pipe(

@@ -169,9 +169,6 @@ const olderBootServiceHome = Effect.fn("olderBootServiceHome")(
   Effect.orElseSucceed(() => undefined),
 );
 
-/** State directories whose ownership lock this process holds, with how many holders. */
-const ownedInThisProcess = new Map<string, number>();
-
 const ownershipLockPath = (stateDir: string) => NodePath.join(stateDir, "server-owner.sqlite");
 
 /**
@@ -214,8 +211,6 @@ const openOwnershipLock = (stateDir: string) =>
 export const holdServerOwnershipLock = Effect.fn("holdServerOwnershipLock")(function* (
   statePath: string,
 ) {
-  // This process owns it already (a CLI whose secret store took ownership to create the key).
-  if ((ownedInThisProcess.get(NodePath.dirname(statePath)) ?? 0) > 0) return;
   yield* Effect.acquireRelease(openOwnershipLock(NodePath.dirname(statePath)), ({ db }) =>
     Effect.sync(() => db.close()),
   );
@@ -231,31 +226,16 @@ export const acquireServerOwnership = Effect.fn("acquireServerOwnership")(functi
     .uuidV4()
     .pipe(Effect.mapError((cause) => new ServerOwnershipError({ stateDir, cause })));
   const lockPath = ownershipLockPath(stateDir);
-  const lock = yield* Effect.acquireRelease(
-    openOwnershipLock(stateDir).pipe(
-      Effect.tap(() =>
-        Effect.sync(() =>
-          ownedInThisProcess.set(stateDir, (ownedInThisProcess.get(stateDir) ?? 0) + 1),
-        ),
+  const lock = yield* Effect.acquireRelease(openOwnershipLock(stateDir), ({ db }) =>
+    readPersistedServerRuntimeState(statePath).pipe(
+      Effect.flatMap((state) =>
+        Option.isSome(state) && state.value.ownerId === ownerId
+          ? clearPersistedServerRuntimeState(statePath)
+          : Effect.void,
       ),
+      Effect.ignore({ log: true }),
+      Effect.ensuring(Effect.sync(() => db.close())),
     ),
-    ({ db }) =>
-      readPersistedServerRuntimeState(statePath).pipe(
-        Effect.flatMap((state) =>
-          Option.isSome(state) && state.value.ownerId === ownerId
-            ? clearPersistedServerRuntimeState(statePath)
-            : Effect.void,
-        ),
-        Effect.ignore({ log: true }),
-        Effect.ensuring(
-          Effect.sync(() => {
-            const holders = (ownedInThisProcess.get(stateDir) ?? 1) - 1;
-            if (holders > 0) ownedInThisProcess.set(stateDir, holders);
-            else ownedInThisProcess.delete(stateDir);
-            db.close();
-          }),
-        ),
-      ),
   );
 
   const previous = yield* readPersistedServerRuntimeState(statePath).pipe(

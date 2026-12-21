@@ -30,6 +30,7 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
+import * as EnvironmentExecutor from "../environment/EnvironmentExecutor.ts";
 import {
   CLAUDE_PROVIDER,
   CLAUDE_QUERY_ENDED_BEFORE_TURN_DETAIL,
@@ -202,6 +203,10 @@ export const layer: Layer.Layer<
     const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
     const restoreMissingWorktree = yield* makeRestoreMissingWorktree;
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
+    // Absent on hosts without Environments (orchestration-only tests).
+    const environments = yield* Effect.serviceOption(
+      EnvironmentExecutor.EnvironmentExecutorRegistry,
+    );
 
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
     const makeRunControls = (input: {
@@ -789,11 +794,19 @@ export const layer: Layer.Layer<
         if (!repaired.committed) return;
       }
       // Opening a session does not prompt the provider, so the workspace is still unchanged.
-      const baseline = yield* runExecution.forkBaseline({
-        appThread: projection.thread,
-        run,
-        checkpointScope,
-      });
+      // A joined machine makes the Thread's checkout as its session opens: there the run takes
+      // its baseline once the session is open (startRootRun does, given none forked here).
+      const checkoutOpensWithSession =
+        Option.isSome(environments) &&
+        (yield* environments.value.activeEnvironment(projection.thread.id)) !==
+          environments.value.hubMachineEnvironmentId;
+      const baseline = checkoutOpensWithSession
+        ? undefined
+        : yield* runExecution.forkBaseline({
+            appThread: projection.thread,
+            run,
+            checkpointScope,
+          });
       const sessionResult = yield* Effect.result(
         providerSessions.open({
           threadId: projection.thread.id,
@@ -1915,7 +1928,7 @@ export const layer: Layer.Layer<
         providerThread: runningProviderThread,
         attempt: runningAttempt,
         attemptId: attempt.id,
-        baseline,
+        ...(baseline === undefined ? {} : { baseline }),
         loadInheritedBackgroundTurnItems: runControls.loadInheritedBackgroundTurnItems,
         relatedThreadIds: routableSubagents.flatMap((subagent) =>
           subagent.childThreadId === null ? [] : [subagent.childThreadId],

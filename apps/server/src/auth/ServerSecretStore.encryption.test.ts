@@ -320,11 +320,11 @@ it.layer(platform)("ServerSecretStore encryption", (it) => {
           values.get("value-1"),
         ).pipe(Effect.provide(storeAt(baseDir)));
         assert.equal(decoder.decode(Option.getOrThrow(read)), "VALUE-VAULT");
-        // The store's own names never reach that folder.
+        // The store's own names never reach that folder: a separator is refused.
         const refused = yield* Effect.flip(
           withStore(baseDir, (store) => store.get("vault-values/value-1")),
         );
-        assert.equal(refused._tag, "SecretStoreDecodeError");
+        assert.equal(refused._tag, "SecretStoreNameError");
       }),
     );
 

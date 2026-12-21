@@ -1778,17 +1778,21 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
           });
         // Turn 1 kept the scope's index, so no read-tree or ls-files rebuilds it. diff-tree
         // lists where it differs from HEAD, cat-file checks its blobs survived gc, and the
-        // second diff-tree checks no .gitattributes changed under it.
+        // second diff-tree checks no .gitattributes changed under it. Hub: the config and
+        // ls-files reads are its checkpoint exclusions (large and ignored files).
         const snapshot = [
           "rev-parse",
           "log",
           "config",
           "diff-tree",
           "cat-file",
+          "config",
+          "ls-files",
           "add",
           "write-tree",
           "diff-tree",
           "log",
+          "ls-files",
           "commit-tree",
           "update-ref",
         ];

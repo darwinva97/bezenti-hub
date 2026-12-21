@@ -478,8 +478,12 @@ export const layer: Layer.Layer<
      * from before folders got git gets its repository here, where the Thread runs.
      */
     const ensureCheckpointable = Effect.fn("CheckpointService.ensureCheckpointable")(
-      function* (scope: OrchestrationV2CheckpointScope) {
-        const repository = yield* probeRepository(scope);
+      function* (
+        scope: OrchestrationV2CheckpointScope,
+        // The caller's own probe already found no repository: Git is not asked twice.
+        probed?: "missing",
+      ) {
+        const repository = probed ?? (yield* probeRepository(scope));
         if (repository !== "missing") return repository;
         if (Option.isNone(hubRepositories) || Option.isNone(hubRepository)) return repository;
         const scratch = yield* hubRepositories.value.threads.scratchWorkspaceOf(scope.threadId);
@@ -489,7 +493,7 @@ export const layer: Layer.Layer<
         yield* hubRepository.value.ensureScratch(scope.cwd);
         return yield* probeRepository(scope);
       },
-      (effect, scope) =>
+      (effect, scope, _probed?: "missing") =>
         effect.pipe(
           Effect.catchCause((cause) =>
             Effect.logWarning("Could not give a Thread's folder its git repository", {
@@ -530,7 +534,7 @@ export const layer: Layer.Layer<
         Effect.gen(function* () {
           if (
             !(yield* checkpointStore.isGitRepository(input.scope.cwd)) &&
-            (yield* ensureCheckpointable(input.scope)) !== "repository"
+            (yield* ensureCheckpointable(input.scope, "missing")) !== "repository"
           ) {
             return;
           }

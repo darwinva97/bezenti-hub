@@ -443,7 +443,8 @@ effectIt.effect("tells the client why transcript cleanup failed", () =>
     const { handler, dispose } = HttpRouter.toWebHandler(
       HttpApiBuilder.layer(HttpApi.make("environment").add(EnvironmentVoiceHttpApi)).pipe(
         Layer.provide(speechHttpApiLayer),
-        Layer.provide(principal(AuthOrchestrationOperateScope)),
+        // Hub: transcript cleanup is the Owner's (settings:write).
+        Layer.provide(principal(AuthOrchestrationOperateScope, AuthSettingsWriteScope)),
         Layer.provide(Layer.mock(SpeechService.SpeechService)({})),
         Layer.provide(failingCleanup),
         // Cleanup makes a real temporary directory; the HTTP services only carry a no-op filesystem.

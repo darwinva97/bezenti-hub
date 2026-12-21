@@ -801,11 +801,11 @@ it.effect(
       yield* Layer.build(Vaults.layer.pipe(Layer.provide(Layer.succeedContext(server.services))));
       assert.lengthOf(valueFiles(), 1);
       assert.isTrue((yield* store.get("value-not-a-vault-one"))._tag === "Some");
-      // No name of the store's own reaches the Vault values' folder.
+      // No name of the store's own reaches the Vault values' folder: a separator is refused.
       assert.equal(
         (yield* Effect.flip(store.get(`vault-values/${valueFiles()[0]!.replace(".sealed", "")}`)))
           ._tag,
-        "SecretStoreDecodeError",
+        "SecretStoreNameError",
       );
     }),
 );

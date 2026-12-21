@@ -15,7 +15,9 @@ import { Command } from "effect/cli";
 import { FetchHttpClient } from "effect/http";
 import { vi } from "vite-plus/test";
 
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { cli } from "../binCli.ts";
+import * as ServerConfig from "../config.ts";
 import {
   makePersistedServerRuntimeState,
   persistServerRuntimeState,
@@ -79,6 +81,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("CLI deferred imp
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-deferred-project-" });
       const baseDir = NodePath.join(root, "state");
       const runtimeStatePath = NodePath.join(baseDir, "userdata", "server-runtime.json");
+      // Hub: the server started once before, so its secret store and master key exist.
+      yield* Effect.flatMap(ServerSecretStore.ServerSecretStore, () => Effect.void).pipe(
+        Effect.provide(
+          ServerSecretStore.layer.pipe(
+            Layer.provideMerge(ServerConfig.layerTest(process.cwd(), baseDir)),
+          ),
+        ),
+      );
       yield* persistServerRuntimeState({
         path: runtimeStatePath,
         // An owner id skips the legacy liveness probe, so only the free lock decides.

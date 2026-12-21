@@ -528,8 +528,6 @@ describe("resolveListedAncestorThreadRef", () => {
     id: ThreadId.make(id),
     environmentId: environment,
     lineage: { rootThreadId: ThreadId.make(id), parentThreadId: null, relationshipToParent: null },
-    archivedAt: null,
-    delegatedFrom: null,
     ...overrides,
   });
   const subagentOf = (id: string, parentId: ThreadId, environment = environmentId) =>
@@ -565,16 +563,5 @@ describe("resolveListedAncestorThreadRef", () => {
     const loopA = subagentOf("thread-loop-a", ThreadId.make("thread-loop-b"));
     const loopB = subagentOf("thread-loop-b", loopA.id);
     expect(rowOf(loopA.id, environmentId, [loopA, loopB])).toEqual(ref(environmentId, loopA.id));
-  });
-
-  it("maps an open task a linked environment delegated to its listed parent", () => {
-    const parent = listed("thread-parent", remoteEnvironmentId);
-    const task = listed("thread-task", environmentId, {
-      delegatedFrom: { environmentId: remoteEnvironmentId, threadId: parent.id, title: "Parent" },
-    });
-
-    expect(rowOf(task.id, environmentId, [parent, task])).toEqual(
-      ref(remoteEnvironmentId, parent.id),
-    );
   });
 });

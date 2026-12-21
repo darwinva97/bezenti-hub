@@ -107,7 +107,10 @@ interface ShellSubscription {
 }
 
 function shellIdentity(
-  environment: Pick<ExecutionEnvironmentDescriptor, "serverVersion" | "databaseMigration">,
+  // Servers that publish their migration head send `databaseMigration`; others reload by version only.
+  environment: Pick<ExecutionEnvironmentDescriptor, "serverVersion"> & {
+    readonly databaseMigration?: number;
+  },
   flags: { readonly shellThreadFamilies?: boolean; readonly shellOlderSettled?: boolean },
 ): ShellOriginIdentity {
   const omitIdleSubagents = flags.shellThreadFamilies === true;

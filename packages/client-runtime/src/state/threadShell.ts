@@ -60,15 +60,12 @@ export function isShownUnderParent(lineage: OrchestrationV2ThreadShell["lineage"
   return !isListedThreadLineage(lineage);
 }
 
-// Subagents, side chats and tasks delegated from a listed parent have no list row,
-// so an open one is represented by its nearest listed ancestor. A broken chain
-// (missing or archived parent, cycle) resolves to the thread itself, which then matches no row.
+// Subagents and side chats have no list row, so an open one is represented by its nearest
+// listed ancestor. A broken chain (missing parent, cycle) resolves to the thread itself, which
+// then matches no row.
 export function resolveListedAncestorThreadRef(
   ref: ScopedThreadRef,
-  threads: readonly Pick<
-    EnvironmentThreadShell,
-    "id" | "environmentId" | "lineage" | "delegatedFrom" | "archivedAt"
-  >[],
+  threads: readonly Pick<EnvironmentThreadShell, "id" | "environmentId" | "lineage">[],
 ): ScopedThreadRef {
   const findThread = (target: ScopedThreadRef) =>
     threads.find(
@@ -78,23 +75,11 @@ export function resolveListedAncestorThreadRef(
   let current = ref;
   let thread = findThread(current);
   while (thread !== undefined) {
-    let parent: ScopedThreadRef;
-    if (!isListedThreadLineage(thread.lineage)) {
-      if (thread.lineage.parentThreadId === null) return ref;
-      parent = { environmentId: thread.environmentId, threadId: thread.lineage.parentThreadId };
-    } else if (thread.delegatedFrom != null) {
-      parent = {
-        environmentId: thread.delegatedFrom.environmentId,
-        threadId: thread.delegatedFrom.threadId,
-      };
-      // Mirrors delegatedUnderParent: a task whose parent is not listed keeps its own row.
-      if (findThread(parent)?.archivedAt !== null) return current;
-    } else {
-      return current;
-    }
+    if (isListedThreadLineage(thread.lineage)) return current;
+    if (thread.lineage.parentThreadId === null) return ref;
     if (visited.has(threadKey(current))) return ref;
     visited.add(threadKey(current));
-    current = parent;
+    current = { environmentId: thread.environmentId, threadId: thread.lineage.parentThreadId };
     thread = findThread(current);
   }
   return ref;

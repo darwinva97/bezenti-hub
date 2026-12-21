@@ -217,7 +217,7 @@ export const aiGatewayProcessOf = (
   input: Pick<ProviderAdapterV2OpenSessionInput, "aiGateway" | "providerSessionId">,
 ): Effect.Effect<AiGatewayProcess | undefined, ProviderAdapterOpenSessionError> => {
   const gateway = input.aiGateway;
-  if (gateway === undefined) return Effect.succeed(undefined);
+  if (gateway === undefined) return Effect.undefined;
   if (gateway.baseUrl === undefined || gateway.home === undefined) {
     return Effect.fail(
       new ProviderAdapterOpenSessionError({

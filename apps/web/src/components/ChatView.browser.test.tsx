@@ -366,7 +366,9 @@ it("retains each thread's diff selection when returning from another thread or S
   });
 
   await act(() => useDiffPanelStore.getState().selectTurn(aRef, a.runs[0]!.id));
-  await act(() => router.navigate({ to: "/settings/general" }));
+  await act(() =>
+    router.navigate({ to: "/settings/user/$section", params: { section: "general" } }),
+  );
   await expect
     .element(page.getByRole("heading", { name: "Time format", exact: true }))
     .toBeVisible();

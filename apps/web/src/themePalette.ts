@@ -31,7 +31,7 @@ import {
 
 import { appAtomRegistry, subscribeAtomChanges } from "./rpc/atomRegistry";
 import { applyThemeBackground } from "./themeBackground";
-import { applyThemeCss } from "./themeCss";
+import { showThemeCss } from "./themeCss";
 import { themeServerEnvironmentThemesAtom } from "./state/server";
 
 export { EMBER_THEME, GROVE_THEME, IRIS_THEME, OCEAN_THEME, T3_CHAT_THEME, THEME_COLOR_ROLES };
@@ -1699,7 +1699,8 @@ export function applyThemeColorPreview(
     if (isThemeColor(value)) root.style.setProperty(APP_THEME_VARIABLES[role], value);
   }
   applyContextChipVariables(root, colors);
-  applyThemeCss(css);
+  // The draft.s CSS goes through the same checks as a saved theme.s.
+  showThemeCss(css ?? null);
   setThemePreviewAppearance(appearance);
 }
 
@@ -1711,7 +1712,6 @@ export function applyThemePalette(theme: ThemePreference, appearance?: ThemeAppe
 
   setThemePreviewAppearance(null);
   const palette = getThemeDefinition(theme);
-  applyThemeCss(palette?.css);
   applyThemeBackground(palette?.id);
 
   if (palette) {

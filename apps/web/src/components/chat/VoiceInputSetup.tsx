@@ -85,7 +85,7 @@ export function VoiceInputSetup(props: {
     model?.downloaded === undefined ? null : Math.round((model.downloaded / model.size) * 100);
   const openSettings = (hash: string) => {
     props.onOpenChange(false);
-    void navigate({ to: "/settings/voice", hash });
+    void navigate({ to: "/settings/user/$section", params: { section: "voice" }, hash });
   };
 
   const destination = environment?.label ?? "your transcription environment";

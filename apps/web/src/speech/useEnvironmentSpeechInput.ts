@@ -454,7 +454,11 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     if (latestRef.current.input.disabled || (setup.open && setup.downloading)) return;
     if (!grantId) {
       if (destination.offerFirstRunSetup && latestRef.current.input.offerSetup !== false)
-        await navigate({ to: "/settings/voice", hash: "voice-transcription-destination" });
+        await navigate({
+          to: "/settings/user/$section",
+          params: { section: "voice" },
+          hash: "voice-transcription-destination",
+        });
       return;
     }
     const request = ++startRequestRef.current;

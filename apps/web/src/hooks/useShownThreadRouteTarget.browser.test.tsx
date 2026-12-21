@@ -61,7 +61,9 @@ describe("useShownThreadRouteTarget", () => {
     const shown = screen.getByRole("status");
     await expect.element(shown).toHaveTextContent("thread-a");
 
-    await act(() => router.navigate({ to: "/settings/general" }));
+    await act(() =>
+      router.navigate({ to: "/settings/user/$section", params: { section: "general" } }),
+    );
     await expect.element(shown).toHaveTextContent("thread-a");
 
     await act(() => router.navigate({ to: "/usage" }));
@@ -73,7 +75,9 @@ describe("useShownThreadRouteTarget", () => {
     await act(() => router.navigate({ to: "/new" }));
     await expect.element(shown).toHaveTextContent("none");
 
-    await act(() => router.navigate({ to: "/settings/general" }));
+    await act(() =>
+      router.navigate({ to: "/settings/user/$section", params: { section: "general" } }),
+    );
     await expect.element(shown).toHaveTextContent("none");
   });
 
@@ -81,7 +85,7 @@ describe("useShownThreadRouteTarget", () => {
     const router = createAppRouter("/env-1/thread-a");
     await router.load();
     using _tracking = { [Symbol.dispose]: startMainAppLocationTracking(router) };
-    await router.navigate({ to: "/settings/general" });
+    await router.navigate({ to: "/settings/user/$section", params: { section: "general" } });
 
     // The hook reads thread params and modal paths from real routes, which the default router lacks.
     await using screen = await render(<RouterProvider router={router} />, { router: false });

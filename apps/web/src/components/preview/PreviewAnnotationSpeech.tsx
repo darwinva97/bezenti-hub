@@ -153,7 +153,7 @@ export function PreviewAnnotationSpeech({
               break;
             case "settings":
               value.cancel();
-              void navigate({ to: "/settings/voice" });
+              void navigate({ to: "/settings/user/$section", params: { section: "voice" } });
               break;
             case "skip":
               value.skipPostProcessing();

@@ -109,8 +109,8 @@ export function revealSideChatCitation(
     .openSideChat(scopeThreadRef(citation.environmentId, parentThreadId), citation.threadId);
   if (routeThreadRef.threadId === parentThreadId) return;
   return router.navigate({
-    to: "/$environmentId/$threadId",
-    params: { environmentId: citation.environmentId, threadId: parentThreadId },
+    to: "/$threadId",
+    params: { threadId: parentThreadId },
     hash: true,
     state: (state) => ({ ...state, assistantCitationActivation: activation }),
     replace: true,

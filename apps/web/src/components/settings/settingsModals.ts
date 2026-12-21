@@ -17,11 +17,12 @@ import {
   KeyboardIcon,
   LockKeyholeIcon,
   MessageSquareTextIcon,
+  MicIcon,
   PaletteIcon,
   ServerIcon,
   Settings2Icon,
   ShieldCheckIcon,
-  SparklesIcon,
+  GaugeIcon,
   UserIcon,
   UserPlusIcon,
   UsersIcon,
@@ -99,6 +100,9 @@ const AppearanceSection = lazySection(() =>
 );
 const KeybindingsSection = lazySection(() =>
   import("./KeybindingsSettings").then((module) => ({ default: module.KeybindingsSettingsPanel })),
+);
+const VoiceSection = lazySection(() =>
+  import("./VoiceSettingsPanel").then((module) => ({ default: module.VoiceSettingsPanel })),
 );
 const SnapShotSection = lazySection(() =>
   import("./SnapShotSettings").then((module) => ({ default: module.SnapShotSettings })),
@@ -263,6 +267,7 @@ export const SETTINGS_MODAL_SECTIONS: Readonly<
       hubWide: true,
       group: 1,
     },
+    { id: "voice", label: "Voice", icon: MicIcon, component: VoiceSection, group: 1 },
     {
       id: "snap-shot",
       label: "SnapShots",
@@ -286,7 +291,7 @@ export const SETTINGS_MODAL_SECTIONS: Readonly<
       group: 2,
     },
     reserved("grants-given", "Grants given", KeyRoundIcon, 2),
-    reserved("plan", "Plan & usage", SparklesIcon, 2),
+    reserved("plan", "Plan & usage", GaugeIcon, 2),
     { id: "about", label: "About", icon: InfoIcon, component: AboutSection, group: 3 },
   ],
   space: [
@@ -464,7 +469,7 @@ export const SETTINGS_MODAL_SECTIONS: Readonly<
       component: PlatformKeycloakSection,
       group: 2,
     },
-    reserved("plans", "Plans", SparklesIcon, 2),
+    reserved("plans", "Plans", GaugeIcon, 2),
     reserved("terms", "Terms", ScrollTextIcon, 2),
     {
       id: "labs",
@@ -596,6 +601,7 @@ export const OLD_SETTINGS_PATHS: Readonly<Record<string, string>> = {
   "/settings/chat": "/settings/user/chat",
   "/settings/diffs": "/settings/user/diffs",
   "/settings/keybindings": "/settings/user/keybindings",
+  "/settings/voice": "/settings/user/voice",
   "/settings/snap-shot": "/settings/user/snap-shot",
   "/settings/about": "/settings/user/about",
   "/settings/open-source-licenses": "/settings/user/about/licenses",

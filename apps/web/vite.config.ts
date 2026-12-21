@@ -259,7 +259,7 @@ function bootstrapTitlePlugin(): Plugin {
     },
     transformIndexHtml(html) {
       const stageLabel = resolveWebAppStageLabel({
-        hostedAppChannel: configuredHostedAppChannel,
+        hostedAppChannel: null,
         development,
       });
       const title = formatAppDisplayName({ baseName: "T3 Code", stageLabel });

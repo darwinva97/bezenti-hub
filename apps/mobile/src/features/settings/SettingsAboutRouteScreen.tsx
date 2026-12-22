@@ -17,7 +17,7 @@ export function SettingsAboutRouteScreen() {
   const insets = useSafeAreaInsets();
 
   return (
-    <SettingsScreen title={gt("About")}>
+    <SettingsScreen title={gt`About`}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         showsVerticalScrollIndicator={false}
@@ -43,20 +43,16 @@ function AppSettingsSection() {
   const versionLabel = variantLabel ? `${versionWithBuild} · ${variantLabel}` : versionWithBuild;
 
   return (
-    <SettingsSection title={gt("App", { $context: "settings section about this mobile app" })}>
-      <SettingsRow
-        icon="internaldrive"
-        label={gt("Client Storage")}
-        target="SettingsClientStorage"
-      />
-      <SettingsRow icon="stethoscope" label={gt("Diagnostics")} target="SettingsDiagnostics" />
+    <SettingsSection title={gt({ context: "settings section about this mobile app" })`App`}>
+      <SettingsRow icon="internaldrive" label={gt`Client Storage`} target="SettingsClientStorage" />
+      <SettingsRow icon="stethoscope" label={gt`Diagnostics`} target="SettingsDiagnostics" />
       <SettingsRow
         icon="doc.on.doc"
-        label={gt("Open source licenses")}
+        label={gt`Open source licenses`}
         target="SettingsOpenSourceLicenses"
       />
       {LEGAL_URL === null ? null : (
-        <SettingsRow icon="doc.text" label={gt("Legal")} fullScreenTarget="SettingsLegal" />
+        <SettingsRow icon="doc.text" label={gt`Legal`} fullScreenTarget="SettingsLegal" />
       )}
       <View className="flex-row items-center gap-4 p-4">
         <SymbolView

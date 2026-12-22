@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- a fake procRoot on disk, read as /proc would be.
+// oxlint-disable effecttsgo/node-builtin-import -- a fake procRoot on disk, read as /proc would be.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

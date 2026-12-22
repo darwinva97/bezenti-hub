@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the gateway's files, processes and listening sockets, checked from outside.
+// oxlint-disable effecttsgo/node-builtin-import -- the gateway's files, processes and listening sockets, checked from outside.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

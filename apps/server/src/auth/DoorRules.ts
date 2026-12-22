@@ -69,6 +69,9 @@ const VOICE_USE = own(
 const VOICE_OWNER = own(
   "settings:write (requireEnvironmentScope), an Installation scope only the Owner's sessions keep: spends the Hub's cloud speech key or its text-generation account on the caller's own audio or transcript; never a key in the answer",
 );
+const VOICE_LOCAL_OR_OWNER = own(
+  "orchestration:operate (requireEnvironmentScope) for a model on the Hub machine; a cloud one, which the Hub's key pays for, also settings:write, which only the Owner's sessions keep",
+);
 const VOICE_SETTINGS = own(
   "settings:write (requireEnvironmentScope), an Installation scope only the Owner's sessions keep: the Hub's speech models, acceleration and cloud keys (write-only); a linked folder also needs filesystem:read",
 );
@@ -175,6 +178,8 @@ export const HTTP_ENDPOINT_RULES: Readonly<Record<string, DoorRule>> = {
   "orchestration.threadHistoryPage": THREAD_READ,
   "orchestration.threadSnapshot": THREAD_READ,
   "orchestration.threadTranscript": THREAD_READ,
+  // ThreadBrowser.open goes through ThreadWorkspace.previewOpen: the socket's address rules.
+  "preview.open": rpc(WS_METHODS.previewOpen),
   "projects.move": rpc(WS_METHODS.projectsMutate),
   "projects.movePlan": rpc(WS_METHODS.projectsMutate),
   "projects.mutate": rpc(WS_METHODS.projectsMutate),
@@ -207,23 +212,39 @@ export const HTTP_ENDPOINT_RULES: Readonly<Record<string, DoorRule>> = {
   "grants.accept": GRANT_MAKES_ACTIVE,
   "grants.claimOffer": GRANT_MAKES_ACTIVE,
   "voice.cancelModelDownload": VOICE_SETTINGS,
+  "voice.cancelSynthesisModel": VOICE_SETTINGS,
   "voice.cloudKeys": own(
     "orchestration:operate (requireEnvironmentScope): which cloud providers have a key, never the key",
   ),
   "voice.cloudModels": VOICE_USE,
   "voice.downloadModel": VOICE_SETTINGS,
+  "voice.downloadSynthesisModel": VOICE_SETTINGS,
+  "voice.finishOpenRouterSignIn": VOICE_SETTINGS,
   "voice.linkModels": VOICE_SETTINGS,
+  "voice.linkSynthesisModels": VOICE_SETTINGS,
   "voice.models": own(
     "orchestration:operate (requireEnvironmentScope): the Hub's speech models; a linked model's host path only to filesystem:read",
   ),
+  "voice.openRouterCallback": own(
+    "public: only the sign-in its single-use `state` names (10 minutes), which an Owner's session started; answers a page, never the key",
+  ),
+  "voice.openRouterSignInStatus": VOICE_SETTINGS,
   "voice.postProcess": VOICE_OWNER,
   "voice.prepareModel": VOICE_USE,
+  "voice.prepareSynthesisModel": VOICE_USE,
   "voice.removeModel": VOICE_SETTINGS,
+  "voice.removeSynthesisModel": VOICE_SETTINGS,
   "voice.selectModel": VOICE_SETTINGS,
   "voice.setCloudKey": VOICE_SETTINGS,
+  "voice.speakMath": VOICE_USE,
+  "voice.startOpenRouterSignIn": VOICE_SETTINGS,
+  "voice.startSynthesis": VOICE_LOCAL_OR_OWNER,
   "voice.status": VOICE_USE,
+  "voice.synthesisModels": VOICE_LOCAL_OR_OWNER,
+  "voice.synthesisTimings": VOICE_USE,
   "voice.transcribe": VOICE_USE,
   "voice.transcribeCloud": VOICE_OWNER,
+  "voice.unloadModel": VOICE_SETTINGS,
   "voice.updateAcceleration": VOICE_SETTINGS,
   "voice.updateModelUnloadTimeout": VOICE_SETTINGS,
   "webhooks.webhookGet": WEBHOOK,
@@ -280,6 +301,9 @@ export const RAW_ROUTE_RULES: Readonly<Record<string, DoorRule>> = {
   ),
   "http.ts: POST `${ATTACHMENT_UPLOAD_ROUTE_PREFIX}/*`": rpc(WS_METHODS.attachmentsCreateUploadUrl),
   'mcp/McpHttpServer.ts: * "/mcp"': own("an MCP credential; each tool by MCP_TOOL_RULES"),
+  "mcp/McpGatewayHttp.ts: * `${McpGateway.MCP_GATEWAY_PATH_PREFIX}*`": own(
+    "a Thread's MCP credential in a header; a configured server only for a Thread of the Owner (threadGetsConfiguredServers), whose settings still turn it on; anything else is the 404 of an unknown server",
+  ),
   // The server browser's tabs, whatever the door, use one profile decided once per tab in the
   // Thread's Space (PreviewProfiles.ownerFor): its opener's, an agent's tab the Thread owner's.
   "preview/ServerBrowserStream.ts: GET `${PREVIEW_STREAM_ROUTE_PREFIX}/*`": rpc(
@@ -303,6 +327,9 @@ export const RAW_ROUTE_RULES: Readonly<Record<string, DoorRule>> = {
   "http.ts: middleware": own("compression; answers nothing itself"),
   "server.ts: middleware": own("waits for startup; answers nothing itself"),
   'ws.ts: GET "/ws"': own("a session; every RPC by RPC_SPACE_ACCESS"),
+  "speech/synthesisStreams.ts: GET SPEECH_SYNTHESIS_AUDIO_PATH": own(
+    "the random token startSynthesis answered (it checks the scopes), for that one read-aloud's audio only; no Space data",
+  ),
   "speech/stream.ts: GET SPEECH_STREAM_PATH": own(
     "a media WebSocket ticket (authenticateWebSocketUpgrade) with orchestration:operate, as voice.transcribe: live transcription of the caller's own audio; no Space data",
   ),
@@ -420,7 +447,9 @@ export const MCP_TOOL_RULES: Readonly<Record<string, DoorRule>> = {
   ),
   list_scheduled_tasks: own("visibleScheduledTasks, as scheduledTasksSubscribe"),
   list_thread_pull_requests: VISIBLE_THREAD,
-  orchestrator_capabilities: own("the caller's own limits and the Hub's providers; no Space data"),
+  orchestrator_capabilities: own(
+    "the caller's own limits and the Hub's providers; no Space data; `refresh` probes only for the Owner",
+  ),
   preview_act: PREVIEW,
   preview_dialog: PREVIEW,
   preview_evaluate: PREVIEW,
@@ -446,6 +475,11 @@ export const MCP_TOOL_RULES: Readonly<Record<string, DoorRule>> = {
   t3_attachment_prepare_upload: rpc(WS_METHODS.attachmentsCreateUploadUrl),
   t3_background_wait: OWN_THREAD,
   t3_environment_preferences_update: rpc(WS_METHODS.serverUpdateSettings),
+  t3_mcp_servers_read: rpc(WS_METHODS.mcpGatewayServers),
+  t3_mcp_server_update: rpc(WS_METHODS.serverUpdateSettings),
+  t3_widget_delete: rpc(WS_METHODS.homeWidgetsDelete),
+  t3_widget_list: rpc(WS_METHODS.homeWidgetsSubscribe),
+  t3_widget_set: rpc(WS_METHODS.homeWidgetsApplyEdits),
   t3_environment_read: own("the redacted settings every client reads (serverGetConfig)"),
   // Issue #35: listed only to an outside client (McpInvocationContext.toolAllowedFor).
   t3_environment_list: own(
@@ -485,6 +519,12 @@ export const MCP_TOOL_RULES: Readonly<Record<string, DoorRule>> = {
   t3_project_update: rpc(WS_METHODS.projectsMutate),
   t3_queue: VISIBLE_THREAD,
   t3_thread_configure: VISIBLE_THREAD,
+  t3_thread_force_stop: own(
+    "visibleShells on the Thread, then ThreadManagementService.forceStopThread's `thread.stop`, as thread.force-stop",
+  ),
+  t3_thread_group: own(
+    "visibleShells on every Thread named, then the orchestrator's Role rules on thread.group.set",
+  ),
   t3_thread_interrupt: VISIBLE_THREAD,
   t3_thread_launch: own("seesProjectId, then the launch's Space claim, as launchThread"),
   t3_thread_list: VISIBLE_THREAD,
@@ -503,6 +543,8 @@ export const MCP_TOOL_RULES: Readonly<Record<string, DoorRule>> = {
   task_cancel: OWN_THREAD,
   task_status: OWN_THREAD,
   thread_history: OWN_THREAD,
+  // Runs a deferred tool of the calling agent's own session by that tool's own row here.
+  tool_call: OWN_THREAD,
   // The calling agent's own session's deferred tools (requireThreadScope); no Space data.
   tool_search: OWN_THREAD,
   unlink_pull_request: PULL_REQUEST_LINK,
@@ -576,6 +618,9 @@ export const AMBIENT_COOKIE_RULES: Readonly<Record<string, AmbientCookieRule>> =
   "http.ts: POST `${ATTACHMENT_UPLOAD_ROUTE_PREFIX}/*`": none("a signed upload token; no cookie"),
   "http.ts: middleware": none("compression; reads no credential"),
   'mcp/McpHttpServer.ts: * "/mcp"': none("a bearer MCP credential; no cookie"),
+  "mcp/McpGatewayHttp.ts: * `${McpGateway.MCP_GATEWAY_PATH_PREFIX}*`": none(
+    "a bearer MCP credential; no cookie",
+  ),
   "preview/ServerBrowserStream.ts: GET `${PREVIEW_STREAM_ROUTE_PREFIX}/*`": BY_ENVIRONMENT_AUTH,
   "preview/ServerBrowserStream.ts: POST `${PREVIEW_STREAM_ROUTE_PREFIX}/upload`":
     BY_ENVIRONMENT_AUTH,
@@ -588,6 +633,9 @@ export const AMBIENT_COOKIE_RULES: Readonly<Record<string, AmbientCookieRule>> =
   "preview/PreviewTunnel.ts: GET PREVIEW_TUNNEL_ROUTE": BY_ENVIRONMENT_AUTH,
   "server.ts: middleware": none("waits for startup; reads no credential"),
   "speech/stream.ts: GET SPEECH_STREAM_PATH": BY_ENVIRONMENT_AUTH,
+  "speech/synthesisStreams.ts: GET SPEECH_SYNTHESIS_AUDIO_PATH": none(
+    "startSynthesis's token in the address; no cookie",
+  ),
   'ws.ts: GET "/ws"': BY_ENVIRONMENT_AUTH,
 };
 

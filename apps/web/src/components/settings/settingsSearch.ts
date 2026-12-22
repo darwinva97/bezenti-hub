@@ -9,7 +9,7 @@ import {
 } from "@t3tools/client-runtime/source-control-clients";
 import { DEFAULT_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import * as Schema from "effect/Schema";
-import { decodeMsg, msg, useMessages } from "gt-react";
+import { mSource, msg, useMessages, type Msg } from "gt-react";
 import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
 import { writeLocalStorageValue } from "../../hooks/useLocalStorage";
 import type { MessageResolver } from "../../i18n/messages";
@@ -45,14 +45,17 @@ export type SettingsSearchItem = SettingsSearchItemBase & SettingsSearchLocation
 
 interface SettingsSearchItemBase {
   readonly id: string;
-  readonly title: string;
+  readonly title: string | Msg;
   readonly targetId?: string;
-  readonly searchTerms?: ReadonlyArray<string>;
+  readonly keybindingCommand?: KeybindingCommand;
+  readonly searchTerms?: ReadonlyArray<string | Msg>;
   readonly scope?: SettingsSearchScope;
   readonly desktopOnly?: boolean;
   readonly macOnly?: boolean;
   readonly windowsOnly?: boolean;
   readonly secretProvidersOnly?: boolean;
+  /** Shown when an environment has MCP servers to manage or the Labs gateway on. */
+  readonly mcpGatewayOnly?: boolean;
   readonly environmentOnly?: boolean;
   readonly providerSettingsOnly?: boolean;
   readonly localBackendManagementOnly?: boolean;
@@ -77,6 +80,7 @@ export interface SettingsSearchAvailability {
   readonly hasTextGeneratorsEnvironment?: boolean;
   readonly hasPrimaryEnvironment?: boolean;
   readonly hasSecretProvidersEnvironment?: boolean;
+  readonly hasMcpGatewayEnvironment?: boolean;
 }
 
 export function keybindingSearchAnchorId<Command extends KeybindingCommand>(command: Command) {
@@ -96,9 +100,9 @@ const KEYBINDING_SEARCH_ITEMS = STATIC_KEYBINDING_COMMANDS.toSorted((left, right
     title: commandLabel(command, untranslated),
     modal: "user" as const,
     section: "keybindings" as const,
+    keybindingCommand: command,
     searchTerms: [command, ...defaultKeys],
     secondary: true,
-    ...(defaultKeys.length === 0 ? { targetId: "keybindings" } : {}),
   };
 });
 
@@ -107,7 +111,7 @@ export function sourceControlHostSettingsSearchId(kind: string) {
 }
 
 /** Each host's own settings: its accounts and token, or the fields of its settings form. */
-export function sourceControlHostSearchItems(
+function sourceControlHostSearchItems(
   definitions: ReadonlyArray<SourceControlDefinition>,
 ): ReadonlyArray<
   SettingsSearchItem & { readonly id: ReturnType<typeof sourceControlHostSettingsSearchId> }
@@ -120,14 +124,14 @@ export function sourceControlHostSearchItems(
       {
         id: sourceControlHostSettingsSearchId(definition.kind),
         title: credentials
-          ? msg("{label} accounts and token", { label: definition.label })
-          : msg("{label} credentials", { label: definition.label }),
+          ? msg`${{ label: definition.label }} accounts and token`
+          : msg`${{ label: definition.label }} credentials`,
         modal: "platform" as const,
         section: "hub-machine",
         subsection: "source-control",
         searchTerms: [
           credentials
-            ? `${names} ${credentials.cliName} account login user host switch multiple accounts disable sign in token personal access token pat api key credential`
+            ? `${names} ${credentials.cliName} account login user host switch multiple accounts disable sign in token personal access token pat api key credential${credentials.accountRules ? " owner organization org work company per repository" : ""}`
             : `${names} ${Object.keys(definition.settings.fields).join(" ")} token credentials sign in`,
         ],
         environmentOnly: true,
@@ -177,6 +181,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     subsection: "worktrees",
     scope: "project-defaults",
     searchTerms: [
+      msg("Automatic worktree cleanup"),
+      msg("Delete worktrees with deleted threads"),
+      msg("Delete merged worktrees"),
+      msg("Delete inactive worktrees"),
+      msg("Delete settled worktrees"),
+      msg("Delete unchanged worktrees"),
       msg(
         "disk storage automatic delete deleted archived threads old inactive merged settled unchanged worktrees retention days project inherit off custom",
       ),
@@ -189,7 +199,10 @@ export const SETTINGS_SEARCH_ITEMS = [
     section: "hub-defaults",
     subsection: "worktrees",
     scope: "environment-defaults",
-    searchTerms: [msg("worktree location folder directory path drive external disk")],
+    searchTerms: [
+      msg({ context: "settings section about creating worktrees" })`Creation`,
+      msg("worktree location folder directory path drive external disk"),
+    ],
   },
   {
     id: "storage-artifacts",
@@ -218,7 +231,11 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: msg("Project overview"),
     modal: "project",
     section: "general",
-    searchTerms: [msg("name icon emoji image checkout remove delete")],
+    searchTerms: [
+      msg("Pin"),
+      msg("Pinned projects come first in project pickers."),
+      msg("name icon emoji image checkout remove delete"),
+    ],
   },
   {
     id: "platform-users",
@@ -387,6 +404,17 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "sidebar-row-layout",
+    title: msg("Sidebar thread rows"),
+    modal: "user",
+    section: "appearance",
+    searchTerms: [
+      msg(
+        "customize layout sidebar thread row card line branch worktree environment machine project pull request issues terminals agents hide move",
+      ),
+    ],
+  },
+  {
     id: "effort-display",
     title: msg("Effort display"),
     modal: "user",
@@ -412,7 +440,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     modal: "user",
     section: "appearance",
     searchTerms: [msg("dev nightly latest channel artwork pill label hide none")],
-    targetId: "appearance-interface",
   },
   {
     id: "interface-font",
@@ -471,11 +498,25 @@ export const SETTINGS_SEARCH_ITEMS = [
     section: "appearance",
   },
   {
+    id: "shared-panel-width",
+    title: msg("Shared panel width"),
+    modal: "user",
+    section: "appearance",
+    searchTerms: [msg("right side panel diff changes browser resize size every all threads")],
+  },
+  {
     id: "project-grouping",
     title: msg("Project grouping"),
     modal: "user",
     section: "general",
     searchTerms: [msg("combine matching repositories environments sidebar")],
+  },
+  {
+    id: "navigation-entries",
+    title: msg("Navigation entries"),
+    modal: "user",
+    section: "general",
+    searchTerms: [msg("hide show sidebar tabs pull requests issues usage")],
   },
   {
     id: "project-order",
@@ -525,6 +566,25 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("beta folders project tree classic sidebar")],
   },
   {
+    id: "thread-groups",
+    title: msg("Thread groups"),
+    modal: "platform",
+    section: "labs",
+    scope: "environment-defaults",
+    searchTerms: [
+      msg(
+        "beta group related threads sidebar machines add to group move to group organize by topic projects forks subagents",
+      ),
+    ],
+  },
+  {
+    id: "thread-group-tint",
+    title: msg("Group color background"),
+    modal: "platform",
+    section: "labs",
+    searchTerms: [msg("beta thread group tint colour background highlight sidebar")],
+  },
+  {
     id: "boring-sidebar-multiline",
     title: msg("Two-line folder rows"),
     modal: "platform",
@@ -532,6 +592,28 @@ export const SETTINGS_SEARCH_ITEMS = [
     // Shown inside the boring sidebar row only while it is on, so search lands on the parent.
     targetId: "boring-sidebar",
     searchTerms: [msg("beta boring sidebar folder rows multiline branch pull request details")],
+  },
+  {
+    id: "broadcast-mode",
+    title: msg("Broadcast mode"),
+    modal: "platform",
+    section: "labs",
+    searchTerms: [msg("streaming screen sharing privacy secrets")],
+  },
+  {
+    id: "thread-popout-windows",
+    title: msg("Thread pop-out windows"),
+    modal: "platform",
+    section: "labs",
+    searchTerms: [msg("beta popout pop out detach floating standalone thread window")],
+    desktopOnly: true,
+  },
+  {
+    id: "open-threads-at-last-user-message",
+    title: msg("Open threads at your last message"),
+    modal: "user",
+    section: "chat",
+    searchTerms: [msg("scroll position anchor jump bottom end last message reply start reading")],
   },
   {
     id: "tool-call-visibility",
@@ -571,7 +653,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: msg("Guest links"),
     modal: "platform",
     section: "labs",
-    scope: "environment",
+    scope: "environment-defaults",
     searchTerms: ["beta share guest invite link teammate watch public address"],
   },
   {
@@ -579,7 +661,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: msg("Workflows"),
     modal: "platform",
     section: "labs",
-    scope: "environment",
+    scope: "environment-defaults",
     searchTerms: [msg("beta workflow durable runs automation steps schedule webhook folder")],
   },
   {
@@ -589,23 +671,33 @@ export const SETTINGS_SEARCH_ITEMS = [
     section: "labs",
     // Shown only while workflows are on, so search lands on the switch that turns them on.
     targetId: "workflows-beta",
-    scope: "environment",
+    scope: "environment-defaults",
     searchTerms: [msg("workflow history retention delete old skipped runs webhook")],
   },
   {
-    id: "prompt-suggestions-beta",
-    title: msg("Suggest next prompt"),
+    id: "background-compaction-beta",
+    title: msg("Background compaction"),
     modal: "platform",
     section: "labs",
-    scope: "environment",
-    searchTerms: [msg("beta tab autocomplete predict next message claude codex ghost text")],
+    scope: "environment-defaults",
+    searchTerms: [
+      msg("beta compact compaction context window summarize pause codex claude pi opencode"),
+    ],
+  },
+  {
+    id: "mcp-gateway-beta",
+    title: msg("MCP gateway"),
+    modal: "platform",
+    section: "labs",
+    scope: "environment-defaults",
+    searchTerms: [msg("beta mcp server gateway sign in oauth token claude codex connector proxy")],
   },
   {
     id: "simlock-hosts",
     title: msg("Simlock device hosts (alpha)"),
     modal: "platform",
     section: "labs",
-    scope: "environment",
+    scope: "environment-defaults",
     searchTerms: [
       msg("beta alpha simlock callstack simulator emulator ios android pool lease gateway"),
     ],
@@ -628,6 +720,15 @@ export const SETTINGS_SEARCH_ITEMS = [
       msg(
         "send microphone audio dictation destination speech voice stt transcription environment machine consent privacy cloud OpenAI Grok OpenRouter",
       ),
+    ],
+  },
+  {
+    id: "read-aloud",
+    title: msg("Read aloud"),
+    modal: "user",
+    section: "voice",
+    searchTerms: [
+      msg("tts text to speech speak read aloud Grok OpenRouter ElevenLabs voice playback"),
     ],
   },
   {
@@ -656,7 +757,10 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: msg("Dictionary"),
     modal: "user",
     section: "voice",
-    searchTerms: [msg("speech voice transcription vocabulary names glossary alias")],
+    searchTerms: [
+      msg("Your dictionary"),
+      msg("speech voice transcription vocabulary names glossary alias"),
+    ],
   },
   {
     id: "speech-project-dictionary",
@@ -665,6 +769,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     section: "voice",
     scope: "project-defaults",
     searchTerms: [
+      msg("Shared dictionary"),
       msg("speech voice transcription vocabulary shared dictionary team environment glossary"),
     ],
   },
@@ -702,7 +807,19 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: msg("Clean up transcripts"),
     modal: "user",
     section: "voice",
-    searchTerms: [msg("speech transcription polish clean provider prompt post-processing")],
+    searchTerms: [
+      msg("Cleanup"),
+      msg("speech transcription polish clean provider prompt post-processing"),
+    ],
+  },
+  {
+    id: "voice-raw-audio",
+    title: msg("Raw audio"),
+    modal: "user",
+    section: "voice",
+    searchTerms: [
+      msg("Attach a recording instead of transcribing it when the model supports audio."),
+    ],
   },
   {
     id: "speech-models",
@@ -822,6 +939,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "usage-limits-show-used",
+    title: msg("Show usage consumed"),
+    modal: "user",
+    section: "general",
+    searchTerms: [msg("usage limits bars direction used remaining quota percent")],
+  },
+  {
     id: "time-format",
     title: msg("Time format"),
     modal: "user",
@@ -860,11 +984,13 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "proactive-panels",
-    title: msg("Open pull requests and changes panels proactively"),
+    title: msg("Open subagents, pull requests, and changes panels proactively"),
     modal: "user",
     section: "diffs",
     searchTerms: [
-      msg("proactive automatically open diff pull request pr right panel agent completion"),
+      msg(
+        "proactive automatically open subagents agents diff pull request pr right panel agent completion",
+      ),
     ],
   },
   {
@@ -889,11 +1015,23 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("enter return command ctrl multiline prompt new line composer")],
   },
   {
+    id: "resize-image-attachments",
+    title: msg("Resize image attachments"),
+    modal: "user",
+    section: "chat",
+    searchTerms: [
+      msg("downscale scale 2000px original full resolution photo screenshot upload composer"),
+    ],
+  },
+  {
     id: "follow-up-behavior",
     title: msg("Follow-up behavior"),
     modal: "user",
     section: "chat",
-    searchTerms: [msg("queue steer running turn send default behavior composer")],
+    searchTerms: [
+      msg("Follow-ups"),
+      msg("queue steer running turn send default behavior composer"),
+    ],
   },
   {
     id: "side-thread-open-target",
@@ -968,7 +1106,10 @@ export const SETTINGS_SEARCH_ITEMS = [
     section: "hub-defaults",
     subsection: "worktrees",
     scope: "project-defaults",
-    searchTerms: [msg("git submodule init recursive top-level none worktree t3.json")],
+    searchTerms: [
+      msg({ context: "settings section about creating worktrees" })`Creation`,
+      msg("git submodule init recursive top-level none worktree t3.json"),
+    ],
   },
   {
     id: "start-from-origin",
@@ -977,7 +1118,10 @@ export const SETTINGS_SEARCH_ITEMS = [
     section: "hub-defaults",
     subsection: "worktrees",
     scope: "project-defaults",
-    searchTerms: [msg("new worktrees start remote origin latest fetched branch local")],
+    searchTerms: [
+      msg({ context: "settings section about creating worktrees" })`Creation`,
+      msg("new worktrees start remote origin latest fetched branch local"),
+    ],
   },
   {
     id: "add-project-starts-in",
@@ -986,7 +1130,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     section: "hub-defaults",
     subsection: "threads",
     scope: "environment-defaults",
-    searchTerms: [msg("base directory folder browser path home")],
+    searchTerms: [msg("New projects"), msg("base directory folder browser path home")],
   },
   {
     id: "ghq-clone-layout",
@@ -995,42 +1139,48 @@ export const SETTINGS_SEARCH_ITEMS = [
     section: "hub-defaults",
     subsection: "threads",
     scope: "environment-defaults",
-    searchTerms: [msg("ghq clone destination host owner repository root layout")],
+    searchTerms: [
+      msg("New projects"),
+      msg("ghq clone destination host owner repository root layout"),
+    ],
   },
   {
     id: "unpin-confirmation",
     title: msg("Unpin confirmation"),
     modal: "user",
     section: "general",
-    searchTerms: [msg("ask before thread pinned section")],
+    searchTerms: [msg("Confirmations"), msg("ask before thread pinned section")],
   },
   {
     id: "archive-confirmation",
     title: msg("Archive confirmation"),
     modal: "user",
     section: "general",
-    searchTerms: [msg("ask before thread second click inline action")],
+    searchTerms: [msg("Confirmations"), msg("ask before thread second click inline action")],
   },
   {
     id: "delete-confirmation",
     title: msg("Delete confirmation"),
     modal: "user",
     section: "general",
-    searchTerms: [msg("ask before thread chat history")],
+    searchTerms: [msg("Confirmations"), msg("ask before thread chat history")],
   },
   {
     id: "terminal-close-confirmation",
     title: msg("Terminal close confirmation"),
     modal: "user",
     section: "general",
-    searchTerms: ["ask before delete stop process shell console history"],
+    searchTerms: [msg("Confirmations"), "ask before delete stop process shell console history"],
   },
   {
     id: "quit-confirmation",
     title: msg("Quit shortcut"),
     modal: "user",
     section: "general",
-    searchTerms: [msg("confirmation desktop app exit direct hold double click press twice")],
+    searchTerms: [
+      msg("Confirmations"),
+      msg("confirmation desktop app exit direct hold double click press twice"),
+    ],
     desktopOnly: true,
   },
   {
@@ -1041,6 +1191,19 @@ export const SETTINGS_SEARCH_ITEMS = [
     subsection: "threads",
     scope: "project-defaults",
     searchTerms: [msg("generated thread titles source control content default provider")],
+  },
+  {
+    id: "prompt-suggestions",
+    title: msg("Suggest next prompt"),
+    modal: "platform",
+    section: "hub-defaults",
+    subsection: "threads",
+    scope: "environment-defaults",
+    searchTerms: [
+      msg(
+        "tab complete autocomplete completion predict next prompt message claude codex ghost text",
+      ),
+    ],
   },
   {
     id: "thread-title-instructions",
@@ -1097,13 +1260,26 @@ export const SETTINGS_SEARCH_ITEMS = [
     modal: "platform",
     section: "hub-machine",
     subsection: "maintenance",
-    searchTerms: [msg("logs traces processes resource history failures spans cpu memory")],
+    searchTerms: [
+      msg("logs traces processes resource history failures spans cpu memory"),
+      msg("Live Processes"),
+      msg("Latest Failures"),
+      msg("Most Common Failures"),
+      msg("Slowest Spans"),
+      msg("Top Span Names"),
+      msg("Resource monitor"),
+      msg("Host & collection"),
+      msg("Resource timeline"),
+      msg("Live process tree"),
+      msg("Instrumented application I/O"),
+    ],
   },
   {
     id: "open-source-licenses",
     title: msg("Open source licenses"),
     modal: "user",
     section: "about",
+    searchTerms: [msg("Legal"), msg("Third-party notices")],
   },
   {
     id: "keybindings",
@@ -1165,6 +1341,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     section: "hub-machine",
     subsection: "providers",
     searchTerms: [
+      msg("ChatGPT account"),
       msg(
         "agents cli codex claude cursor grok fx kiro opencode antigravity google sign in sign out install subscription instances authentication api key models configuration binary path config directory codex_home shadow home endpoint arguments environment variables display name accent color custom favorite hidden auto compact native sessions import resume",
       ),
@@ -1198,6 +1375,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     textGeneratorsOnly: true,
   },
   {
+    id: "provider-auto-update",
+    title: msg("Automatically update provider CLIs"),
+    modal: "platform",
+    section: "hub-machine",
+    subsection: "providers",
+    providerSettingsOnly: true,
+  },
+  {
     id: "provider-health-check-interval",
     title: msg("Health check interval"),
     modal: "platform",
@@ -1207,6 +1392,20 @@ export const SETTINGS_SEARCH_ITEMS = [
       msg("refresh availability versions auth state models background probes seconds off"),
     ],
     providerSettingsOnly: true,
+  },
+  {
+    id: "mcp-servers",
+    title: msg("MCP servers"),
+    modal: "platform",
+    section: "hub-defaults",
+    subsection: "tools",
+    scope: "environment",
+    mcpGatewayOnly: true,
+    // One entry: Found in your agents is hidden from connections that can't add servers.
+    searchTerms: [
+      msg("tools mcp server add edit remove sign in sign out oauth gateway connector token revoke"),
+      msg("import mcp servers claude codex grok cursor kiro antigravity config"),
+    ],
   },
   {
     id: "agent-browser-access",
@@ -1263,6 +1462,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     section: "hub-defaults",
     subsection: "browser",
     targetId: "browser",
+    searchTerms: [msg("Browsing")],
   },
   {
     id: "browser-default-profile",
@@ -1398,6 +1598,8 @@ export const SETTINGS_SEARCH_ITEMS = [
     subsection: "source-control",
     scope: "environment-defaults",
     searchTerms: [
+      msg("Version Control"),
+      msg("Server environment"),
       `version control git ${SOURCE_CONTROL_HOST_TERMS} hosting integrations credentials scan server environment`,
     ],
   },
@@ -1420,7 +1622,10 @@ export const SETTINGS_SEARCH_ITEMS = [
     modal: "platform",
     section: "hub-defaults",
     subsection: "worktrees",
-    searchTerms: [msg("static semantic prefix custom prompt instructions feat fix refactor chore")],
+    searchTerms: [
+      msg("Branches"),
+      msg("static semantic prefix custom prompt instructions feat fix refactor chore"),
+    ],
     environmentOnly: true,
     scope: "project-defaults",
   },
@@ -1432,11 +1637,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     section: "hub-machine",
     subsection: "source-control",
     searchTerms: [
+      msg("Commits & pull requests"),
       msg(
         "repository conventions conventional commits custom instructions commit messages change pr pull request merge request titles descriptions body style prompt write my own",
       ),
     ],
     environmentOnly: true,
+    scope: "project-defaults",
   },
   {
     id: "follow-change-request-templates",
@@ -1445,9 +1652,11 @@ export const SETTINGS_SEARCH_ITEMS = [
     section: "hub-machine",
     subsection: "source-control",
     searchTerms: [
+      msg("Commits & pull requests"),
       msg("repository pr pull request merge request change request description structure"),
     ],
     environmentOnly: true,
+    scope: "project-defaults",
   },
   {
     id: "source-control-writer-model",
@@ -1456,6 +1665,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     section: "hub-machine",
     subsection: "source-control",
     searchTerms: [
+      msg("Commits & pull requests"),
       msg("override generated commit change request pr titles descriptions branch bookmark"),
     ],
     environmentOnly: true,
@@ -1467,7 +1677,10 @@ export const SETTINGS_SEARCH_ITEMS = [
     modal: "platform",
     section: "hub-machine",
     subsection: "source-control",
-    searchTerms: [msg("pull request pr guided review guide tour beta experimental")],
+    searchTerms: [
+      msg("Commits & pull requests"),
+      msg("pull request pr guided review guide tour beta experimental"),
+    ],
     environmentOnly: true,
   },
   {
@@ -1498,6 +1711,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: msg("Actions"),
     modal: "project",
     section: "actions",
+    scope: "project-defaults",
     searchTerms: [msg("commands scripts setup run dev server checkout worktree t3.json import")],
   },
   {
@@ -1815,7 +2029,8 @@ export function resolveOldSettingsUrl(
     : undefined;
   const to =
     (anchored ? settingsItemPath(anchored) : undefined) ??
-    MOVED_SECTION_ANCHORS[hash] ??
+    // An anchor can be any text, so names of Object.prototype are not entries.
+    (Object.hasOwn(MOVED_SECTION_ANCHORS, hash) ? MOVED_SECTION_ANCHORS[hash] : undefined) ??
     moved ??
     null;
   return to === pathname ? null : to;
@@ -1894,7 +2109,7 @@ export function searchableSetting(id: SettingsSearchItemId): {
   readonly title: string;
 } {
   const { id: anchorId, title } = SEARCH_ITEMS_BY_ID.get(id)!;
-  return { id: anchorId, title: decodeMsg(title) };
+  return { id: anchorId, title: mSource(title) };
 }
 
 /** `searchableSetting` with its title in the active language, for spreading onto a row. */
@@ -1922,7 +2137,8 @@ export function filterAvailableSettingsSearchItems(
       (!item.fastWorktreeCheckoutOnly ||
         availability.hasFastWorktreeCheckoutEnvironment === true) &&
       (!item.textGeneratorsOnly || availability.hasTextGeneratorsEnvironment === true) &&
-      (!item.secretProvidersOnly || availability.hasSecretProvidersEnvironment === true),
+      (!item.secretProvidersOnly || availability.hasSecretProvidersEnvironment === true) &&
+      (!item.mcpGatewayOnly || availability.hasMcpGatewayEnvironment === true),
   );
 }
 
@@ -1939,10 +2155,17 @@ export function settingsForThisPlatform(
   );
 }
 
+function titleMatchRank(title: string, query: string, queryTokens: ReadonlyArray<string>): number {
+  if (title === query) return 5;
+  if (title.startsWith(query)) return 4;
+  if (title.includes(query)) return 3;
+  return queryTokens.every((token) => title.includes(token)) ? 2 : 0;
+}
+
 export function searchSettings(
   query: string,
   items: ReadonlyArray<SettingsSearchItem> = SETTINGS_SEARCH_ITEMS,
-  translate: (message: string) => string = (message) => message,
+  translate: (message: string | Msg) => string = mSource,
 ): ReadonlyArray<SettingsSearchItem> {
   const normalizedQuery = normalizeSearchText(query);
   if (normalizedQuery.length === 0) return [];
@@ -1950,30 +2173,23 @@ export function searchSettings(
 
   return settingsForThisPlatform(items)
     .flatMap((item, index) => {
-      const title = normalizeSearchText(decodeMsg(item.title));
+      const title = normalizeSearchText(mSource(item.title));
+      // The title as displayed, so search also works in the active language.
+      const displayedTitle = normalizeSearchText(translate(item.title));
       const fields = [
         title,
         normalizeSearchText(settingsItemSectionLabel(item)),
-        // The title as displayed, so search also works in the active language.
-        normalizeSearchText(translate(item.title)),
-        ...(item.searchTerms ?? []).map(normalizeSearchText),
+        displayedTitle,
+        ...(item.searchTerms ?? []).map((term) => normalizeSearchText(mSource(term))),
         ...(item.searchTerms ?? []).map((term) => normalizeSearchText(translate(term))),
       ];
       if (!queryTokens.every((token) => fields.some((field) => field.includes(token)))) return [];
 
-      const exactPhraseField = fields.findIndex((field) => field.includes(normalizedQuery));
-      const rank =
-        title === normalizedQuery
-          ? 5
-          : title.startsWith(normalizedQuery)
-            ? 4
-            : title.includes(normalizedQuery)
-              ? 3
-              : queryTokens.every((token) => title.includes(token))
-                ? 2
-                : exactPhraseField >= 0
-                  ? 1
-                  : 0;
+      const rank = Math.max(
+        titleMatchRank(title, normalizedQuery, queryTokens),
+        titleMatchRank(displayedTitle, normalizedQuery, queryTokens),
+        fields.some((field) => field.includes(normalizedQuery)) ? 1 : 0,
+      );
       return [{ item, index, rank }];
     })
     .toSorted(

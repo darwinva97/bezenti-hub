@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- random keys and their SHA-256, synchronous and small.
+// oxlint-disable effecttsgo/node-builtin-import -- random keys and their SHA-256, synchronous and small.
 /**
  * Access keys (access-keys ticket 01): a Space's AI gateway keys, made, listed and revoked by
  * whoever manages it (AccessPolicy `accessKey.*`), checked per request through

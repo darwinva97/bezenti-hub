@@ -534,11 +534,11 @@ function ConnectedAgentsStep({
                   providerInstanceId: provider.instanceId,
                   cwd: serverConfig.cwd,
                   command: provider.installed
-                    ? resolveOnboardingProviderLoginCommand(
+                    ? (resolveOnboardingProviderLoginCommand(
                         provider,
                         serverConfig.settings,
                         serverConfig.environment.platform.os,
-                      )
+                      ) ?? driver)
                     : resolveOnboardingProviderInstallCommand(
                         driver,
                         serverConfig.environment.platform.os,
@@ -567,11 +567,11 @@ function ConnectedAgentsStep({
                   providerInstanceId: provider.instanceId,
                   cwd: serverConfig.cwd,
                   command: provider.installed
-                    ? resolveOnboardingProviderLoginCommand(
+                    ? (resolveOnboardingProviderLoginCommand(
                         provider,
                         serverConfig.settings,
                         serverConfig.environment.platform.os,
-                      )
+                      ) ?? driver)
                     : resolveOnboardingProviderInstallCommand(
                         driver,
                         serverConfig.environment.platform.os,

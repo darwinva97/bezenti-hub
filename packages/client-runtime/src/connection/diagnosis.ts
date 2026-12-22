@@ -1,8 +1,14 @@
 import * as DateTime from "effect/DateTime";
 
-import type { ConnectionAttemptError, ConnectionHop, SupervisorConnectionState } from "./model.ts";
-import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import type {
+  ConnectionAttemptError,
+  ConnectionFailureCause,
+  ConnectionHop,
+  SupervisorConnectionState,
+} from "./model.ts";
+import { presentConnectionState } from "./presentation.ts";
+import { mSource, msg } from "gt-i18n";
+import type { M } from "gt-i18n";
 
 export type ConnectionHopResult = "ok" | "failed" | "unchecked";
 
@@ -15,6 +21,7 @@ export interface ConnectionDiagnosisHop {
 export interface ConnectionDiagnosis {
   /** Names the part that failed, e.g. "T3 Code on Mac mini did not answer". */
   readonly headline: string;
+  readonly retryAttempt: number | null;
   readonly hops: ReadonlyArray<ConnectionDiagnosisHop>;
   readonly steps: ReadonlyArray<string>;
   /** The host refused this device's credential: retrying the same one cannot help. */
@@ -31,7 +38,7 @@ export interface ConnectionDiagnosisInput {
 
 interface Located {
   readonly hop: ConnectionHop;
-  readonly cause: "offline" | "outdated" | null;
+  readonly cause: ConnectionFailureCause | "offline" | "outdated" | null;
   /** The failure named no hop, so the hops before this one were never probed. */
   readonly guessed?: true;
 }
@@ -49,7 +56,7 @@ function locate(input: ConnectionDiagnosisInput): Located | null {
     return { hop: "server", cause: "outdated" };
   }
   if (failure?.hop !== undefined) {
-    return { hop: failure.hop, cause: null };
+    return { hop: failure.hop, cause: failure.failureCause ?? null };
   }
   if (failure !== null) {
     return { hop: "server", cause: null, guessed: true };
@@ -61,13 +68,19 @@ function headline(
   host: string,
   located: Located,
   failure: ConnectionAttemptError | null,
-  resolve: MFunctionType,
+  resolve: M,
 ): string {
   switch (located.cause) {
     case "offline":
       return resolve(msg("This device is offline"));
     case "outdated":
-      return resolve(msg("{host} runs an older T3 Code", { host }));
+      return resolve(msg`${{ host }} runs an older T3 Code`);
+    case "session_expired":
+      return resolve(msg`This device's session on ${{ host }} expired`);
+    case "session_revoked":
+      return resolve(msg`This device's access to ${{ host }} was revoked`);
+    case "missing_credential":
+      return resolve(msg`T3 Code on ${{ host }} did not receive this device's sign-in`);
     case null:
       break;
   }
@@ -77,11 +90,11 @@ function headline(
     case "server":
       switch (failure?.reason) {
         case "authentication":
-          return resolve(msg("T3 Code on {host} did not accept this device", { host }));
+          return resolve(msg`T3 Code on ${{ host }} did not accept this device`);
         case "permission":
-          return resolve(msg("Your account has no access to T3 Code on {host}", { host }));
+          return resolve(msg`Your account has no access to T3 Code on ${{ host }}`);
         default:
-          return resolve(msg("T3 Code on {host} did not answer", { host }));
+          return resolve(msg`T3 Code on ${{ host }} did not answer`);
       }
   }
 }
@@ -90,14 +103,21 @@ function steps(
   host: string,
   located: Located,
   failure: ConnectionAttemptError | null,
-  resolve: MFunctionType,
+  resolve: M,
 ): string[] {
   switch (located.cause) {
     case "offline":
       return [resolve(msg("Connect this device to the internet. T3 Code reconnects on its own."))];
     case "outdated":
+      return [resolve(msg`Install the version this app uses on ${{ host }}, then reconnect.`)];
+    case "session_expired":
+    case "session_revoked":
+      return [resolve(msg`Sign in to ${{ host }} again. Its sign-in for this device has ended.`)];
+    case "missing_credential":
       return [
-        resolve(msg("Install the version this app uses on {host}, then reconnect.", { host })),
+        resolve(
+          msg`Check whether a reverse proxy in front of ${{ host }} is stripping the Authorization header, or sign in to ${{ host }} again.`,
+        ),
       ];
     case null:
       break;
@@ -106,24 +126,20 @@ function steps(
     case "device":
       return [
         resolve(msg("Restart T3 Code on this device.")),
-        resolve(
-          msg("If it keeps failing, remove {host} from this device and add it again.", { host }),
-        ),
+        resolve(msg`If it keeps failing, remove ${{ host }} from this device and add it again.`),
       ];
     case "server":
       if (failure?.reason === "authentication") {
         return [
-          resolve(msg("Sign in to {host} again. Its sign-in for this device has ended.", { host })),
-          resolve(
-            msg("If it keeps failing, remove {host} from this device and add it again.", { host }),
-          ),
+          resolve(msg`Sign in to ${{ host }} again. Its sign-in for this device has ended.`),
+          resolve(msg`If it keeps failing, remove ${{ host }} from this device and add it again.`),
         ];
       }
       if (failure?.reason === "permission") {
-        return [resolve(msg("Ask an admin of {host} for access, then sign in again.", { host }))];
+        return [resolve(msg`Ask an admin of ${{ host }} for access, then sign in again.`)];
       }
       return [
-        resolve(msg("Make sure T3 Code is running on {host}.", { host })),
+        resolve(msg`Make sure T3 Code is running on ${{ host }}.`),
         resolve(msg("Retry. If it keeps failing, copy the diagnostics.")),
       ];
   }
@@ -131,12 +147,12 @@ function steps(
 
 const HOP_ORDER: ReadonlyArray<ConnectionHop> = ["device", "server"];
 
-function hopLabel(hop: ConnectionHop, host: string, resolve: MFunctionType): string {
+function hopLabel(hop: ConnectionHop, host: string, resolve: M): string {
   switch (hop) {
     case "device":
       return resolve(msg("This device"));
     case "server":
-      return resolve(msg("T3 Code on {host}", { host }));
+      return resolve(msg`T3 Code on ${{ host }}`);
   }
 }
 
@@ -146,7 +162,7 @@ function hopLabel(hop: ConnectionHop, host: string, resolve: MFunctionType): str
  */
 export function presentConnectionDiagnosis(
   input: ConnectionDiagnosisInput,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mSource,
 ): ConnectionDiagnosis | null {
   const located = locate(input);
   if (located === null) return null;
@@ -169,11 +185,11 @@ export function presentConnectionDiagnosis(
     if (value !== null && value !== undefined && value !== "") facts.push([label, String(value)]);
   };
   add(
-    resolve(msg("Cause", { $context: "diagnostics field label" })),
+    resolve(msg({ context: "diagnostics field label" })`Cause`),
     located.cause ?? failure?.reason,
   );
   add(
-    resolve(msg("Attempts", { $context: "diagnostics field label" })),
+    resolve(msg({ context: "diagnostics field label" })`Attempts`),
     input.state.attempt > 0 ? input.state.attempt : null,
   );
   add(
@@ -184,16 +200,18 @@ export function presentConnectionDiagnosis(
   );
   add(resolve(msg("App version")), input.clientVersion);
   add(resolve(msg("Host version")), input.serverVersion);
-  add(resolve(msg("Error", { $context: "diagnostics field label" })), failure?.detail);
+  add(resolve(msg({ context: "diagnostics field label" })`Error`), failure?.detail);
   add(resolve(msg("Trace ID")), failure?.traceId);
 
   return {
     headline: headline(host, located, failure, resolve),
+    retryAttempt:
+      presentConnectionState(input.state).phase === "reconnecting" ? input.state.attempt : null,
     hops,
     steps: steps(host, located, failure, resolve),
     signInAgain:
       located.hop === "server" &&
-      located.cause === null &&
+      located.cause !== "outdated" &&
       (failure?.reason === "authentication" || failure?.reason === "permission"),
     facts,
   };

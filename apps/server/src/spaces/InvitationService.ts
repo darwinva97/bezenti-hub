@@ -820,35 +820,39 @@ const make = Effect.gen(function* () {
       UserDirectoryStorageError: (error: UserDirectory.UserDirectoryStorageError) =>
         Effect.fail(storageError(error)),
     };
-    const { spaceId, session } = yield* sql
-      .withTransaction(
-        Effect.gen(function* () {
-          const user = yield* users.createInvitedUser(pending).pipe(Effect.catchTags(userFailures));
-          const spent = yield* spendLive(invitation, tokenHash, user.id);
-          // Another browser accepted it first, or it was revoked or expired meanwhile.
-          if (Option.isNone(spent)) return yield* new InvitationInvalidError({});
-          // A Platform invitation (ticket 04) makes the User and nothing more.
-          yield* recordNewUserAcceptance(user.id, invitation.invitationId, spent.value);
-          const session = yield* environmentAuth
-            .startUserBrowserSession(request, user, requestMetadata)
-            .pipe(
-              // Keycloak 08: local sign-in is off for everyone but the Owner; nothing is kept.
-              Effect.catchTags({
-                ServerAuthLocalSignInClosedError: (error) =>
-                  Effect.fail(new InvitationRefusedError({ reason: error.message })),
-              }),
-            );
-          return {
-            spaceId: spent.value.kind === "organization" ? spent.value.spaceId : null,
-            session,
-          };
-        }),
-      )
-      // After the commit, so a viewer that refreshes on the bump reads the new Membership.
-      .pipe(
-        Effect.catchTags({ SqlError: (cause) => Effect.fail(storageError(cause)) }),
-        Effect.ensuring(spaces.changed),
-      );
+    const { spaceId, session } = yield* (
+      sql
+        .withTransaction(
+          Effect.gen(function* () {
+            const user = yield* users
+              .createInvitedUser(pending)
+              .pipe(Effect.catchTags(userFailures));
+            const spent = yield* spendLive(invitation, tokenHash, user.id);
+            // Another browser accepted it first, or it was revoked or expired meanwhile.
+            if (Option.isNone(spent)) return yield* new InvitationInvalidError({});
+            // A Platform invitation (ticket 04) makes the User and nothing more.
+            yield* recordNewUserAcceptance(user.id, invitation.invitationId, spent.value);
+            const session = yield* environmentAuth
+              .startUserBrowserSession(request, user, requestMetadata)
+              .pipe(
+                // Keycloak 08: local sign-in is off for everyone but the Owner; nothing is kept.
+                Effect.catchTags({
+                  ServerAuthLocalSignInClosedError: (error) =>
+                    Effect.fail(new InvitationRefusedError({ reason: error.message })),
+                }),
+              );
+            return {
+              spaceId: spent.value.kind === "organization" ? spent.value.spaceId : null,
+              session,
+            };
+          }),
+        )
+        // After the commit, so a viewer that refreshes on the bump reads the new Membership.
+        .pipe(
+          Effect.catchTags({ SqlError: (cause) => Effect.fail(storageError(cause)) }),
+          Effect.ensuring(spaces.changed),
+        )
+    );
     throttle.reset(keys);
     return {
       result: { session: session.response, userId: pending.userId, spaceId },
@@ -900,43 +904,45 @@ const make = Effect.gen(function* () {
         code: "strong-factor-required",
       });
     }
-    const { spaceId, afterCommit } = yield* sql
-      .withTransaction(
-        Effect.gen(function* () {
-          const spent = yield* spend({ tokenHash, now: yield* nowIso, userId }).pipe(storage);
-          if (Option.isNone(spent)) return yield* new InvitationInvalidError({});
-          const added = yield* spaces
-            .addMembership({ spaceId: spent.value.spaceId, userId, role: spent.value.role })
-            .pipe(storage);
-          if (!added) {
-            return yield* new InvitationConflictError({
-              reason: `You're already in ${invitation.organizationName}.`,
-              code: "already-member",
-            });
-          }
-          yield* audit
-            .record({
-              actor: AuditLog.userActor(userId),
-              action: "invitation.accept",
-              spaceId: spent.value.spaceId,
-              target: { kind: "invitation", id: invitation.invitationId },
-              detail: { role: spent.value.role, newUser: false },
-            })
-            .pipe(storage);
-          // Becoming an Admin ends a Keycloak User's sign-ins without a strong factor (ticket 06),
-          // as a promotion in the Hub does: every live session of a Keycloak Admin is strong.
-          const promoted =
-            spent.value.role === "admin"
-              ? yield* users.endWeakKeycloakLogins(userId).pipe(storage)
-              : { afterCommit: Effect.void };
-          return { spaceId: spent.value.spaceId, afterCommit: promoted.afterCommit };
-        }),
-      )
-      // After the commit, so a viewer that refreshes on the bump reads the new Membership.
-      .pipe(
-        Effect.catchTags({ SqlError: (cause) => Effect.fail(storageError(cause)) }),
-        Effect.ensuring(spaces.changed),
-      );
+    const { spaceId, afterCommit } = yield* (
+      sql
+        .withTransaction(
+          Effect.gen(function* () {
+            const spent = yield* spend({ tokenHash, now: yield* nowIso, userId }).pipe(storage);
+            if (Option.isNone(spent)) return yield* new InvitationInvalidError({});
+            const added = yield* spaces
+              .addMembership({ spaceId: spent.value.spaceId, userId, role: spent.value.role })
+              .pipe(storage);
+            if (!added) {
+              return yield* new InvitationConflictError({
+                reason: `You're already in ${invitation.organizationName}.`,
+                code: "already-member",
+              });
+            }
+            yield* audit
+              .record({
+                actor: AuditLog.userActor(userId),
+                action: "invitation.accept",
+                spaceId: spent.value.spaceId,
+                target: { kind: "invitation", id: invitation.invitationId },
+                detail: { role: spent.value.role, newUser: false },
+              })
+              .pipe(storage);
+            // Becoming an Admin ends a Keycloak User's sign-ins without a strong factor (ticket 06),
+            // as a promotion in the Hub does: every live session of a Keycloak Admin is strong.
+            const promoted =
+              spent.value.role === "admin"
+                ? yield* users.endWeakKeycloakLogins(userId).pipe(storage)
+                : { afterCommit: Effect.void };
+            return { spaceId: spent.value.spaceId, afterCommit: promoted.afterCommit };
+          }),
+        )
+        // After the commit, so a viewer that refreshes on the bump reads the new Membership.
+        .pipe(
+          Effect.catchTags({ SqlError: (cause) => Effect.fail(storageError(cause)) }),
+          Effect.ensuring(spaces.changed),
+        )
+    );
     yield* afterCommit;
     throttle.reset(keys);
     return { userId, spaceId };

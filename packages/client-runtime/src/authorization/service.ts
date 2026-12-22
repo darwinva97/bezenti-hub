@@ -34,7 +34,7 @@ export class RemoteEnvironmentAuthorization extends Context.Service<
        * "direct" lets a loopback or LAN address give up sooner. An SSH forward
        * listens on loopback but reaches a remote host, so it keeps the full wait.
        */
-      readonly connectionMethod?: "direct" | "ssh";
+      readonly connectionMethod: "direct" | "ssh";
     }) => Effect.Effect<AuthorizedRemoteEnvironment, ConnectionAttemptError>;
     /**
      * Lets the next direct authorization of this address skip its own descriptor
@@ -80,7 +80,7 @@ const make = Effect.gen(function* () {
     function* (input: {
       readonly expectedEnvironmentId: EnvironmentId;
       readonly httpBaseUrl: string;
-      readonly connectionMethod?: "direct" | "ssh";
+      readonly connectionMethod: "direct" | "ssh";
     }) {
       const checked = checkedDescriptors.get(input.httpBaseUrl);
       checkedDescriptors.delete(input.httpBaseUrl);

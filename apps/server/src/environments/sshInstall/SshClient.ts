@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimersInEffect:off -- a step's timeout must fire inside an undo too.
+// oxlint-disable effecttsgo/global-timers-in-effect -- a step's timeout must fire inside an undo too.
 /**
  * The Hub's own SSH client for «Add a machine over SSH» (ssh2, in this process): no `ssh` binary,
  * so the key is never in a file or an argument. It reads a host key without signing in, and signs

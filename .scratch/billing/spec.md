@@ -23,13 +23,13 @@ Un proveedor de pagos, **Stripe**, solo cambia el Plan de un User. El Hub no fac
 
 ## Por qué Stripe
 
-| | Stripe | Paddle / Lemon Squeezy (Merchant of Record) | Mollie, PayPal |
-| --- | --- | --- | --- |
-| Checkout y portal alojados | sí, los dos | sí | checkout sí; portal de suscripción limitado o ninguno |
-| Suscripciones y reintentos | Stripe Billing, configurable («cancelar tras reintentos») | sí | Mollie sí, más básico; PayPal, con otra API |
-| Impuestos (IVA UE, OSS) | los calcula Stripe Tax, pero el comerciante y sus declaraciones son del Owner | el proveedor es el vendedor y los paga | del Owner |
-| Coste | ~1,5 % + 0,25 € (tarjeta UE) + Billing ~0,7 % | ~5 % + 0,50 $ | similar a Stripe |
-| Modo test, CLI para webhooks | sí (`stripe listen`) | sandbox | parcial |
+|                              | Stripe                                                                        | Paddle / Lemon Squeezy (Merchant of Record) | Mollie, PayPal                                        |
+| ---------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------- | ----------------------------------------------------- |
+| Checkout y portal alojados   | sí, los dos                                                                   | sí                                          | checkout sí; portal de suscripción limitado o ninguno |
+| Suscripciones y reintentos   | Stripe Billing, configurable («cancelar tras reintentos»)                     | sí                                          | Mollie sí, más básico; PayPal, con otra API           |
+| Impuestos (IVA UE, OSS)      | los calcula Stripe Tax, pero el comerciante y sus declaraciones son del Owner | el proveedor es el vendedor y los paga      | del Owner                                             |
+| Coste                        | ~1,5 % + 0,25 € (tarjeta UE) + Billing ~0,7 %                                 | ~5 % + 0,50 $                               | similar a Stripe                                      |
+| Modo test, CLI para webhooks | sí (`stripe listen`)                                                          | sandbox                                     | parcial                                               |
 
 **Recomendación:** Stripe. Tiene las dos piezas alojadas que mantienen el Hub pequeño (Checkout y Customer Portal), webhooks firmados con un esquema HMAC sencillo, reintentos y cancelación configurables en su panel, y modo test completo. La alternativa honesta es un Merchant of Record (Paddle) si el Owner no quiere gestionar el IVA de clientes de toda la UE: cambia el módulo del proveedor y no el resto. Es una decisión de comerciante y queda en el ticket 01 (`ready-for-human`).
 

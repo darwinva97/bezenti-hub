@@ -4,7 +4,6 @@
  * Owner's included (owned-resources 01: nothing reveals), nor a name its caller may not see; a new
  * Vault or secret door not called fails.
  */
-// @effect-diagnostics globalJsonInEffect:off -- answers are searched as text.
 import {
   ENVIRONMENT_EXECUTOR_CONTRACT_VERSION,
   HUB_MACHINE_ENVIRONMENT_ID,
@@ -55,6 +54,8 @@ const GLOBEX_NAMES = ["GLOBEX_DB_URL"];
 /** Doors of Vaults and secrets tested in their own files, with their value checks. */
 const SWEPT_ELSEWHERE: Record<string, string> = {
   "ws:secrets.answerRequest": "SecretRequestVaults.test.ts: the card's save, per role",
+  "ws:secrets.storePasted": "ws.test.ts: the Owner only, on the Owner's own Hub Threads",
+  "ws:server.checkSecretSource": "RpcAuthorization.test.ts: the Owner only, answers no value",
   "ws:secrets.vaultTargets": "SecretRequestVaults.test.ts: the picker's Vaults, per role",
   "mcp:request_secret": "SecretRequestVaults.test.ts and SecretRequests.test.ts",
   "http:vaults.masterKeyBackup": "MasterKeyHttp.test.ts: the master key, the Owner only",

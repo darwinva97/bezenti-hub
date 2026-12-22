@@ -86,7 +86,7 @@ const AllowLoosePermissions = Config.String("T3CODE_MASTER_KEY_ALLOW_LOOSE_PERMI
   Config.map(Option.exists((value) => ["1", "true", "yes"].includes(value.trim().toLowerCase()))),
 );
 /** An unreadable setting allows nothing. */
-// @effect-diagnostics-next-line unnecessaryEffectGen:off - yields the Config to recover its error.
+// oxlint-disable-next-line effecttsgo/unnecessary-effect-gen -- yields the Config to recover its error.
 const allowLoosePermissions = Effect.gen(function* () {
   return yield* AllowLoosePermissions;
 }).pipe(Effect.orElseSucceed(() => false));

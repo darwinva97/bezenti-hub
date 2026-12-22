@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - the archive is read back with zlib's crc32.
 import * as NodeZlib from "node:zlib";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";

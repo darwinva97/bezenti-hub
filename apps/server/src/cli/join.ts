@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetchInEffect:off
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch-in-effect -- the platform API is used directly here.
 // `t3 join` listens on a loopback port so a browser on this machine returns at once, and talks to
 // a Hub this process has no HttpClient layer for.
 import * as NodeChildProcess from "node:child_process";

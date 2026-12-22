@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the tests lay out token files on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- the tests lay out token files on disk.
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { assert, describe, it } from "@effect/vitest";

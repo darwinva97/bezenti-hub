@@ -4,7 +4,7 @@
  * Hub, not even to the Owner (owned-resources 01), and never reaches the database, the audit log, a
  * log or a span. Tests compare stored values as booleans, so no failure ever prints one.
  */
-// @effect-diagnostics nodeBuiltinImport:off - the test reads the store's files and the database.
+// oxlint-disable effecttsgo/node-builtin-import -- the test reads the store's files and the database.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

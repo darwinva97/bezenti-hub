@@ -94,7 +94,7 @@ import {
 import * as PreviewProxy from "../preview/PreviewProxy.ts";
 import * as MachineAssets from "../assets/MachineAssets.ts";
 
-const RuntimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy;
+const RuntimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy;
 const ProviderThread = OrchestrationV2ProviderThread;
 
 /** An attachment the turn carries, by the id the Hub stores it under and its content hash. */
@@ -197,7 +197,7 @@ const OpenSessionResult = Schema.Struct({
 const onSession = <S extends Schema.Top>(input: S) =>
   Schema.Struct({ providerSessionId: ProviderSessionId, input });
 
-const TurnMessage = ProviderAdapter.ProviderAdapterV2TurnMessage;
+const TurnMessage = ProviderAdapter.ProviderAdapterTurnMessage;
 
 const TurnInput = Schema.Struct({
   appThread: OrchestrationV2AppThread,
@@ -260,7 +260,7 @@ const Empty = Schema.Struct({});
 const provider = <I extends Schema.Top, O extends Schema.Top>(input: I, output: O) => ({
   input,
   output,
-  error: ProviderAdapter.ProviderAdapterV2Error,
+  error: ProviderAdapter.ProviderAdapterError,
 });
 
 const checkpoint = <I extends Schema.Top, O extends Schema.Top>(input: I, output: O) => ({
@@ -519,6 +519,25 @@ export const REMOTE_OPERATIONS = {
     }),
     Schema.Void,
   ),
+  // Contract 20; an older machine is asked none of the three (nothing prepared, nothing copied).
+  "checkpoint.prepare": checkpoint(Schema.Struct({ cwd: Schema.String }), Schema.Void),
+  "checkpoint.copyRef": checkpoint(
+    Schema.Struct({
+      cwd: Schema.String,
+      fromCheckpointRef: CheckpointRef,
+      toCheckpointRef: CheckpointRef,
+    }),
+    Schema.Boolean,
+  ),
+  "checkpoint.copyRefIfUnchanged": checkpoint(
+    Schema.Struct({
+      cwd: Schema.String,
+      fromCheckpointRef: CheckpointRef,
+      toCheckpointRef: CheckpointRef,
+      excludePaths: ExcludePaths,
+    }),
+    Schema.Boolean,
+  ),
   "checkpoint.restore": checkpoint(
     Schema.Struct({
       cwd: Schema.String,
@@ -631,7 +650,15 @@ export const REMOTE_OPERATIONS = {
     TerminalSessionSnapshot,
     TerminalError,
   ),
-  "terminal.write": workspace(TerminalWriteInput, Schema.Void, TerminalError),
+  // Contract 20: `viewerId`, which an older machine ignores (it then takes any viewer's replies).
+  "terminal.write": workspace(
+    Schema.Struct({
+      ...TerminalWriteInput.fields,
+      viewerId: Schema.optionalKey(Schema.String),
+    }),
+    Schema.Void,
+    TerminalError,
+  ),
   /** Contract 14: a held Secret files folder rewritten in place; `not-held` when no process is. */
   "secrets.refreshFiles": workspace(
     SecretFilesRefreshInput,
@@ -729,4 +756,4 @@ export const isRemoteOperation = (method: string): method is RemoteOperation =>
   Object.hasOwn(REMOTE_OPERATIONS, method);
 
 /** The provider event a session streams, in its JSON codec. */
-export const ProviderEventJson = Schema.toCodecJson(ProviderAdapter.ProviderAdapterV2Event);
+export const ProviderEventJson = Schema.toCodecJson(ProviderAdapter.ProviderAdapterEvent);

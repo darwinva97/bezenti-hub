@@ -63,6 +63,11 @@ describe("presentConnectionDiagnosis", () => {
     const state = backoff(unreachable());
     expect(diagnose(state)?.headline).toBe("T3 Code on Mac mini did not answer");
     expect(results(state)).toEqual(["device:ok", "server:failed"]);
+    expect(diagnose(state)?.retryAttempt).toBe(3);
+    expect(
+      diagnose({ ...state, phase: "connecting", attempt: 4, retryAt: null })?.retryAttempt,
+    ).toBe(4);
+    expect(diagnose({ ...state, phase: "offline", retryAt: null })?.retryAttempt).toBeNull();
   });
 
   it.each([
@@ -104,6 +109,44 @@ describe("presentConnectionDiagnosis", () => {
     expect(steps).not.toContain("Make sure T3 Code is running");
     expect(steps).toMatch(/pair|sign in/i);
   });
+
+  it.each([
+    {
+      failure: { reason: "invalid_credential", credentialFailureReason: "session_expired" },
+      cause: "session_expired",
+      headline: "This device's session on Mac mini expired",
+      step: "Sign in to Mac mini again",
+    },
+    {
+      failure: { reason: "invalid_credential", credentialFailureReason: "session_revoked" },
+      cause: "session_revoked",
+      headline: "This device's access to Mac mini was revoked",
+      step: "Sign in to Mac mini again",
+    },
+    {
+      failure: { reason: "missing_credential" },
+      cause: "missing_credential",
+      headline: "T3 Code on Mac mini did not receive this device's sign-in",
+      step: "Authorization header",
+    },
+  ] as const)("explains a $cause refusal and offers to sign in again", (row) => {
+    const diagnosis = diagnose(
+      backoff(
+        mapRemoteEnvironmentError(
+          new EnvironmentAuthInvalidError({
+            code: "auth_invalid",
+            traceId: "trace-refused",
+            ...row.failure,
+          }),
+        ),
+      ),
+    );
+    expect(diagnosis?.headline).toBe(row.headline);
+    expect(diagnosis?.steps.join(" ")).toContain(row.step);
+    expect(diagnosis?.facts).toContainEqual(["Cause", row.cause]);
+    expect(diagnosis?.signInAgain).toBe(true);
+  });
+
   it("does not report hops as working when the failure names none", () => {
     const failure = new ConnectionBlockedError({
       reason: "authentication",

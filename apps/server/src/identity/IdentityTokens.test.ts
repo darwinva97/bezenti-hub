@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off globalDateInEffect:off -- a verifier's clock for jose.
+// oxlint-disable effecttsgo/global-date-in-effect -- a verifier's clock for jose.
 /**
  * Workload identity tokens (Vaults ticket 07): a standard verifier (`jose`) checks them against
  * the JWKS the Hub publishes; keys rotate with an overlap; nothing private is ever published, and

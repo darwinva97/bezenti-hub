@@ -2,8 +2,8 @@
  * The «Hub con Environments» scenario for spec 5 ticket 05 (masking): the Owner's Thread on a
  * Laptop whose agent printed OWNER_TOKEN and wrote it to notes.md, and the Hub's doors over it.
  */
-// @effect-diagnostics nodeBuiltinImport:off -- the tests read the Hub's files on disk.
-// @effect-diagnostics globalJsonInEffect:off -- a test reads the whole database as text.
+// oxlint-disable effecttsgo/node-builtin-import -- the tests read the Hub's files on disk.
+// oxlint-disable effecttsgo/global-json-in-effect -- a test reads the whole database as text.
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -76,7 +76,7 @@ const printingSecret = (
           Effect.map((adapter) => ({
             ...adapter,
             receivesSecretEnv: true as const,
-            openSession: (open: ProviderAdapter.ProviderAdapterV2OpenSessionInput) =>
+            openSession: (open: ProviderAdapter.ProviderAdapterOpenSessionInput) =>
               adapter.openSession(open).pipe(
                 Effect.map((runtime) => ({
                   ...runtime,

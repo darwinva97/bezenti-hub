@@ -14,7 +14,7 @@ import { grokProbeEnvironment } from "./probeEnvironment.ts";
 
 const GROK_SKILLS_PROBE_TIMEOUT_MS = 4_000;
 // The composer's chip rule, anchored to the message start, so `$25` never names a skill.
-const LEADING_SKILL_MENTION = new RegExp(`^\\s*${SKILL_MENTION_PATTERN.source}`, "u");
+const LEADING_SKILL_MENTION = new RegExp(`^\\s*${SKILL_MENTION_PATTERN.source}(?=\\s|$)`, "u");
 
 /** A message opening with a mention, such as `deploy` and ` ship it` for `$deploy ship it`. */
 export function leadingGrokSkillMention(

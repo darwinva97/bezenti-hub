@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- a random id names a prepared upload.
+// oxlint-disable effecttsgo/node-builtin-import -- a random id names a prepared upload.
 /**
  * Issue #31, point 3: a Project's shared files, without GitHub. A Thread's owner uploads a
  * checkpoint and the Hub makes its tree the next commit of `refs/t3/shared/main` (compare-and-swap,

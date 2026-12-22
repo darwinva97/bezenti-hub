@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // An eval script, not server code: it writes results files directly.
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- the platform API is used directly here.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

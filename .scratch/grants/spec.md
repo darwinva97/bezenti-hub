@@ -104,12 +104,12 @@ Un **Grant** es una fila: un dueño presta **un recurso** (Environment, AI accou
 
 ### Quién hace qué (`AccessPolicy`, tabla probada)
 
-| Acción | Se decide sobre | Quién |
-| --- | --- | --- |
+| Acción                                                                         | Se decide sobre      | Quién                                                                                                                          |
+| ------------------------------------------------------------------------------ | -------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | `grant.give`, `grant.offer`, `grant.setLimits`, `grant.revoke`, `grant.cancel` | el dueño del recurso | el User dueño; si es una Organization, sus Admins y su Steward. A un Plan: solo el Owner, y solo recursos que él puede prestar |
-| `grant.decide` (aceptar, rechazar, aplicar un enlace), `grant.return` | el Space destino | Organization: sus Admins; Personal space: su dueño |
-| `grant.viewGiven` | el dueño del recurso | los mismos que `grant.give` |
-| `grant.viewReceived` | el Space destino | quien trabaja en él ve los `active`; los `pending` solo quien decide |
+| `grant.decide` (aceptar, rechazar, aplicar un enlace), `grant.return`          | el Space destino     | Organization: sus Admins; Personal space: su dueño                                                                             |
+| `grant.viewGiven`                                                              | el dueño del recurso | los mismos que `grant.give`                                                                                                    |
+| `grant.viewReceived`                                                           | el Space destino     | quien trabaja en él ve los `active`; los `pending` solo quien decide                                                           |
 
 El Owner como operador no presta ni retira recursos ajenos y ve los Grants ajenos como consumo, no como contenido (decisión de privacidad del mapa).
 
@@ -174,13 +174,13 @@ El Owner como operador no presta ni retira recursos ajenos y ve los Grants ajeno
 
 ### Puertas
 
-| Puerta | Qué se declara |
-| --- | --- |
+| Puerta                                            | Qué se declara                                                                                                                                                                                                                                                                                                                     |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | WS (`RPC_SPACE_ACCESS`, `auth/RpcSpaceAccess.ts`) | `grants.listGiven`, `grants.listReceived`, `grants.give`, `grants.createOffer`, `grants.readOffer`, `grants.claimOffer`, `grants.accept`, `grants.reject`, `grants.cancel`, `grants.end`, `grants.setLimits`; `aiUsage.summary` con `grantId`. Comandos de cliente con `createEnvironmentRpcCommand` y `CLIENT_GUARDED_RPC_SCOPES` |
-| HttpApi / raw routes (`DoorRules.ts`) | `/api/environments/self` cambia su respuesta (lista de Sandboxes); `/api/ai/*` aplica topes. Nada nuevo |
-| MCP (`MCP_TOOL_RULES`) | ninguna herramienta: dar, aceptar y retirar son decisiones de confianza con avisos, de una persona (pregunta abierta 5). Ninguna herramienta existente devuelve Grants ajenos |
-| Executor wire | el Sandbox prestado solo recibe trabajo de Threads de su Space (`boundSpaceOf`, como las dedicadas) |
-| Logs, OTLP | sin tokens de enlace ni credenciales de Sandbox |
+| HttpApi / raw routes (`DoorRules.ts`)             | `/api/environments/self` cambia su respuesta (lista de Sandboxes); `/api/ai/*` aplica topes. Nada nuevo                                                                                                                                                                                                                            |
+| MCP (`MCP_TOOL_RULES`)                            | ninguna herramienta: dar, aceptar y retirar son decisiones de confianza con avisos, de una persona (pregunta abierta 5). Ninguna herramienta existente devuelve Grants ajenos                                                                                                                                                      |
+| Executor wire                                     | el Sandbox prestado solo recibe trabajo de Threads de su Space (`boundSpaceOf`, como las dedicadas)                                                                                                                                                                                                                                |
+| Logs, OTLP                                        | sin tokens de enlace ni credenciales de Sandbox                                                                                                                                                                                                                                                                                    |
 
 ### Clientes
 

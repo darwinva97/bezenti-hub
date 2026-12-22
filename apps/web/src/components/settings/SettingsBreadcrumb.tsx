@@ -83,7 +83,7 @@ export function SettingsBreadcrumb({ pathname }: { pathname: string }) {
   const current = trail.at(-1) ?? "Settings";
 
   return (
-    <WorkspaceBreadcrumb ariaLabel={gt("Settings breadcrumb")}>
+    <WorkspaceBreadcrumb ariaLabel={gt`Settings breadcrumb`}>
       {trail.slice(0, -1).map((label) => (
         <Fragment key={label}>
           <WorkspaceBreadcrumbItem>{label}</WorkspaceBreadcrumbItem>

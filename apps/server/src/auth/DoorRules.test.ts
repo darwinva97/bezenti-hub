@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - reads the server's own sources to list its doors.
+// oxlint-disable effecttsgo/node-builtin-import -- reads the server's own sources to list its doors.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
@@ -28,6 +28,7 @@ import {
   RAW_ROUTE_RULES,
 } from "./DoorRules.ts";
 import { MAKITA_ALLOWED_TOOLS } from "../mcp/McpInvocationContext.ts";
+import { TOOL_CALL } from "../mcp/McpToolExposure.ts";
 import { spaceAccessForRpcMethod } from "./RpcSpaceAccess.ts";
 
 const SRC = NodePath.resolve(NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)), "..");
@@ -75,6 +76,8 @@ const mcpTools = (
       : [];
   }),
 );
+// Registered by hand in McpHttpServer.ts, so no Tool.make names it.
+mcpTools.push(TOOL_CALL);
 
 const endpoints = (() => {
   const found: Array<string> = [];
@@ -1101,6 +1104,14 @@ describe("every door of the Keycloak sign-in spec (ticket 11)", () => {
       expect(RAW_ROUTE_RULES[door], door).toHaveProperty("own");
       expect(AMBIENT_COOKIE_RULES[door], door).toBeDefined();
     }
+  });
+
+  it("opens no door to what the Hub leaves out: another Hub, imports, its theme", () => {
+    const pattern =
+      /threadHandoff|t3_thread_handoff|t3_thread_import|t3_theme_set|environment_link/u;
+    expect(
+      [...WsRpcGroup.requests.keys(), ...mcpTools].filter((name) => pattern.test(name)),
+    ).toEqual([]);
   });
 
   it("opens no WS RPC or MCP tool for sign-in settings, Keycloak or Platform invitations", () => {

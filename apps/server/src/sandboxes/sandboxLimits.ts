@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- measures homes with `du` and the host with statfs.
+// oxlint-disable effecttsgo/node-builtin-import -- measures homes with `du` and the host with statfs.
 /**
  * A Sandbox's limits: the Installation's defaults, a Space's override over them, and the disk
  * check the Hub runs itself (a home is a plain directory, so no runtime limits its size). Pure but
@@ -255,7 +255,7 @@ export const measureWithDu = (
     child.stderr?.setEncoding("utf8");
     child.stderr?.on("data", errors.chunk);
     let stdout = "";
-    // @effect-diagnostics-next-line globalTimersInEffect:off -- kills the child it started.
+    // oxlint-disable-next-line effecttsgo/global-timers-in-effect -- kills the child it started.
     timer = setTimeout(
       () => settle({ _tag: "failed", reason: `it took longer than ${timeoutMs / 1000} s` }),
       timeoutMs,

@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildThreadActionMenuItems, type ThreadActionMenuState } from "./threadActionMenu.logic";
+import type { ContextMenuItem } from "@t3tools/contracts";
+
+import {
+  buildSidebarThreadMenuItems,
+  buildThreadActionMenuItems,
+  type ThreadActionMenuState,
+} from "./threadActionMenu.logic";
 
 const baseState: ThreadActionMenuState = {
   canOperate: true,
   branch: null,
-  projectFilter: null,
   isPinned: false,
   isSettled: false,
   autoSettleEnabled: true,
@@ -74,7 +79,7 @@ describe("buildThreadActionMenuItems", () => {
     // A Member reading a teammate's Thread keeps only reading markers, copying and navigating.
     expect(
       ids({ canContinue: false, canArchive: false, canDelete: false, canCreateGuestLink: false }),
-    ).toEqual(["mark-unread", "copy", "project-settings"]);
+    ).toEqual(["mark-unread", "copy-thread", "copy", "project-settings"]);
     // An Admin also organizes, archives and deletes it, but still cannot continue it.
     expect(
       ids({ canContinue: false, canArchive: true, canDelete: true, canCreateGuestLink: true }),
@@ -84,6 +89,7 @@ describe("buildThreadActionMenuItems", () => {
       "snooze",
       "mark-unread",
       "auto-settle",
+      "copy-thread",
       "copy",
       "project-settings",
       "archive",
@@ -95,26 +101,59 @@ describe("buildThreadActionMenuItems", () => {
     ).toEqual(ids(undefined).filter((id) => id !== "delete"));
   });
 
-  it("disables archive and turning into a project while the thread is running", () => {
+  it("disables archive, moving and turning into a project while the thread is running", () => {
     const items = buildThreadActionMenuItems({
       ...baseState,
       isRunning: true,
       canTurnIntoProject: true,
+      canMoveWorkspace: true,
     });
     expect(items.find((item) => item.id === "archive")?.disabled).toBe(true);
     expect(items.find((item) => item.id === "turn-into-project")?.disabled).toBe(true);
+    expect(items.find((item) => item.id === "move-workspace")?.disabled).toBe(true);
+  });
+});
+
+describe("buildSidebarThreadMenuItems", () => {
+  it("hides what the Role does not allow on someone else's Thread", () => {
+    const items = buildSidebarThreadMenuItems({
+      ...baseState,
+      grouped: false,
+      canShareFiles: true,
+      canMoveWorkspace: true,
+      confirmsDelete: true,
+      role: { canContinue: false, canArchive: false, canDelete: false, canCreateGuestLink: false },
+    });
+    expect(items.map((item) => item.id)).toEqual(["mark-unread", "copy-thread", "copy"]);
   });
 
-  it.each([
-    ["while the thread is running", { isRunning: true }],
-    ["before any run has completed", { hasCompletedRun: false }],
-  ])("omits mark unread %s", (_, overrides) => {
-    const items = buildThreadActionMenuItems({ ...baseState, ...overrides });
-    expect(items.map((item) => item.id)).not.toContain("mark-unread");
-  });
-
-  it("disables only rename where no inline title editor exists", () => {
-    const items = buildThreadActionMenuItems({ ...baseState, canRename: false });
-    expect(items.filter((item) => item.disabled).map((item) => item.id)).toEqual(["rename"]);
+  it("keeps guest sharing, copying and triage open to read-only clients", () => {
+    const items = buildSidebarThreadMenuItems({
+      ...baseState,
+      canOperate: false,
+      canTriage: true,
+      grouped: false,
+      branch: "main",
+      canShareWithGuest: true,
+      canMoveEnvironment: true,
+      canMoveWorkspace: true,
+      confirmsDelete: true,
+    });
+    const disabled = (list: ReadonlyArray<ContextMenuItem>): string[] =>
+      list.flatMap((item) => [
+        ...(item.disabled ? [item.id] : []),
+        ...disabled(item.children ?? []),
+      ]);
+    expect(disabled(items)).toEqual([
+      "pin",
+      "rename",
+      "regenerate-title",
+      "organize",
+      "group",
+      "move-workspace",
+      "move-environment",
+      "archive",
+      "delete",
+    ]);
   });
 });

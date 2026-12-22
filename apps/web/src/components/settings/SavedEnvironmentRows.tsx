@@ -1,8 +1,10 @@
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { SessionPermissions } from "./SessionPermissions";
 import {
   ChevronRightIcon,
   ChevronsLeftRightEllipsisIcon,
   EllipsisIcon,
+  PencilIcon,
   RouteIcon,
 } from "lucide-react";
 import { useState } from "react";
@@ -14,13 +16,14 @@ import {
   connectionStatusText,
   environmentMcpUrl,
 } from "@t3tools/client-runtime/connection";
-import { msg, T, useGT, useMessages } from "gt-react";
-import { m, type MessageResolver } from "../../i18n/messages";
+import { msg, T, useGT, useMessages, mSource, plural, part } from "gt-react";
+import type { MessageResolver } from "../../i18n/messages";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { cn } from "../../lib/utils";
 import { EnvironmentIconMenu } from "./EnvironmentIconPicker";
 import { EnvironmentRoutesList } from "./EnvironmentRoutesList";
+import { RenameEnvironmentDialog } from "./RenameEnvironmentDialog";
 import {
   ConnectionDiagnosisPanel,
   ConnectionDiagnosisSummary,
@@ -52,13 +55,13 @@ type SavedBackendListRowProps = {
 
 export function savedBackendStatus(
   environment: EnvironmentPresentation,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): {
   readonly text: string;
   readonly tone: "muted" | "error";
 } {
   if (!environment.entry.enabled && environment.connection.phase !== "unsupported")
-    return { text: resolve(msg("Off", { $context: "environment switched off" })), tone: "muted" };
+    return { text: resolve(msg({ context: "environment switched off" })`Off`), tone: "muted" };
   const { connection } = environment;
   const error = connectionErrorText(connection, resolve);
   switch (connection.phase) {
@@ -68,9 +71,7 @@ export function savedBackendStatus(
       return { text: resolve(msg("Connecting")), tone: "muted" };
     case "reconnecting":
       return {
-        text: error
-          ? resolve(msg("Reconnecting: {error}", { error }))
-          : resolve(msg("Reconnecting")),
+        text: error ? resolve(msg`Reconnecting: ${{ error }}`) : resolve(msg("Reconnecting")),
         tone: "error",
       };
     case "unsupported":
@@ -78,7 +79,7 @@ export function savedBackendStatus(
     case "error":
       return {
         text: error
-          ? resolve(msg("Connection failed: {error}", { error }))
+          ? resolve(msg`Connection failed: ${{ error }}`)
           : resolve(msg("Connection failed")),
         tone: "error",
       };
@@ -102,6 +103,7 @@ export function SavedBackendListRow({
   const [routesOpen, setRoutesOpen] = useState(initialRoutesOpen);
   const [permissionsOpen, setPermissionsOpen] = useState(false);
   const [diagnosisOpen, setDiagnosisOpen] = useState(false);
+  const [renameOpen, setRenameOpen] = useState(false);
   const environmentId = environment.environmentId;
   const unsupported = environment.connection.phase === "unsupported";
   const blocked = unsupported && !hasSavedBearerRoute(environment.entry);
@@ -119,8 +121,8 @@ export function SavedBackendListRow({
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Could not copy trace ID"),
-          description: error.message,
+          title: gt`Could not copy trace ID`,
+          description: thrownErrorMessage(error, messages),
         }),
       );
     },
@@ -137,18 +139,16 @@ export function SavedBackendListRow({
     onCopy: ({ url }) => {
       toastManager.add({
         type: "success",
-        title: gt("MCP URL copied"),
-        description: gt("Add it to an agent, e.g. claude mcp add --transport http t3 {url}", {
-          url,
-        }),
+        title: gt`MCP URL copied`,
+        description: gt`Add it to an agent, e.g. claude mcp add --transport http t3 ${{ url }}`,
       });
     },
     onError: (error) => {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Could not copy MCP URL"),
-          description: error.message,
+          title: gt`Could not copy MCP URL`,
+          description: thrownErrorMessage(error, messages),
         }),
       );
     },
@@ -183,13 +183,10 @@ export function SavedBackendListRow({
         connectionStatusText(environment.connection, messages))
       : enabled
         ? connectionStatusText(environment.connection, messages)
-        : gt("Switched off")
+        : gt`Switched off`
   }${
     versionMismatch
-      ? `\n${gt("Older than this app: {serverVersion} → {clientVersion}", {
-          serverVersion: versionMismatch.serverVersion,
-          clientVersion: versionMismatch.clientVersion,
-        })}`
+      ? `\n${gt`Older than this app: ${{ serverVersion: versionMismatch.serverVersion }} → ${{ clientVersion: versionMismatch.clientVersion }}`}`
       : ""
   }`;
 
@@ -230,10 +227,8 @@ export function SavedBackendListRow({
             className="inline-flex shrink-0 items-center gap-0.5 rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
           >
             {routeCount === 1
-              ? gt("Routes")
-              : gt("{count, plural, one {{count} route} other {{count} routes}}", {
-                  count: routeCount,
-                })}
+              ? gt`Routes`
+              : gt`${plural({ count: routeCount }, { one: part`${{ count: routeCount }} route`, other: part`${{ count: routeCount }} routes` })}`}
             <ChevronRightIcon
               aria-hidden
               className={cn(
@@ -314,13 +309,13 @@ export function SavedBackendListRow({
             disabled={isRemoving || blocked}
             aria-label={
               enabled
-                ? gt("Switch off {label}", { label: environment.label })
-                : gt("Switch on {label}", { label: environment.label })
+                ? gt`Switch off ${{ label: environment.label }}`
+                : gt`Switch on ${{ label: environment.label }}`
             }
             onCheckedChange={(checked) => onSetEnabled(environmentId, checked)}
           />
         }
-        label={blocked ? gt("Client not supported") : enabled ? gt("Switch off") : gt("Switch on")}
+        label={blocked ? gt`Client not supported` : enabled ? gt`Switch off` : gt`Switch on`}
       />
       <Menu>
         <MenuTrigger
@@ -330,7 +325,7 @@ export function SavedBackendListRow({
               variant="ghost-muted"
               size="icon-xs"
               disabled={isRemoving}
-              aria-label={gt("More actions for {label}", { label: environment.label })}
+              aria-label={gt`More actions for ${{ label: environment.label }}`}
             />
           }
         >
@@ -341,9 +336,13 @@ export function SavedBackendListRow({
             environmentId={environmentId}
             serverConfig={environment.serverConfig}
           />
+          <MenuItem onClick={() => setRenameOpen(true)}>
+            <PencilIcon />
+            <T>Rename…</T>
+          </MenuItem>
           <MenuItem onClick={() => setRoutesOpen((open) => !open)}>
             <RouteIcon />
-            {routesOpen ? gt("Hide routes") : gt("Routes")}
+            {routesOpen ? gt`Hide routes` : gt`Routes`}
           </MenuItem>
           {mcpUrl ? (
             <MenuItem onClick={() => copyMcpUrl(mcpUrl, { url: mcpUrl })}>
@@ -357,10 +356,19 @@ export function SavedBackendListRow({
           ) : null}
           <MenuSeparator />
           <MenuItem variant="destructive" onClick={() => onRemove(environment)}>
-            {isRemoving ? gt("Removing…") : gt("Remove from this device…")}
+            {isRemoving ? gt`Removing…` : gt`Remove from this device…`}
           </MenuItem>
         </MenuPopup>
       </Menu>
+      <RenameEnvironmentDialog
+        open={renameOpen}
+        onOpenChange={setRenameOpen}
+        target={{
+          environmentId,
+          label: environment.label,
+          serverConfig: isConnected ? environment.serverConfig : null,
+        }}
+      />
     </EnvironmentRow>
   );
 }

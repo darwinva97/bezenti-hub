@@ -172,7 +172,8 @@ export const RPC_SPACE_ACCESS = {
   [ORCHESTRATION_V2_WS_METHODS.getFullThreadDiff]: "thread",
   [ORCHESTRATION_V2_WS_METHODS.getWorkflowScript]: "thread",
   [ORCHESTRATION_V2_WS_METHODS.getNativeChildWork]: "thread",
-  [ORCHESTRATION_V2_WS_METHODS.stopWorkflow]: "thread",
+  // Whoever may continue the Thread; its service asks `thread.stop` too.
+  [ORCHESTRATION_V2_WS_METHODS.stopWorkflow]: "owned",
   [ORCHESTRATION_V2_WS_METHODS.forceStopThread]: "thread",
   [WS_METHODS.guestShareCreate]: "thread",
   [WS_METHODS.secretsAnswerRequest]: "thread",
@@ -392,6 +393,30 @@ export const RPC_SPACE_ACCESS = {
   [WS_METHODS.issueTrackersBindProject]: "workProject",
   // Answering a feedback card is its Thread's creator's, as a message; nothing leaves the Hub.
   [WS_METHODS.agentFeedbackAnswerRequest]: "owned",
+  // `issues.list` for the named Project's tracker.
+  [WS_METHODS.issuesSummaries]: "project",
+  [WS_METHODS.pullRequestsArtifacts]: "project",
+  // The host a folder's remote publishes to, read like its other Git state.
+  [WS_METHODS.sourceControlPublishHost]: "readDirectory",
+  [WS_METHODS.subscribeHtmlPreviewTheme]: "thread",
+  // Its target Project must be visible too, and in the same Space (the orchestrator).
+  [WS_METHODS.threadsMoveWorkspace]: "owned",
+  // The Hub's own list, with neither a Thread nor a Project, is the Owner's (`ownerOnlyCall`).
+  [WS_METHODS.toolsList]: "named",
+  // The configured MCP servers run on the Hub machine with the Owner's sign-ins.
+  [WS_METHODS.mcpGatewayServers]: "installation",
+  [WS_METHODS.mcpServerIcons]: "installation",
+  [WS_METHODS.mcpGatewaySignInStart]: "installation",
+  [WS_METHODS.mcpGatewaySignInComplete]: "installation",
+  [WS_METHODS.mcpGatewaySignOut]: "installation",
+  // The MCP servers in the agents' own configuration files on the Hub machine.
+  [WS_METHODS.toolsAgentMcpServers]: "installation",
+  // One set per Installation, with no User or Space on it.
+  [WS_METHODS.homeWidgetsSubscribe]: "installation",
+  [WS_METHODS.homeWidgetsApplyEdits]: "installation",
+  [WS_METHODS.homeWidgetsDelete]: "installation",
+  // A plain file on the Hub machine: the handler also asks for the Owner's own Thread there.
+  [WS_METHODS.secretsStorePasted]: "installation",
   // Signing a Thread's MCP server in acts inside its live session (and needs providers:manage).
   [WS_METHODS.providerMcpSignInStart]: "owned",
   [WS_METHODS.providerMcpSignInComplete]: "owned",
@@ -476,7 +501,8 @@ export const RPC_SPACE_ACCESS = {
     unscoped: "this connection's welcome and the server's own restarts",
   },
   [WS_METHODS.serverGetHostResources]: {
-    unscoped: "the Hub's CPU and memory load, which placing a Thread reads; no paths or ids",
+    unscoped:
+      "the Hub's CPU and memory load, which placing a Thread reads; the handler leaves out agents of Threads that are not the caller's",
   },
   // Each User sees their own sessions and links; the Owner sees everyone's.
   [WS_METHODS.subscribeAuthAccess]: "filtered",
@@ -496,12 +522,15 @@ const notYours = () =>
   });
 const ownerOnly = () => new SpaceActionDeniedError({ message: INSTALLATION_OWNER_ONLY_MESSAGE });
 
-/** A call of an otherwise shared RPC that changes the Hub itself: retrying a device host or
- * updating device tools, unlike listing devices. */
+/** A call of an otherwise shared RPC on the Hub itself: retrying a device host or updating device
+ * tools, unlike listing devices; the tools of no Thread or Project. */
 const ownerOnlyCall = (method: string, payload: unknown) =>
-  method === WS_METHODS.deviceList &&
-  (stringField(payload, "retryHostId") !== undefined ||
-    stringField(payload, "updateTool") !== undefined);
+  (method === WS_METHODS.deviceList &&
+    (stringField(payload, "retryHostId") !== undefined ||
+      stringField(payload, "updateTool") !== undefined)) ||
+  (method === WS_METHODS.toolsList &&
+    stringField(payload, "threadId") === undefined &&
+    stringField(payload, "projectId") === undefined);
 
 const THREAD_KEYS = new Set(["threadId", "threadIds", "conversationThreadId"]);
 // A terminal runs in a folder the client names; it must be one the User may work in.
@@ -750,7 +779,6 @@ export const guardRpcPayload = Effect.fn("RpcSpaceAccess.guardRpcPayload")(funct
         });
       }
     }
-    return;
   }
   if (visibility.all) return;
   const requireVisible = Effect.fn(function* (
@@ -768,6 +796,7 @@ export const guardRpcPayload = Effect.fn("RpcSpaceAccess.guardRpcPayload")(funct
       return yield* notFound();
     }
   });
+  if (access === "owned") return yield* requireVisible([], idsUnder(payload, PROJECT_KEYS));
   if (access === "thread") {
     const threads = idsUnder(payload, THREAD_KEYS);
     if (stringField(payload, "threadId") === undefined) return yield* notFound();

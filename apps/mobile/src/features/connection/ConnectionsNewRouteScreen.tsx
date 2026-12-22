@@ -4,7 +4,7 @@ import * as Haptics from "expo-haptics";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { cn } from "../../lib/cn";
@@ -68,6 +68,15 @@ function PairingForm({
   const connecting = isSubmitting || autoConnect.connecting;
   const pairingConnectionError = submitError ?? autoConnect.error;
 
+  const mountedRef = useRef(true);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records unmount so a sign-in that settles after this form is gone does not update or navigate
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const headerIconColor = useUniwindTheme()["--color-icon"];
 
   const connectDisabled = connecting || addressInput.trim().length === 0;
@@ -79,8 +88,10 @@ function PairingForm({
   };
 
   const finish = (outcome: { readonly ok: boolean; readonly error: string | null }) => {
+    if (!mountedRef.current) return;
     setIsSubmitting(false);
     setSubmitError(outcome.error);
+    if (!navigation.isFocused()) return;
     void Haptics.notificationAsync(
       outcome.ok
         ? Haptics.NotificationFeedbackType.Success
@@ -120,7 +131,7 @@ function PairingForm({
     setIsSubmitting(true);
     const outcome = await signInToHub(address, routeFor);
     if (outcome.cancelled) {
-      setIsSubmitting(false);
+      if (mountedRef.current) setIsSubmitting(false);
       return;
     }
     finish(outcome);
@@ -128,10 +139,10 @@ function PairingForm({
 
   return (
     <SettingsScreen
-      title={gt("Add a Hub")}
+      title={gt`Add a Hub`}
       actions={[
         {
-          accessibilityLabel: connecting ? gt("Signing in") : gt("Sign in"),
+          accessibilityLabel: connecting ? gt`Signing in` : gt`Sign in`,
           loading: connecting,
           icon: "checkmark",
           tintColor: headerIconColor,
@@ -145,6 +156,7 @@ function PairingForm({
       <ScrollView
         nestedScrollEnabled
         contentInsetAdjustmentBehavior="automatic"
+        automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         className="flex-1"
@@ -164,7 +176,7 @@ function PairingForm({
               )}
             >
               <PairingInputRow
-                label={gt("Hub")}
+                label={gt`Hub`}
                 keyboardType="url"
                 placeholder="hub.example.com"
                 returnKeyType="go"
@@ -183,9 +195,7 @@ function PairingForm({
               )}
             >
               {pairingConnectionError ??
-                gt(
-                  "Enter your Hub's address. You sign in with your passkey or password in the browser, then come back here.",
-                )}
+                gt`Enter your Hub's address. You sign in with your passkey or password in the browser, then come back here.`}
             </Text>
           </View>
         </View>
@@ -214,6 +224,7 @@ function PairingInputRow({
         accessibilityLabel={label}
         autoCapitalize="none"
         autoCorrect={false}
+        lineBreakModeIOS="middle"
         textAlignVertical="center"
         className="min-h-[48px] flex-1 self-stretch rounded-none border-0 bg-transparent p-0 text-base leading-[23px]"
       />

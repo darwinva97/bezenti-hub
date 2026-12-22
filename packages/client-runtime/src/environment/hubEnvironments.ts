@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off - The poll runs in React subscriptions, outside an Effect runtime.
+// oxlint-disable effecttsgo/global-timers -- The poll runs in React subscriptions, outside an Effect runtime.
 // Where each Thread runs, as every client shows it: the Hub's Environments list (each machine's
 // name and live status), a Thread's Active environment read from it, and the words and steps of
 // moving a Thread to another machine. Web and mobile share these so they say the same things.

@@ -1,4 +1,3 @@
-// @effect-diagnostics globalJsonInEffect:off - the audit rows as stored.
 /**
  * Makita ticket 12: a pushing task opens one pull request from its own branch into the base, with
  * the four sections; the Hub watches CI on the exact commit it pushed, wakes the Thread on a RED

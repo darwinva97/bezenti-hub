@@ -1,11 +1,8 @@
-import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { CheckIcon, CopyIcon } from "lucide-react";
-import { Atom } from "effect/reactivity";
-import { msg, T, useGT, useMessages } from "gt-react";
-import { m } from "~/i18n/messages";
+import { type M, msg, T, useGT, useMessages } from "gt-react";
 import { type ReactNode, useState } from "react";
 
 import { isElectron } from "~/env";
@@ -15,7 +12,6 @@ import {
   writeTextToClipboard,
 } from "~/hooks/useCopyToClipboard";
 import { readLocalApi } from "~/localApi";
-import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { type EnvironmentPresentation, useEnvironmentHttpBaseUrl } from "~/state/environments";
 import { CommandBlock } from "../CommandBlock";
 import { useAccessEnvironment } from "../settings/useAccessEnvironment";
@@ -24,31 +20,14 @@ import { Dialog } from "../ui/dialog";
 import { toastManager } from "../ui/toast";
 import { WizardFooter, WizardHeader, WizardPanel, WizardPopup, WizardSteps } from "../ui/wizard";
 import { MCP_APPS, type McpApp, mcpHandoffAction, OTHER_MCP_APP_STEPS } from "./mcpApps";
+import { closeUseInAnotherApp } from "./useInAnotherAppDialogStore";
 
-const requestAtom = Atom.make<{ readonly environmentId: EnvironmentId | null } | null>(null).pipe(
-  Atom.keepAlive,
-  Atom.withLabel("mcp:use-in-another-app"),
-);
-
-/** Opens the wizard for `environmentId`, or for the one Sharing & access picks when null. */
-export function openUseInAnotherApp(environmentId: EnvironmentId | null): void {
-  appAtomRegistry.set(requestAtom, { environmentId });
-}
-
-const close = () => appAtomRegistry.set(requestAtom, null);
-
-/** Hosted once at the root, so Cmd-K and Settings can open it from anywhere. */
-export function UseInAnotherAppDialogHost() {
-  const request = useAtomValue(requestAtom);
-  return request === null ? null : <UseInAnotherAppDialog requested={request.environmentId} />;
-}
-
-function UseInAnotherAppDialog({ requested }: { readonly requested: EnvironmentId | null }) {
+export function UseInAnotherAppDialog({ requested }: { readonly requested: EnvironmentId | null }) {
   const { environment, label } = useAccessEnvironment(requested);
   const gt = useGT();
-  const title = `${gt("Use T3 Code in another app (MCP)")} · ${label ?? "T3 Code"}`;
+  const title = `${gt`Use T3 Code in another app (MCP)`} · ${label ?? "T3 Code"}`;
   return (
-    <Dialog open onOpenChange={(open) => (open ? undefined : close())}>
+    <Dialog open onOpenChange={(open) => (open ? undefined : closeUseInAnotherApp())}>
       <WizardPopup>
         {environment !== null ? (
           <Wizard key={environment.environmentId} environment={environment} title={title} />
@@ -56,7 +35,7 @@ function UseInAnotherAppDialog({ requested }: { readonly requested: EnvironmentI
           <>
             <WizardHeader title={title} />
             <WizardPanel>
-              <GateMessage title={gt("Connect to an environment first.")} />
+              <GateMessage title={gt`Connect to an environment first.`} />
             </WizardPanel>
           </>
         )}
@@ -67,8 +46,8 @@ function UseInAnotherAppDialog({ requested }: { readonly requested: EnvironmentI
 
 // The app signs in on this server's own page, where the user picks the Space and the level.
 const STEPS = [
-  msg("App", { $context: "wizard step: choose the app" }),
-  msg("Connect", { $context: "wizard step: connect the app" }),
+  msg({ context: "wizard step: choose the app" })`App`,
+  msg({ context: "wizard step: connect the app" })`Connect`,
 ] as const;
 type Step = 0 | 1;
 type Choice = McpApp | "other";
@@ -103,9 +82,7 @@ function Wizard({
       </WizardHeader>
       <WizardPanel>
         {mcpUrl === null ? (
-          <GateMessage
-            title={gt("Connect to {environment} first.", { environment: environment.label })}
-          />
+          <GateMessage title={gt`Connect to ${{ environment: environment.label }} first.`} />
         ) : step === 0 ? (
           <AppStep choice={choice} onChoose={setChoice} />
         ) : choice !== null ? (
@@ -115,7 +92,7 @@ function Wizard({
       {mcpUrl !== null ? (
         <WizardFooter leading={step === 1 ? <ManageAccessButton /> : undefined}>
           {step === 1 ? (
-            <Button onClick={close}>
+            <Button onClick={closeUseInAnotherApp}>
               <T>Done</T>
             </Button>
           ) : (
@@ -205,19 +182,17 @@ function ConnectStep({ mcpUrl, choice }: { readonly mcpUrl: string; readonly cho
   const approve = (
     <p className="text-sm text-muted-foreground">
       {app === null
-        ? gt("When the app opens the sign-in page, sign in, choose what it may do and approve.")
-        : gt("When {app} opens the sign-in page, sign in, choose what it may do and approve.", {
-            app: app.name,
-          })}
+        ? gt`When the app opens the sign-in page, sign in, choose what it may do and approve.`
+        : gt`When ${{ app: app.name }} opens the sign-in page, sign in, choose what it may do and approve.`}
     </p>
   );
   if (anotherWay || app === null) {
     const message = app?.handoff.kind === "copy-message" ? app.handoff.message(mcpUrl) : null;
     return (
       <section className="space-y-4">
-        <CopyRow label={gt("URL")} value={mcpUrl} />
+        <CopyRow label={gt`URL`} value={mcpUrl} />
         {message ? (
-          <CopyRow label={gt("Message", { $context: "message to send" })} value={message} />
+          <CopyRow label={gt({ context: "message to send" })`Message`} value={message} />
         ) : null}
         <ol className="list-decimal space-y-1 ps-5 text-sm">
           {(app?.steps ?? OTHER_MCP_APP_STEPS).map((step) => (
@@ -229,14 +204,14 @@ function ConnectStep({ mcpUrl, choice }: { readonly mcpUrl: string; readonly cho
             <T>Apps that require their own client ID cannot connect.</T>
           </p>
         ) : app.docs ? (
-          <TextButton onClick={() => openLink(app.docs ?? "")}>
-            {gt("{app} help", { app: app.name })}
+          <TextButton onClick={() => openLink(app.docs ?? "", m)}>
+            {gt`${{ app: app.name }} help`}
           </TextButton>
         ) : null}
         {approve}
         {app === null ? null : (
           <TextButton onClick={() => setAnotherWay(false)}>
-            {app.handoff.kind === "commands" ? gt("Back to commands") : gt("Back to one click")}
+            {app.handoff.kind === "commands" ? gt`Back to commands` : gt`Back to one click`}
           </TextButton>
         )}
       </section>
@@ -245,7 +220,7 @@ function ConnectStep({ mcpUrl, choice }: { readonly mcpUrl: string; readonly cho
   return (
     <section className="space-y-4">
       <PrimaryAction app={app} mcpUrl={mcpUrl} />
-      <CopyRow label={gt("URL")} value={mcpUrl} />
+      <CopyRow label={gt`URL`} value={mcpUrl} />
       {approve}
       <TextButton onClick={() => setAnotherWay(true)}>
         <T>Set up another way</T>
@@ -272,7 +247,7 @@ function TextButton({
   );
 }
 
-function openLink(url: string) {
+function openLink(url: string, m: M) {
   void readLocalApi()
     ?.shell.openExternal(url)
     .catch((error: unknown) =>
@@ -298,7 +273,7 @@ function PrimaryAction({ app, mcpUrl }: { readonly app: McpApp; readonly mcpUrl:
               .map((command) => <CommandBlock key={command} command={command} />)
           : null}
         <p className="text-xs text-muted-foreground">
-          {gt("Run these where {app} runs.", { app: app.name })}
+          {gt`Run these where ${{ app: app.name }} runs.`}
         </p>
         {note}
       </div>
@@ -308,11 +283,11 @@ function PrimaryAction({ app, mcpUrl }: { readonly app: McpApp; readonly mcpUrl:
   // The desktop app reports a link nothing opens and falls back; a browser cannot tell, and
   // opens an app link in place (a new tab for it would stay blank), so its toast keeps the web.
   const openApp = () => {
-    if (appLink === null) return openLink(link);
+    if (appLink === null) return openLink(link, m);
     if (!isElectron) return window.location.assign(appLink);
     void readLocalApi()
       ?.shell.openExternal(appLink)
-      .catch(() => openLink(link));
+      .catch(() => openLink(link, m));
   };
   const handOff = async () => {
     if (copy !== null) {
@@ -323,8 +298,8 @@ function PrimaryAction({ app, mcpUrl }: { readonly app: McpApp; readonly mcpUrl:
       if (!copied) {
         toastManager.add({
           type: "error",
-          title: gt("Could not copy"),
-          description: gt("Use Set up another way."),
+          title: gt`Could not copy`,
+          description: gt`Use Set up another way.`,
         });
         return;
       }
@@ -338,10 +313,8 @@ function PrimaryAction({ app, mcpUrl }: { readonly app: McpApp; readonly mcpUrl:
           : {
               actionProps: {
                 children:
-                  appLink === null
-                    ? gt("Open {app}", { app: app.name })
-                    : gt("Get {app}", { app: app.name }),
-                onClick: () => openLink(link),
+                  appLink === null ? gt`Open ${{ app: app.name }}` : gt`Get ${{ app: app.name }}`,
+                onClick: () => openLink(link, m),
               },
             }),
       });
@@ -371,7 +344,7 @@ function CopyRow({ label, value }: { readonly label: string; readonly value: str
       <Button
         size="icon-xs"
         variant="ghost"
-        aria-label={gt("Copy {label}", { label })}
+        aria-label={gt`Copy ${{ label }}`}
         onClick={() => copyToClipboard(value, undefined)}
       >
         {isCopied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
@@ -388,11 +361,11 @@ function ManageAccessButton() {
     <Button
       variant="ghost"
       onClick={() => {
-        close();
+        closeUseInAnotherApp();
         void navigate({ to: "/settings/user/$section", params: { section: "sessions" } });
       }}
     >
-      {gt("Manage access")}
+      {gt`Manage access`}
     </Button>
   );
 }

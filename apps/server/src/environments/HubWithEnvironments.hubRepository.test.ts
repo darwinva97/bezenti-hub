@@ -6,6 +6,7 @@ import {
   CheckpointRef,
   CheckpointScopeId,
   CommandId,
+  EnvironmentId,
   EventId,
   ProjectId,
   ProviderInstanceId,
@@ -15,6 +16,7 @@ import {
 } from "@t3tools/contracts";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -25,8 +27,9 @@ import * as HubRepository from "../checkpointing/HubRepository.ts";
 import * as HubRepositoryMaintenance from "../checkpointing/HubRepositoryMaintenance.ts";
 import * as HubRepositoryUploadIssues from "../checkpointing/HubRepositoryUploadIssues.ts";
 import { addMember } from "../auth/UserAuth.testkit.ts";
+import * as EnvironmentExecutor from "../environment/EnvironmentExecutor.ts";
 import * as RemoteEnvironments from "../environment/RemoteEnvironments.ts";
-import { ClaudeProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import { checkpointRefForScopeOrdinal } from "../orchestration-v2/CheckpointService.ts";
 import * as CheckpointUploadService from "../orchestration-v2/CheckpointUploadService.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
@@ -180,6 +183,63 @@ const PUSH_FAILED = {
     detail: "src refspec does not match any",
   },
 } as const;
+
+describe("Checkpoint preparation and copies on a Thread's machine", () => {
+  const checkpointsOf = Effect.fn(function* (executorContractVersion: number) {
+    const hub = yield* makeHub();
+    const environmentId = EnvironmentId.make("environment:copies");
+    const machine = yield* connectProtocolEnvironment(hub, {
+      environmentId,
+      instanceId: ProviderInstanceId.make("claudeAgent"),
+      driver: CLAUDE,
+      capabilities: ClaudeProviderCapabilities,
+      executorContractVersion,
+    });
+    const executor = yield* hub
+      .service(EnvironmentExecutor.EnvironmentExecutorRegistry)
+      .get(environmentId);
+    // What the Hub asks of every machine as it connects.
+    assert.equal((yield* machine.nextFrame).method, "terminal.reconcile");
+    return { machine, checkpoints: executor.workspace.checkpoints };
+  });
+  const cwd = "/remote/projects/copies";
+  const copy = {
+    cwd,
+    fromCheckpointRef: CheckpointRef.make("refs/t3/orchestration-v2/checkpoints/copies/ordinal/1"),
+    toCheckpointRef: CheckpointRef.make("refs/t3/orchestration-v2/checkpoints/copies/ordinal/2"),
+  };
+
+  it.live("run on that machine", () =>
+    Effect.gen(function* () {
+      const { machine, checkpoints } = yield* checkpointsOf(20);
+      const preparing = yield* checkpoints.prepareCheckpoint(cwd).pipe(Effect.forkScoped);
+      yield* answerNext(machine, "checkpoint.prepare", { cwd }, { _tag: "success", value: null });
+      yield* Fiber.join(preparing);
+      for (const [method, run] of [
+        ["checkpoint.copyRef", checkpoints.copyCheckpointRef(copy)],
+        ["checkpoint.copyRefIfUnchanged", checkpoints.copyCheckpointRefIfUnchanged(copy)],
+      ] as const) {
+        const copying = yield* run.pipe(Effect.forkScoped);
+        yield* answerNext(machine, method, copy, { _tag: "success", value: true });
+        assert.isTrue(yield* Fiber.join(copying), method);
+      }
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("are not asked of a machine before contract 20, whose turns capture instead", () =>
+    Effect.gen(function* () {
+      const { machine, checkpoints } = yield* checkpointsOf(19);
+      yield* checkpoints.prepareCheckpoint(cwd);
+      assert.isFalse(yield* checkpoints.copyCheckpointRef(copy));
+      assert.isFalse(yield* checkpoints.copyCheckpointRefIfUnchanged(copy));
+      const asked = yield* machine.nextFrame.pipe(
+        Effect.repeat({ until: (frame) => String(frame.method).startsWith("checkpoint.") }),
+        Effect.timeoutOption("600 millis"),
+      );
+      assert.isTrue(Option.isNone(asked));
+    }).pipe(Effect.scoped),
+  );
+});
 
 describe("Hub repository", () => {
   it.live(
@@ -461,7 +521,7 @@ describe("Hub repository", () => {
         environmentId: opened.environmentId,
         instanceId: opened.instanceId,
         driver: CLAUDE,
-        capabilities: ClaudeProviderCapabilitiesV2,
+        capabilities: ClaudeProviderCapabilities,
       });
       const retried = yield* back.nextFrame;
       assert.equal(retried.method, "checkpoint.push");
@@ -575,7 +635,7 @@ describe("Hub repository", () => {
         environmentId: opened.environmentId,
         instanceId: opened.instanceId,
         driver: CLAUDE,
-        capabilities: ClaudeProviderCapabilitiesV2,
+        capabilities: ClaudeProviderCapabilities,
       });
       yield* assertNoRequest(back, "checkpoint.push");
     }).pipe(Effect.scoped),

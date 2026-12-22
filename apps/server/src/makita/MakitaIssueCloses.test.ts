@@ -1,4 +1,3 @@
-// @effect-diagnostics globalJsonInEffect:off - the audit rows as stored.
 /**
  * Makita ticket 26: the agent asks, the Hub decides. A task's own open issue is closed with a
  * verdict only with the capability on, nothing paused, at or above the threshold, once per issue

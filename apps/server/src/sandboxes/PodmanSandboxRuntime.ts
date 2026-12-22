@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- drives the `podman` CLI and checks its user session.
+// oxlint-disable effecttsgo/node-builtin-import -- drives the `podman` CLI and checks its user session.
 /**
  * The Podman Sandbox runtime: a rootless container per Sandbox, named from its id, mounting only
  * its home, its Hub-written state (read-only) and its Hub socket's directory, unprivileged, in a network of its own without the

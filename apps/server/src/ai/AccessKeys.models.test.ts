@@ -1,4 +1,3 @@
-// @effect-diagnostics globalJsonInEffect:off - reads the audit's JSON detail.
 /**
  * Access-keys ticket 02: the models an access key may use, checked before any account is chosen,
  * listed by `/v1/models` in every shape, and offered to the form; on a real port over the fake

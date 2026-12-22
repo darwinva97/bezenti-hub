@@ -1,4 +1,3 @@
-// @effect-diagnostics globalJsonInEffect:off - reads the audit's JSON detail.
 /**
  * Access-keys ticket 07: an access key follows its Space. Deleting an Organization or removing the
  * User of a Personal space revokes its keys in the same transaction; archiving or disabling only

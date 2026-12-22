@@ -6,12 +6,14 @@ import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 
 import { useAtomValue } from "@effect/atom-react";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
+import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
 import { shortcutLabelForCommand } from "../../keybindings";
 import {
   navigateHistory,
   useCanNavigateHistory,
   type HistoryDirection,
 } from "../../navigationHistory";
+import { hasMcpFailuresAtom } from "../../state/presentation";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { cn } from "../../lib/utils";
 import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
@@ -30,7 +32,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarTrigger,
-  useSidebar,
+  useSidebarMobile,
 } from "../ui/sidebar";
 import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPreferences";
 import { usePrimarySessionState } from "../../environments/primary";
@@ -39,6 +41,7 @@ import { IssueGlyph } from "../issue/issuePresentation";
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
 import { useCurrentUserName } from "./useCurrentUserName";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
+import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
 import { SpaceSelector } from "./SpaceSelector";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
@@ -70,11 +73,11 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
       )}
     >
       {backdropVariant ? <SidebarStageBackdrop variant={backdropVariant} /> : null}
-      <div className="relative top-[calc(var(--workspace-controls-top)-env(safe-area-inset-top))] z-10 ml-[calc(var(--workspace-controls-left)+1px-env(safe-area-inset-left))] flex shrink-0 items-center md:hidden">
+      <div className="relative top-[calc(var(--workspace-controls-top)-env(safe-area-inset-top))] z-10 ml-[calc(var(--workspace-controls-left)-env(safe-area-inset-left))] flex shrink-0 items-center md:hidden">
         <SidebarTrigger
           variant={backdropVariant ? "media-navigation" : "ghost"}
           className="relative top-auto translate-y-0"
-          aria-label={gt("Toggle main sidebar")}
+          aria-label={gt`Toggle main sidebar`}
         />
       </div>
       <div className="relative z-10 flex h-8 min-w-0 flex-1 flex-wrap content-start items-center gap-x-2 overflow-hidden py-0.5">
@@ -136,7 +139,7 @@ function HistoryNavigationButton({
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const enabled = useCanNavigateHistory(direction);
   const gt = useGT();
-  const label = direction === "back" ? gt("Go back") : gt("Go forward");
+  const label = direction === "back" ? gt`Go back` : gt`Go forward`;
   const shortcutLabel = shortcutLabelForCommand(
     keybindings,
     direction === "back" ? "navigation.back" : "navigation.forward",
@@ -174,7 +177,7 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
   const gt = useGT();
   return (
     <Link
-      aria-label={gt("T3 Code home")}
+      aria-label={gt`T3 Code home`}
       className={cn(
         "relative z-10 ml-[var(--workspace-titlebar-content-left)] hidden h-7 w-fit min-w-0 shrink-0 items-center overflow-hidden rounded-md outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset md:flex",
         onBackdrop ? "text-white" : "text-foreground",
@@ -226,11 +229,32 @@ function SidebarUtilityItem({
   );
 }
 
+/** The dot marks MCP servers that failed. */
+function SettingsItemIcon({ needsAttention }: { needsAttention: boolean }) {
+  return (
+    <>
+      <SettingsIcon />
+      {needsAttention ? (
+        <span
+          aria-hidden
+          className="absolute right-1 top-1 size-2 rounded-full bg-warning ring-2 ring-sidebar"
+        />
+      ) : null}
+    </>
+  );
+}
+
 /**
  * The Settings button of a signed-in User always says "Settings", with their name as a smaller
  * second line: a name equal to an Organization's sits right under the Space selector.
  */
-export function SidebarUserSettingsItem({ onClick }: { onClick: () => void }) {
+export function SidebarUserSettingsItem({
+  onClick,
+  needsAttention = false,
+}: {
+  onClick: () => void;
+  needsAttention?: boolean;
+}) {
   const name = useCurrentUserName();
   return (
     <SidebarMenuItem className="min-w-0 flex-1">
@@ -239,7 +263,7 @@ export function SidebarUserSettingsItem({ onClick }: { onClick: () => void }) {
         size={name ? "lg" : undefined}
         onClick={onClick}
       >
-        <SettingsIcon />
+        <SettingsItemIcon needsAttention={needsAttention} />
         <span className="flex min-w-0 flex-1 flex-col text-left leading-tight">
           <span className="truncate">Settings</span>
           {name ? <span className="truncate text-muted-foreground text-xs">{name}</span> : null}
@@ -249,25 +273,39 @@ export function SidebarUserSettingsItem({ onClick }: { onClick: () => void }) {
   );
 }
 
-function SidebarSettingsItem({ onClick }: { onClick: () => void }) {
+function SidebarSettingsItem({
+  onClick,
+  needsAttention,
+}: {
+  onClick: () => void;
+  needsAttention: boolean;
+}) {
   const session = usePrimarySessionState();
   // A pairing-link session has no User, so it has no name to show.
   if (session.data?.authenticated === true && session.data.userId !== undefined) {
-    return <SidebarUserSettingsItem onClick={onClick} />;
+    return <SidebarUserSettingsItem onClick={onClick} needsAttention={needsAttention} />;
   }
-  return <SidebarUtilityItem icon={<SettingsIcon />} label="Settings" onClick={onClick} />;
+  return (
+    <SidebarUtilityItem
+      icon={<SettingsItemIcon needsAttention={needsAttention} />}
+      label="Settings"
+      onClick={onClick}
+    />
+  );
 }
 
 const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const navigate = useNavigate();
   const navigateToMainApp = useNavigateToMainApp();
   const gt = useGT();
-  const { isMobile, setOpenMobile } = useSidebar();
+  const { isMobile, setOpenMobile } = useSidebarMobile();
   const isOnUtilityPage = useLocation({
     select: (location) => isSidebarUtilityPage(location.pathname),
   });
+  const hasMcpFailures = useAtomValue(hasMcpFailuresAtom);
   const pullRequestsSupported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
+  const [hiddenEntries] = useHiddenNavigationEntries();
   const closeMobileSidebar = () => {
     if (isMobile) {
       setOpenMobile(false);
@@ -302,7 +340,8 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   };
 
   return (
-    <SidebarMenu className="flex-row items-center">
+    // Keep room for undo and updates at the minimum sidebar width.
+    <SidebarMenu className="flex-row items-center @max-[14.5rem]:has-[[data-host-pressure]]:[&_[data-size=icon]]:max-w-6">
       {isOnUtilityPage ? (
         <SidebarMenuItem className="min-w-0 flex-1">
           <SidebarMenuButton onClick={handleBackClick}>
@@ -314,39 +353,48 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
         </SidebarMenuItem>
       ) : (
         <>
-          <SidebarSettingsItem onClick={handleSettingsClick} />
-          {pullRequestsSupported ? (
+          <SidebarSettingsItem onClick={handleSettingsClick} needsAttention={hasMcpFailures} />
+          {pullRequestsSupported && !hiddenEntries.includes("pullRequests") ? (
             <SidebarUtilityItem
               icon={<PullRequestGlyph.pullRequest />}
-              label={gt("Pull requests")}
+              label={gt`Pull requests`}
               onClick={handlePullRequestsClick}
             />
           ) : null}
-          {issuesSupported ? (
+          {issuesSupported && !hiddenEntries.includes("issues") ? (
             <SidebarUtilityItem
               icon={<IssueGlyph.issue />}
-              label={gt("Issues", { $context: "sidebar link to the list of issues" })}
+              label={gt({ context: "sidebar link to the list of issues" })`Issues`}
               onClick={handleIssuesClick}
             />
           ) : null}
-          <SidebarUtilityItem
-            icon={<ChartNoAxesColumnIcon />}
-            label={gt("Usage")}
-            onClick={handleUsageClick}
-          />
+          {!hiddenEntries.includes("usage") ? (
+            <SidebarUtilityItem
+              icon={<ChartNoAxesColumnIcon />}
+              label={gt`Usage`}
+              onClick={handleUsageClick}
+            />
+          ) : null}
         </>
       )}
       <SidebarThreadUndoNotice />
+      <SidebarHostPressureWarning />
     </SidebarMenu>
   );
 });
 
-export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
+export const SidebarChromeFooter = memo(function SidebarChromeFooter({
+  isElectron,
+}: {
+  isElectron: boolean;
+}) {
   return (
-    <SidebarFooter>
+    <SidebarFooter className="@container">
       <SidebarProviderUpdatePill />
       <SpaceSelector />
-      <SidebarUtilityMenu />
+      <div className={cn(isElectron && "drag-region")}>
+        <SidebarUtilityMenu />
+      </div>
     </SidebarFooter>
   );
 });

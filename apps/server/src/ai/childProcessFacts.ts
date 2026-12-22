@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- reads /proc (Linux) or asks ps/lsof (macOS) about one PID.
+// oxlint-disable effecttsgo/node-builtin-import -- reads /proc (Linux) or asks ps/lsof (macOS) about one PID.
 /**
  * What the Hub can tell about one process it started, without trusting the process: the TCP
  * sockets it listens on, and an identity (start time and executable) that a reused PID cannot

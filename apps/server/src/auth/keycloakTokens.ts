@@ -42,6 +42,7 @@ export const seal = (
         contextOf(kind, loginId),
       ),
     ),
+    // oxlint-disable-next-line t3code/require-error-cause -- the cause may hold the refresh token or its key
     Effect.mapError(() => new SealedTokenError({ operation: "seal", kind })),
     Effect.catchDefect(() => Effect.fail(new SealedTokenError({ operation: "seal", kind }))),
   );
@@ -56,6 +57,7 @@ export const open = (
   secretStore.getOrCreateRandom(REFRESH_TOKEN_KEY_NAME, 32).pipe(
     Effect.flatMap((key) => AccountCredentials.open(key, sealed, contextOf(kind, loginId))),
     Effect.map((plaintext) => Redacted.make(new TextDecoder().decode(plaintext))),
+    // oxlint-disable-next-line t3code/require-error-cause -- the cause may hold the refresh token or its key
     Effect.mapError(() => new SealedTokenError({ operation: "open", kind })),
     Effect.catchDefect(() => Effect.fail(new SealedTokenError({ operation: "open", kind }))),
   );

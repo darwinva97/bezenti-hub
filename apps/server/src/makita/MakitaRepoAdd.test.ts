@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalJsonInEffect:off - real git checkouts for the Projects, and the audit rows as stored.
+// oxlint-disable effecttsgo/node-builtin-import -- real git checkouts for the Projects, and the audit rows as stored.
 /**
  * Makita ticket 21: a repository added by name. The Space's Project with that remote is reused;
  * otherwise the Hub's clone path makes one in the configuration's Space, as the person, audited.

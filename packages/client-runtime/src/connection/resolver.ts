@@ -99,6 +99,7 @@ const makePrimaryBroker = Effect.fn("clientRuntime.connection.broker.makePrimary
       httpBaseUrl: target.httpBaseUrl,
       wsBaseUrl: target.wsBaseUrl,
       bearerToken: bearerToken.value,
+      connectionMethod: "direct",
     });
     return {
       ...authorized,
@@ -122,9 +123,7 @@ const makeBearerBroker = Effect.fn("clientRuntime.connection.broker.makeBearer")
       return yield* new ConnectionBlockedError({
         reason: "configuration",
         ...translatableDetail(
-          msg("Connection profile {connectionId} is not a bearer connection.", {
-            connectionId: target.connectionId,
-          }),
+          msg`Connection profile ${{ connectionId: target.connectionId }} is not a bearer connection.`,
         ),
       });
     }
@@ -150,6 +149,7 @@ const makeBearerBroker = Effect.fn("clientRuntime.connection.broker.makeBearer")
       httpBaseUrl: profile.httpBaseUrl,
       wsBaseUrl: profile.wsBaseUrl,
       bearerToken: credential.token,
+      connectionMethod: "direct",
     });
     return {
       ...authorized,
@@ -175,9 +175,7 @@ const makeSshBroker = Effect.fn("clientRuntime.connection.broker.makeSsh")(funct
       return yield* new ConnectionBlockedError({
         reason: "configuration",
         ...translatableDetail(
-          msg("Connection profile {connectionId} is not an SSH connection.", {
-            connectionId: target.connectionId,
-          }),
+          msg`Connection profile ${{ connectionId: target.connectionId }} is not an SSH connection.`,
         ),
       });
     }
@@ -221,6 +219,7 @@ const makeSshBroker = Effect.fn("clientRuntime.connection.broker.makeSsh")(funct
       httpBaseUrl: prepared.bootstrap.httpBaseUrl,
       wsBaseUrl: prepared.bootstrap.wsBaseUrl,
       bearerToken: prepared.bearerToken,
+      connectionMethod: "ssh",
     });
     return {
       ...authorized,

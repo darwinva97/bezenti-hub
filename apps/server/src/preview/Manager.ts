@@ -37,6 +37,7 @@ export class PreviewManager extends Context.Service<
         readonly automationOwner?: string;
         /** The User who opened it (WS `preview.open`); none for an agent's or a popup. */
         readonly openedBy?: string;
+        readonly openerTabId?: string;
         /** Runs before the `opened` event publishes, so subscribers find state keyed by the tab. */
         readonly beforePublish?: (snapshot: PreviewSessionSnapshot) => void;
       },
@@ -217,6 +218,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
           ? { automationOwner: input.automationOwner }
           : {}),
         ...(input.reveal === undefined ? {} : { reveal: input.reveal }),
+        ...(input.openerTabId === undefined ? {} : { openerTabId: input.openerTabId }),
         updatedAt,
       };
       yield* SynchronizedRef.modifyEffect(stateRef, (state) =>
@@ -280,6 +282,8 @@ export const make = Effect.gen(function* PreviewManagerMake() {
                 ...(input.navStatus.download === undefined
                   ? {}
                   : { download: input.navStatus.download }),
+                canGoBack: input.canGoBack,
+                canGoForward: input.canGoForward,
               }
             : {
                 type: "navigated",
@@ -513,9 +517,9 @@ export const make = Effect.gen(function* PreviewManagerMake() {
     resize,
     adjust,
     close,
-    openerOf: Effect.fn("PreviewManager.openerOf")(function* (threadId: string, tabId: string) {
-      return openers.get(compositeKey(threadId, tabId));
-    }),
+    openerOf: Effect.fn("PreviewManager.openerOf")((threadId: string, tabId: string) =>
+      Effect.sync(() => openers.get(compositeKey(threadId, tabId))),
+    ),
     registerBeforeClose,
     list,
     events,

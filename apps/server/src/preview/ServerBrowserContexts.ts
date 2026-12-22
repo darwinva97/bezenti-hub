@@ -1,10 +1,10 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off - Owns Playwright resources, their idle timer and profile folders outside the Effect runtime.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date, effecttsgo/global-timers -- Owns Playwright resources, their idle timer and profile folders outside the Effect runtime.
 import { constVoid } from "effect/Function";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import type { Browser, BrowserContext, CDPSession } from "playwright-core";
+import type { Browser, BrowserContext, BrowserType, CDPSession } from "playwright-core";
 
 import { sandboxDisabled } from "./PreviewBrowserHost.ts";
 
@@ -81,6 +81,12 @@ const stubWorkerBadges = (client: Browser | BrowserContext) => {
   };
 };
 
+/** The file operations profiles take, replaceable by tests. */
+type ProfileFiles = Pick<
+  typeof NodeFSP,
+  "mkdir" | "rm" | "writeFile" | "rename" | "utimes" | "readFile" | "readdir" | "stat" | "lstat"
+>;
+
 interface Options {
   readonly profilesDir: string;
   readonly executable: () => Promise<string>;
@@ -98,6 +104,8 @@ interface Options {
   /** Closes the shared browser once it has held no context for this long. */
   readonly idleBrowserMs?: number;
   readonly onContextClose?: (context: BrowserContext) => void;
+  readonly browserType?: Pick<BrowserType, "launch" | "launchPersistentContext">;
+  readonly fs?: ProfileFiles;
 }
 
 const UA_PLATFORMS: Partial<Record<NodeJS.Platform, string>> = {
@@ -182,6 +190,14 @@ export class ServerBrowserContexts {
     this.options = options;
   }
 
+  private chromium() {
+    return this.options.browserType ?? loadPlaywright().chromium;
+  }
+
+  private fs(): ProfileFiles {
+    return this.options.fs ?? NodeFSP;
+  }
+
   private async launchOptions() {
     const executable = await this.options.executable();
     const env = this.options.env ?? process.env;
@@ -219,7 +235,7 @@ export class ServerBrowserContexts {
   private sharedBrowser() {
     if (!this.browser) {
       const launched = this.launchOptions().then(async ({ executable, ...options }) => {
-        const { chromium } = loadPlaywright();
+        const chromium = this.chromium();
         const browser = await this.launch(executable, (executablePath) =>
           chromium.launch({ ...options, executablePath }),
         );
@@ -294,11 +310,15 @@ export class ServerBrowserContexts {
       this.preparing.add(key);
       created = this.enqueue(async () => {
         try {
+          if (this.closing) throw new Error("The preview browser is closed.");
           await this.prepare(persistent);
         } finally {
           this.preparing.delete(key);
         }
-      }).then(() => this.launchPersistent(persistent));
+      }).then(() => {
+        if (this.closing) throw new Error("The preview browser is closed.");
+        return this.launchPersistent(persistent);
+      });
     }
     const pending = created.then(async (context) => {
       context.on("close", () => {
@@ -327,12 +347,12 @@ export class ServerBrowserContexts {
   /** Whose the Space folder is goes in first, so no profile folder exists without it. */
   private async prepare(place: ProfilePlace) {
     const spaceDir = NodePath.join(this.options.profilesDir, place.userFolder, place.spaceFolder);
-    await NodeFSP.mkdir(spaceDir, { recursive: true });
+    await this.fs().mkdir(spaceDir, { recursive: true });
     const ownerFile = NodePath.join(spaceDir, OWNER_FILE);
     const written = `${ownerFile}.${process.pid}-${(this.writes += 1)}.tmp`;
-    await NodeFSP.writeFile(written, JSON.stringify(place.owner));
-    await NodeFSP.rename(written, ownerFile);
-    await NodeFSP.mkdir(this.profileDirectory(place), { recursive: true });
+    await this.fs().writeFile(written, JSON.stringify(place.owner));
+    await this.fs().rename(written, ownerFile);
+    await this.fs().mkdir(this.profileDirectory(place), { recursive: true });
     await this.touch(place);
   }
 
@@ -340,7 +360,7 @@ export class ServerBrowserContexts {
 
   private async launchPersistent(place: ProfilePlace) {
     const { executable, args, ...options } = await this.launchOptions();
-    const { chromium } = loadPlaywright();
+    const chromium = this.chromium();
     const context = await this.launch(executable, (executablePath) =>
       chromium.launchPersistentContext(this.profileDirectory(place), {
         ...options,
@@ -366,7 +386,9 @@ export class ServerBrowserContexts {
   private async touch(place: ProfilePlace) {
     const marker = NodePath.join(this.profileDirectory(place), LAST_USED_FILE);
     const now = Date.now() / 1000;
-    await NodeFSP.utimes(marker, now, now).catch(() => NodeFSP.writeFile(marker, ""));
+    await this.fs()
+      .utimes(marker, now, now)
+      .catch(() => this.fs().writeFile(marker, ""));
   }
 
   async scratchPage() {
@@ -423,8 +445,8 @@ export class ServerBrowserContexts {
       ([user, , profile]) => user === userFolder && profile === profileFolder,
       async () => {
         const userDir = NodePath.join(this.options.profilesDir, userFolder);
-        for (const space of await readFolders(userDir)) {
-          await NodeFSP.rm(NodePath.join(userDir, space, profileFolder), {
+        for (const space of await readFolders(this.fs(), userDir)) {
+          await this.fs().rm(NodePath.join(userDir, space, profileFolder), {
             recursive: true,
             force: true,
           });
@@ -439,7 +461,7 @@ export class ServerBrowserContexts {
       ([user, space]) =>
         user === userFolder && (spaceFolder === undefined || space === spaceFolder),
       () =>
-        NodeFSP.rm(
+        this.fs().rm(
           NodePath.join(
             this.options.profilesDir,
             userFolder,
@@ -455,8 +477,8 @@ export class ServerBrowserContexts {
     return this.removeWhere(
       () => true,
       async () => {
-        for (const user of await readFolders(this.options.profilesDir)) {
-          await NodeFSP.rm(NodePath.join(this.options.profilesDir, user), {
+        for (const user of await readFolders(this.fs(), this.options.profilesDir)) {
+          await this.fs().rm(NodePath.join(this.options.profilesDir, user), {
             recursive: true,
             force: true,
           });
@@ -481,7 +503,7 @@ export class ServerBrowserContexts {
             !this.preparing.has(placeKeyOf(folders)),
         );
         await closeContexts(open);
-        await NodeFSP.rm(
+        await this.fs().rm(
           NodePath.join(this.options.profilesDir, entry.userFolder, entry.spaceFolder),
           { recursive: true, force: true },
         );
@@ -491,14 +513,13 @@ export class ServerBrowserContexts {
 
   private async spaceFolders(onlyUser?: string) {
     const found: Array<SpaceFolder> = [];
-    const users = onlyUser === undefined ? await readFolders(this.options.profilesDir) : [onlyUser];
+    const users =
+      onlyUser === undefined ? await readFolders(this.fs(), this.options.profilesDir) : [onlyUser];
     for (const userFolder of users) {
       const userDir = NodePath.join(this.options.profilesDir, userFolder);
-      for (const spaceFolder of await readFolders(userDir)) {
-        const owner = await NodeFSP.readFile(
-          NodePath.join(userDir, spaceFolder, OWNER_FILE),
-          "utf8",
-        )
+      for (const spaceFolder of await readFolders(this.fs(), userDir)) {
+        const owner = await this.fs()
+          .readFile(NodePath.join(userDir, spaceFolder, OWNER_FILE), "utf8")
           .then(parseOwner)
           .catch(() => null);
         found.push({ userFolder, spaceFolder, owner });
@@ -513,11 +534,11 @@ export class ServerBrowserContexts {
    * each deletion takes it only briefly, and only for a profile still closed then.
    */
   async sweep(limits: ProfileLimits) {
-    for (const userFolder of await readFolders(this.options.profilesDir)) {
+    for (const userFolder of await readFolders(this.fs(), this.options.profilesDir)) {
       const userDir = NodePath.join(this.options.profilesDir, userFolder);
-      for (const spaceFolder of await readFolders(userDir)) {
+      for (const spaceFolder of await readFolders(this.fs(), userDir)) {
         const spaceDir = NodePath.join(userDir, spaceFolder);
-        for (const profileFolder of await readFolders(spaceDir)) {
+        for (const profileFolder of await readFolders(this.fs(), spaceDir)) {
           const key = placeKeyOf([userFolder, spaceFolder, profileFolder]);
           const directory = NodePath.join(spaceDir, profileFolder);
           if (this.contexts.has(key)) continue;
@@ -525,21 +546,22 @@ export class ServerBrowserContexts {
             this.enqueue(async () => {
               if (!this.contexts.has(key)) await step();
             });
-          if (await idle(directory, limits)) {
+          if (await idle(this.fs(), directory, limits)) {
             // Used since? Then it stays.
             await whileClosed(async () => {
-              if (await idle(directory, limits)) await removeDirectory(directory);
+              if (await idle(this.fs(), directory, limits))
+                await removeDirectory(this.fs(), directory);
             });
             continue;
           }
-          if ((await sizeOf(directory)) <= limits.maxBytes) continue;
+          if ((await sizeOf(this.fs(), directory)) <= limits.maxBytes) continue;
           await whileClosed(async () => {
             for (const cache of CACHE_FOLDERS) {
-              await removeDirectory(NodePath.join(directory, cache));
+              await removeDirectory(this.fs(), NodePath.join(directory, cache));
             }
           });
-          if ((await sizeOf(directory)) > limits.maxBytes) {
-            await whileClosed(() => removeDirectory(directory));
+          if ((await sizeOf(this.fs(), directory)) > limits.maxBytes) {
+            await whileClosed(() => removeDirectory(this.fs(), directory));
           }
         }
       }
@@ -553,9 +575,11 @@ export class ServerBrowserContexts {
 
   private async dispose() {
     clearTimeout(this.idleTimer);
-    await Promise.allSettled(
-      [...this.contexts.values()].map(async (pending) => (await pending).close()),
-    );
+    await Promise.allSettled([
+      // Profile folders being prepared or removed: a removal in progress finishes first.
+      this.queue,
+      ...[...this.contexts.values()].map(async (pending) => (await pending).close()),
+    ]);
     const browser = await this.browser?.catch(() => undefined);
     await browser?.close().catch(constVoid);
     this.contexts.clear();
@@ -589,12 +613,12 @@ const closeContexts = (open: ReadonlyArray<Promise<BrowserContext>>) =>
     }),
   );
 
-const removeDirectory = (directory: string) =>
-  NodeFSP.rm(directory, { recursive: true, force: true });
+const removeDirectory = (fs: ProfileFiles, directory: string) =>
+  fs.rm(directory, { recursive: true, force: true });
 
 /** Whether nobody opened the profile in `directory` for `maxIdleMs`; never marked counts. */
-const idle = async (directory: string, limits: ProfileLimits) => {
-  const used = await NodeFSP.stat(NodePath.join(directory, LAST_USED_FILE)).catch(() => null);
+const idle = async (fs: ProfileFiles, directory: string, limits: ProfileLimits) => {
+  const used = await fs.stat(NodePath.join(directory, LAST_USED_FILE)).catch(() => null);
   return used === null || limits.now - used.mtimeMs > limits.maxIdleMs;
 };
 /** The folders of a persistent profile's key; null for an isolated context's. */
@@ -611,20 +635,20 @@ const parseOwner = (text: string) => {
 };
 
 /** The folders in `directory` named as `PreviewProfiles` names them; none when it is missing. */
-const readFolders = async (directory: string) => {
-  const entries = await NodeFSP.readdir(directory, { withFileTypes: true }).catch(() => []);
+const readFolders = async (fs: ProfileFiles, directory: string) => {
+  const entries = await fs.readdir(directory, { withFileTypes: true }).catch(() => []);
   return entries
     .filter((entry) => entry.isDirectory() && FOLDER_NAME.test(entry.name))
     .map((entry) => entry.name);
 };
 
-const sizeOf = async (path: string): Promise<number> => {
-  const stat = await NodeFSP.lstat(path).catch(() => null);
+const sizeOf = async (fs: ProfileFiles, path: string): Promise<number> => {
+  const stat = await fs.lstat(path).catch(() => null);
   if (stat === null) return 0;
   if (!stat.isDirectory()) return stat.size;
   let total = 0;
-  for (const entry of await NodeFSP.readdir(path).catch(() => [])) {
-    total += await sizeOf(NodePath.join(path, entry));
+  for (const entry of await fs.readdir(path).catch(() => [])) {
+    total += await sizeOf(fs, NodePath.join(path, entry));
   }
   return total;
 };

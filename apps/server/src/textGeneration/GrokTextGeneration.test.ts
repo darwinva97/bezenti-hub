@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- synchronous fixture files for the fake CLI.
 import * as NodePath from "node:path";
 import * as NodeOS from "node:os";
 import * as NodeURL from "node:url";
@@ -18,7 +18,7 @@ import { GrokSettings } from "@t3tools/provider-grok/settings";
 import * as ServerConfig from "../config.ts";
 import * as TextGeneration from "./TextGeneration.ts";
 import { makeGrokTextGeneration } from "@t3tools/provider-grok/testing";
-import { execScriptSource, writeFakeCli } from "@t3tools/provider-testing/fakeCli";
+import { writeFakeCli } from "@t3tools/provider-testing/fakeCli";
 const decodeGrokSettings = Schema.decodeSync(GrokSettings);
 
 const __dirname = NodePath.dirname(NodeURL.fileURLToPath(import.meta.url));
@@ -33,10 +33,14 @@ function makeAcpGrokWrapper(dir: string, env: Record<string, string>): string {
     directory: NodePath.join(dir, "bin"),
     name: "grok",
     env,
-    source: execScriptSource({
-      scriptPath: mockAgentPath,
-      expectedArgs: ["--permission-mode", "default", "agent", "stdio"],
-    }),
+    source: [
+      'const args = process.argv.slice(2).join(" ");',
+      'if (!args.startsWith("--permission-mode default agent stdio")) {',
+      "  process.stderr.write(`unexpected args: ${args}\\n`);",
+      "  process.exit(11);",
+      "}",
+      `await import(${JSON.stringify(NodeURL.pathToFileURL(mockAgentPath).href)});`,
+    ].join("\n"),
   });
 }
 

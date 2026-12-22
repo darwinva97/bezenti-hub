@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the tests make links, FIFOs and replacements on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- the tests make links, FIFOs and replacements on disk.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 

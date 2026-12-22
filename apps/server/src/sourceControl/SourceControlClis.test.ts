@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the fixture archive is built with the system tar.
+// oxlint-disable effecttsgo/node-builtin-import -- the fixture archive is built with the system tar.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";

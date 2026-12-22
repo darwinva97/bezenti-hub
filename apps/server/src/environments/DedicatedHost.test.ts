@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- compares with the machine's own size.
 import * as NodeOS from "node:os";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";

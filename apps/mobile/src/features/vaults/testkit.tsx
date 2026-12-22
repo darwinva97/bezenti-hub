@@ -10,6 +10,21 @@ export const nativeMocks = {
       children?: ReactNode;
       accessibilityLabel?: string;
     }) => <div aria-label={accessibilityLabel}>{children}</div>,
+    Pressable: ({
+      children,
+      accessibilityLabel,
+      disabled,
+      onPress,
+    }: {
+      children?: ReactNode;
+      accessibilityLabel?: string;
+      disabled?: boolean;
+      onPress?: () => void;
+    }) => (
+      <button aria-label={accessibilityLabel} disabled={disabled} onClick={onPress}>
+        {children}
+      </button>
+    ),
   }),
   appText: () => ({
     AppText: ({

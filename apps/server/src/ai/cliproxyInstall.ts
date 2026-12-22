@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- hashes, gunzip, and owner-only files checked without following links.
+// oxlint-disable effecttsgo/node-builtin-import -- hashes, gunzip, and owner-only files checked without following links.
 /**
  * Installs only a pinned release, once its archive matches the hash pinned in the code; its binary
  * goes 0700 to `<stateDir>/ai-gateway/bin/<version>/` and is hashed again (streamed) before every

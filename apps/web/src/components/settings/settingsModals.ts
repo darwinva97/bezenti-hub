@@ -614,6 +614,7 @@ export const OLD_SETTINGS_PATHS: Readonly<Record<string, string>> = {
   "/settings/threads": "/settings/platform/hub-defaults/threads",
   "/settings/browser": "/settings/platform/hub-defaults/browser",
   "/settings/worktrees": "/settings/platform/hub-defaults/worktrees",
+  "/settings/tools": "/settings/platform/hub-defaults/tools",
   "/settings/labs": "/settings/platform/labs",
   // Names older than the modals.
   "/settings/integrations": "/settings/platform/hub-defaults/browser",

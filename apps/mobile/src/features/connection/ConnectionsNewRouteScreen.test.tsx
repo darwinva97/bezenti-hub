@@ -8,7 +8,16 @@ const { Children, harness } = vi.hoisted(() => ({
   harness: {
     // The app-wide error slot other features (composer sends, branch refreshes) write to.
     pendingConnectionError: null as string | null,
-    connectPress: vi.fn(),
+    signIn: vi.fn(),
+    isFocused: true,
+    navigation: {
+      canGoBack: () => true,
+      goBack: vi.fn(),
+      dispatch: vi.fn(),
+      isFocused: () => harness.isFocused,
+    },
+    leaveSettingsPage: vi.fn(),
+    haptics: vi.fn(async () => {}),
   },
 }));
 
@@ -28,13 +37,13 @@ vi.mock("react-native-svg", () => ({
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 vi.mock("@react-navigation/native", () => ({
   StackActions: { replace: vi.fn() },
-  useIsFocused: () => true,
-  useNavigation: () => ({ canGoBack: () => true, goBack: vi.fn(), dispatch: vi.fn() }),
+  useIsFocused: () => harness.isFocused,
+  useNavigation: () => harness.navigation,
   useRoute: () => ({ name: "ConnectionsNew" }),
 }));
 vi.mock("@effect/atom-react", () => ({ useAtomValue: () => null }));
 vi.mock("expo-haptics", () => ({
-  notificationAsync: vi.fn(async () => {}),
+  notificationAsync: harness.haptics,
   NotificationFeedbackType: { Success: "success", Error: "error" },
 }));
 vi.mock("../../components/ui/ListRow", () => ({ ListRow: () => null }));
@@ -63,9 +72,26 @@ vi.mock("../../lib/useUniwindTheme", () => ({ useUniwindTheme: () => ({}) }));
 vi.mock("../settings/appearance/AppearancePreferencesProvider", () => ({
   useAppearancePreferences: () => ({ themeAppearance: "dark" }),
 }));
-vi.mock("../settings/components/SettingsScreen", () => ({ SettingsScreen: Children }));
+vi.mock("../settings/components/SettingsScreen", () => ({
+  SettingsScreen: ({
+    children,
+    actions,
+  }: {
+    children?: ReactNode;
+    actions?: ReadonlyArray<{ disabled?: boolean; onPress?: () => void }>;
+  }) => (
+    <>
+      <button
+        aria-label="submit"
+        disabled={actions?.[0]?.disabled}
+        onClick={actions?.[0]?.onPress}
+      />
+      {children}
+    </>
+  ),
+}));
 vi.mock("../settings/settings-navigation", () => ({
-  leaveSettingsPage: vi.fn(),
+  leaveSettingsPage: harness.leaveSettingsPage,
   openSettings: vi.fn(),
 }));
 vi.mock("../layout/workspace/workspace-selection-store", () => ({
@@ -77,7 +103,8 @@ vi.mock("./devAutoConnect", () => ({
   pairingLinksAllowed: () => __DEV__,
 }));
 vi.mock("../../state/use-remote-environment-registry", () => ({
-  signInToHub: vi.fn(),
+  pairEnvironment: vi.fn(),
+  signInToHub: harness.signIn,
   setPendingConnectionError: (message: string | null) => {
     harness.pendingConnectionError = message;
   },
@@ -86,7 +113,6 @@ vi.mock("../../state/use-remote-environment-registry", () => ({
     connectedEnvironments: [],
     pairingConnectionError: harness.pendingConnectionError,
     onChangeConnectionPairingUrl: vi.fn(),
-    onConnectPress: harness.connectPress,
     onSetEnvironmentEnabled: vi.fn(),
     onRemoveEnvironmentPress: vi.fn(),
   }),
@@ -108,4 +134,73 @@ it("does not show another feature's error as a pairing failure", () => {
   act(() => root.unmount());
   // Leaving the form must not wipe an error that belongs to another screen.
   expect(harness.pendingConnectionError).toBe("Could not send the message.");
+});
+
+function mountForm() {
+  const el = document.createElement("div");
+  const root = createRoot(el);
+  act(() => root.render(<ConnectionsNewRouteScreen route={{ params: undefined }} />));
+  const address = () => el.querySelector<HTMLInputElement>('input[aria-label="Hub"]')!;
+  const submit = () => el.querySelector<HTMLButtonElement>('button[aria-label="submit"]')!;
+  const setAddress = (v: string) =>
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(address(), v);
+      address().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  return { address, submit, setAddress, unmount: () => act(() => root.unmount()) };
+}
+
+it("keeps a reopened or unfocused form open when an earlier sign-in succeeds", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  vi.stubGlobal("__DEV__", false);
+  vi.clearAllMocks();
+  harness.isFocused = true;
+
+  type Outcome = { ok: boolean; cancelled: boolean; error: string | null };
+  const firstSignIn = Promise.withResolvers<Outcome>();
+  const blurredSignIn = Promise.withResolvers<Outcome>();
+  const finish = (d: PromiseWithResolvers<Outcome>) =>
+    act(async () => {
+      d.resolve({ ok: true, cancelled: false, error: null });
+      await d.promise;
+    });
+  harness.signIn
+    .mockReturnValueOnce(firstSignIn.promise)
+    .mockReturnValueOnce(blurredSignIn.promise)
+    .mockResolvedValueOnce({ ok: true, cancelled: false, error: null });
+
+  const first = mountForm();
+  let second: ReturnType<typeof mountForm> | undefined;
+  try {
+    first.setAddress("hub-one.example.com");
+    act(() => first.submit().click());
+    first.unmount();
+
+    second = mountForm();
+    second.setAddress("hub-two.example.com");
+    await finish(firstSignIn);
+    expect(harness.leaveSettingsPage).not.toHaveBeenCalled();
+    expect(harness.navigation.dispatch).not.toHaveBeenCalled();
+    expect(harness.haptics).not.toHaveBeenCalled();
+    expect(second.address().value).toBe("hub-two.example.com");
+
+    act(() => second!.submit().click());
+    harness.isFocused = false;
+    await finish(blurredSignIn);
+    expect(harness.leaveSettingsPage).not.toHaveBeenCalled();
+    expect(harness.haptics).not.toHaveBeenCalled();
+    expect(second.submit().disabled).toBe(false);
+
+    harness.isFocused = true;
+    await act(async () => second!.submit().click());
+    expect(harness.haptics).toHaveBeenCalledWith("success");
+    expect(harness.leaveSettingsPage).toHaveBeenCalledWith(
+      harness.navigation,
+      false,
+      "SettingsEnvironments",
+    );
+  } finally {
+    first.unmount();
+    second?.unmount();
+  }
 });

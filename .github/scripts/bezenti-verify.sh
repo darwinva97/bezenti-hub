@@ -43,13 +43,13 @@ show_log() {
 case $mode in
 lint)
   log=$LOGS/lint.log
-  if timeout 900 vp lint >"$log" 2>&1; then
+  if timeout 900 vp exec effect-tsgo vp lint >"$log" 2>&1; then
     say "PASS lint ."
   else
     say "FAIL lint ."
     { grep -E '^::error|error' "$log" | grep -v '^::warning'; tail -n 2 "$log"; } | detail "lint ." 80
   fi
-  show_log "vp lint" "$log"
+  show_log "effect-tsgo vp lint" "$log"
   ;;
 
 typecheck)

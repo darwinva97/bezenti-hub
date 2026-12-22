@@ -33,7 +33,8 @@ export function downloadContentDisposition(fileName?: string): string {
   }
   // toWellFormed: encodeURIComponent throws URIError on unpaired surrogates.
   const sanitized = fileName.toWellFormed().replace(/[\p{Cc}"\\]/gu, "_");
-  const asciiFallback = sanitized.replace(/[^\u0020-\u007e]/g, "_");
+  // Some browsers decode percent escapes in the legacy name, so those are replaced too.
+  const asciiFallback = sanitized.replace(/[^\u0020-\u007e]|%(?=[0-9a-f]{2})/gi, "_");
   const needsExtended = asciiFallback !== sanitized;
   const extendedName = encodeURIComponent(sanitized).replace(
     /['()*]/g,

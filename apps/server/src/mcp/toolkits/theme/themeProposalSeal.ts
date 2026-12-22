@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- projection is synchronous; Effect's Mac is effectful.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- projection is synchronous; Effect's Mac is effectful.
 import * as NodeCrypto from "node:crypto";
 
 import {

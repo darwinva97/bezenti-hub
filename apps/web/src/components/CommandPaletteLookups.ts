@@ -1,19 +1,25 @@
+import { useAtomValue } from "@effect/atom-react";
 import {
   type ClientSettings,
   type EnvironmentId,
   resolveEnvironmentMachineKind,
 } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
 import { useClientSettings } from "../hooks/useSettings";
-import { getProjectOrderKey } from "@t3tools/client-runtime/state/project-grouping";
-import { useProjectsInCurrentSpace, useThreadsInCurrentSpace } from "../state/currentSpace";
-import { useProjects, useVisibleThreadShells } from "../state/entities";
+import {
+  getProjectOrderKey,
+  selectProjectGroupingSettings,
+} from "@t3tools/client-runtime/state/project-grouping";
+import { useProjectsInCurrentSpace } from "../state/currentSpace";
+import { useProjects } from "../state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "../state/environments";
+import { projectIconFallbacksByKeyAtom } from "../state/projects";
+import { sortLogicalProjectsByRanks, useProjectSortRanks } from "../hooks/useSidebarProjectGroups";
 import { buildSidebarProjectSnapshots } from "../sidebarProjectGrouping";
 import { legacyProjectCwdPreferenceKey, useUiStateStore } from "../uiStateStore";
-import { orderItemsByPreferredIds, sortLogicalProjectsForSidebar } from "./Sidebar.logic";
+import { orderItemsByPreferredIds } from "./Sidebar.logic";
 
 // Each helper reads its own source hook so the compiler caches the derived value on that
 // source. Taking the source as an argument instead leaves the helper hook-free, and the
@@ -33,9 +39,9 @@ export function useEnvironmentLookups() {
         {
           kind: isLocal ? "local" : "remote",
           label: isPrimary
-            ? gt("Local", { $context: "machine location" })
+            ? gt({ context: "machine location" })`Local`
             : isLocal
-              ? gt("{label} (Local)", { label: environment.label })
+              ? gt`${{ label: environment.label }} (Local)`
               : environment.label,
           machine: resolveEnvironmentMachineKind(environment.serverConfig),
         },
@@ -47,10 +53,12 @@ export function useEnvironmentLookups() {
 
 export function useProjectLookups() {
   const projects = useProjects();
+  const groupingSettings = useClientSettings(selectProjectGroupingSettings);
+  const projectIconFallbacksByKey = useAtomValue(projectIconFallbacksByKeyAtom(groupingSettings));
   const projectByKey = new Map(
     projects.map((project) => [`${project.environmentId}:${project.id}`, project]),
   );
-  return { projectByKey };
+  return { projectByKey, projectIconFallbacksByKey };
 }
 
 export const selectCommandPaletteClientSettings = (settings: ClientSettings) => ({
@@ -61,12 +69,12 @@ export const selectCommandPaletteClientSettings = (settings: ClientSettings) => 
 });
 
 export function useSortedProjectGroups(environmentLabelById: ReadonlyMap<EnvironmentId, string>) {
+  const resolve = useMessages();
   // Only the current Space's Projects, to search and to start a Thread in (ticket 19).
-  const allProjects = useProjects();
-  const projects = useProjectsInCurrentSpace(allProjects);
-  const threads = useThreadsInCurrentSpace(useVisibleThreadShells(), allProjects);
+  const projects = useProjectsInCurrentSpace(useProjects());
   const projectOrder = useUiStateStore((store) => store.projectOrder);
   const clientSettings = useClientSettings(selectCommandPaletteClientSettings);
+  const ranks = useProjectSortRanks(clientSettings.sidebarProjectSortOrder, "all");
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const projectGroupingSettings = {
     sidebarProjectGroupingMode: clientSettings.sidebarProjectGroupingMode,
@@ -81,15 +89,14 @@ export function useSortedProjectGroups(environmentLabelById: ReadonlyMap<Environ
       legacyProjectCwdPreferenceKey(project.workspaceRoot),
     ],
   });
-  const unsortedProjectGroups = buildSidebarProjectSnapshots({
-    projects: clientSettings.sidebarProjectSortOrder === "manual" ? orderedProjects : projects,
-    settings: projectGroupingSettings,
-    primaryEnvironmentId,
-    resolveEnvironmentLabel: (environmentId) => environmentLabelById.get(environmentId) ?? null,
-  });
-  return sortLogicalProjectsForSidebar(
-    unsortedProjectGroups,
-    threads,
-    clientSettings.sidebarProjectSortOrder,
+  const unsortedProjectGroups = buildSidebarProjectSnapshots(
+    {
+      projects: clientSettings.sidebarProjectSortOrder === "manual" ? orderedProjects : projects,
+      settings: projectGroupingSettings,
+      primaryEnvironmentId,
+      resolveEnvironmentLabel: (environmentId) => environmentLabelById.get(environmentId) ?? null,
+    },
+    resolve,
   );
+  return sortLogicalProjectsByRanks(unsortedProjectGroups, ranks);
 }

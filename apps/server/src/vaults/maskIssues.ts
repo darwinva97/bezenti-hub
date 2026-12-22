@@ -48,7 +48,6 @@ export const maskingIssueReads = <S extends object>(
         : (input: unknown, ...rest: ReadonlyArray<unknown>) => {
             const answer = (method as (...args: ReadonlyArray<unknown>) => unknown)(input, ...rest);
             if (!Effect.isEffect(answer)) return answer;
-            // @effect-diagnostics-next-line anyUnknownInErrorContext:off -- any method's own answer.
             return Effect.gen(function* () {
               const found = yield* viewer;
               const names = Option.isSome(found) ? found.value.names : undefined;
@@ -59,7 +58,7 @@ export const maskingIssueReads = <S extends object>(
                 Option.isSome(found)
                   ? found.value.maskDeep(value)
                   : hideErrorText(value, HIDDEN_CONTENT);
-              // @effect-diagnostics-next-line anyUnknownInErrorContext:off -- any method's own answer.
+              // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- any method's own answer.
               return yield* (answer as Effect.Effect<unknown, unknown, unknown>).pipe(
                 Effect.map(hide),
                 Effect.mapError((error: unknown) =>

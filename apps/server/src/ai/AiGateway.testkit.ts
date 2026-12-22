@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- builds fake CLIProxyAPI release archives on disk for the gateway's tests.
+// oxlint-disable effecttsgo/node-builtin-import -- builds fake CLIProxyAPI release archives on disk for the gateway's tests.
 /**
  * A stand-in CLIProxyAPI for tests: a release archive whose `cli-proxy-api` is a shell script
  * running a small Node server that answers the management API and `/v1/models` like the real one.

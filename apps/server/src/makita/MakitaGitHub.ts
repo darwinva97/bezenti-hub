@@ -7,7 +7,7 @@ import { MAKITA_GITHUB_HOST } from "@t3tools/contracts";
 import { collectUint8StreamText } from "@t3tools/provider-core/server/collectStreamText";
 import {
   gitHubApiUrls,
-  isRateLimited,
+  rateLimitTag,
 } from "@t3tools/source-control-github/server/GitHubRequestPolicy";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -316,7 +316,7 @@ const make = Effect.gen(function* () {
   /** A non-2xx answer as the failure it is. */
   const refusal = Effect.fn("MakitaGitHub.refusal")(function* (answer: MakitaGitHubAnswer) {
     const { status, headers, body } = answer;
-    if (isRateLimited({ status, headers, body })) {
+    if (rateLimitTag({ status, headers, body }) !== undefined) {
       const now = yield* Clock.currentTimeMillis;
       const retryAfter = Number(headers["retry-after"]);
       const reset = Number(headers["x-ratelimit-reset"]) * 1_000;
@@ -510,18 +510,20 @@ const make = Effect.gen(function* () {
       Redacted.value(token),
       /^[A-Za-z0-9-]{1,39}$/u.test(login) ? login : "makita",
     );
-    const output = yield* vcs
-      .run({
-        operation: `MakitaGitHub.${input.operation}`,
-        command: "git",
-        cwd: input.gitDir,
-        args: ["--git-dir", input.gitDir, "-c", "gc.auto=0", ...input.args(url)],
-        ...(remote.env === undefined ? {} : { env: remote.env }),
-        allowNonZeroExit: true,
-        timeoutMs: GIT_TIMEOUT_MS,
-      })
-      // Nothing of the failure travels on: its cause names the process.
-      .pipe(Effect.mapError(() => new MakitaGitHubError({ reason: "unreachable" })));
+    const output = yield* (
+      vcs
+        .run({
+          operation: `MakitaGitHub.${input.operation}`,
+          command: "git",
+          cwd: input.gitDir,
+          args: ["--git-dir", input.gitDir, "-c", "gc.auto=0", ...input.args(url)],
+          ...(remote.env === undefined ? {} : { env: remote.env }),
+          allowNonZeroExit: true,
+          timeoutMs: GIT_TIMEOUT_MS,
+        })
+        // oxlint-disable-next-line t3code/require-error-cause -- the cause names the process and its arguments
+        .pipe(Effect.mapError(() => new MakitaGitHubError({ reason: "unreachable" })))
+    );
     return {
       exitCode: output.exitCode,
       words: `${output.stdout}\n${output.stderr}`.replace(TOKEN_SHAPE, "[token]"),
@@ -578,22 +580,25 @@ const make = Effect.gen(function* () {
       ],
     });
     if (fetched.exitCode !== 0) return yield* gitFailure(fetched.words);
-    const read = yield* vcs
-      .run({
-        operation: "MakitaGitHub.fetch-branch",
-        command: "git",
-        cwd: input.gitDir,
-        args: [
-          "--git-dir",
-          input.gitDir,
-          "rev-parse",
-          "--verify",
-          "--quiet",
-          `${input.ref}^{commit}`,
-        ],
-        allowNonZeroExit: true,
-      })
-      .pipe(Effect.mapError(() => new MakitaGitHubError({ reason: "failed" })));
+    const read = yield* (
+      vcs
+        .run({
+          operation: "MakitaGitHub.fetch-branch",
+          command: "git",
+          cwd: input.gitDir,
+          args: [
+            "--git-dir",
+            input.gitDir,
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            `${input.ref}^{commit}`,
+          ],
+          allowNonZeroExit: true,
+        })
+        // oxlint-disable-next-line t3code/require-error-cause -- the cause names the process and its arguments
+        .pipe(Effect.mapError(() => new MakitaGitHubError({ reason: "failed" })))
+    );
     const sha = read.stdout.trim();
     if (read.exitCode !== 0 || !/^[0-9a-f]{40}$/u.test(sha)) {
       return yield* new MakitaGitHubError({ reason: "failed", detail: "No commit was fetched." });

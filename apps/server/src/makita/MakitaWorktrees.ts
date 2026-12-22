@@ -1,4 +1,3 @@
-// @effect-diagnostics globalJsonInEffect:off - the stored worktree and GitHub's answers, with Schema.
 /**
  * Makita ticket 28: a finished task's worktree removed from its machine once nothing needs it (its
  * pull request merged or closed, or 7 days after it ended without one), retried while the machine

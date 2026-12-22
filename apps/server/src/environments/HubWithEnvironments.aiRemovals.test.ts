@@ -76,7 +76,7 @@ const asCursor = (adapters: Adapters, seen: Array<SecretEnv | undefined>): Adapt
             ...adapter,
             driver: ProviderDriverKind.make("cursor"),
             acceptsAiCredential: ["CURSOR_API_KEY"],
-            openSession: (input: ProviderAdapter.ProviderAdapterV2OpenSessionInput) => {
+            openSession: (input: ProviderAdapter.ProviderAdapterOpenSessionInput) => {
               seen.push(input.secretEnv);
               const { secretEnv: _secrets, ...recorded } = input;
               return adapter.openSession(recorded);

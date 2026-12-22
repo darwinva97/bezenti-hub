@@ -3,7 +3,7 @@
  * (`thread_secret_values.value_id`): an HMAC of it with the Hub's own key, never the value or its
  * plain hash. SecretMasker reads it back from `DeliveredValueStore` (DeliveredValues).
  */
-// @effect-diagnostics nodeBuiltinImport:off -- HMAC of a value, synchronously.
+// oxlint-disable effecttsgo/node-builtin-import -- HMAC of a value, synchronously.
 import * as NodeCrypto from "node:crypto";
 
 import * as Effect from "effect/Effect";

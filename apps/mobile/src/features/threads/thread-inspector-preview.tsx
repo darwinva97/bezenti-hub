@@ -29,6 +29,7 @@ export function InspectorContentScope({ children }: { readonly children: ReactNo
 
 export function ThreadInspectorPreview(props: {
   readonly target: ThreadInspectorTarget;
+  readonly onBack?: () => void;
   readonly onClose: () => void;
   readonly onOpen: (target: ThreadInspectorTarget) => void;
   readonly renderThread: (
@@ -82,6 +83,7 @@ export function ThreadInspectorPreview(props: {
                 props.renderThread({
                   route,
                   inspectorPresentation: {
+                    ...(props.onBack ? { onBack: props.onBack } : {}),
                     onMaximize: () =>
                       navigation.navigate("ThreadInspectorFullscreen", {
                         environmentId: route.params.environmentId,

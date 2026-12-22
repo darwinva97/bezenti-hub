@@ -93,6 +93,12 @@ const makeHarness = Effect.fn(function* (options?: {
       stderr: Stream.empty,
       all: input.output ?? Stream.empty,
       exitCode: input.exitCode.pipe(Effect.map(ChildProcessSpawner.ExitCode)),
+      exitStatus: input.exitCode.pipe(
+        Effect.map((code) => ({
+          _tag: "Exited" as const,
+          code: ChildProcessSpawner.ExitCode(code),
+        })),
+      ),
       isRunning: Effect.succeed(true),
       kill: () => input.kill ?? Effect.void,
       stdin,

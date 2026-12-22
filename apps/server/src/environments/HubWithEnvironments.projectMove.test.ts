@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- holds a git request open over a raw socket.
+// oxlint-disable effecttsgo/node-builtin-import -- holds a git request open over a raw socket.
 /**
  * «Hub con Environments», spec 3 ticket 12: a Project moving to another Space stops its Threads,
  * releases those its machine does not serve, and the old Space's machines lose it at once.
@@ -6,6 +6,7 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
 
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, describe, it } from "@effect/vitest";
 import {
   type AiAccountId,
@@ -50,20 +51,20 @@ import { addMember, joinOrganization } from "../auth/UserAuth.testkit.ts";
 import * as CommandActor from "../auth/CommandActor.ts";
 import { lendVaultGroup } from "../grants/Grants.testkit.ts";
 import * as HubRepository from "../checkpointing/HubRepository.ts";
-import { ClaudeOrchestratorReplayHarness } from "../orchestration-v2/Adapters/ClaudeAdapterV2.testkit.ts";
-import { ClaudeProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import { ClaudeOrchestratorReplayHarness } from "../orchestration-v2/Adapters/ClaudeAdapter.testkit.ts";
+import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as AiSessionReach from "../orchestration-v2/AiSessionReach.ts";
 import { ProviderSessionManagerV2 } from "../orchestration-v2/ProviderSessionManager.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
-import { materializeFixtureInput } from "../orchestration-v2/testkit/fixtures/shared.ts";
+import { materializeFixtureInput } from "../../testkit/fixtures/shared.ts";
 import {
   findReplayFixture,
   readReplayFixtureTranscript,
-} from "../orchestration-v2/testkit/ProviderReplayFixtures.ts";
-import { materializeReplayTranscriptRuntimeInstructions } from "../orchestration-v2/testkit/ReplayRuntimeInstructions.ts";
+} from "../../testkit/ProviderReplayFixtures.ts";
+import { materializeReplayTranscriptRuntimeInstructions } from "../../testkit/ReplayRuntimeInstructions.ts";
 import * as Sandboxes from "../sandboxes/Sandboxes.ts";
 import * as EnvironmentExecutor from "../environment/EnvironmentExecutor.ts";
 import * as ProjectCheckouts from "../environment/ProjectCheckouts.ts";
@@ -125,7 +126,7 @@ const loadFixture = Effect.fn(function* (name: string) {
     fixtureInput: fixture.buildInput(),
     driver: CLAUDE,
     modelSelection: variant.modelSelection,
-  }).pipe(Effect.provide(IdAllocator.layer));
+  }).pipe(Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom))));
   const adapters: Adapters = ClaudeOrchestratorReplayHarness.makeProviderAdapterRegistryLayer(
     transcript,
     { replayGate: makeProviderReplayGate([]) },
@@ -146,7 +147,7 @@ const holdingEvents = (adapters: Adapters, afterEvents: number) =>
           registry.get(instanceId).pipe(
             Effect.map((adapter) => ({
               ...adapter,
-              openSession: (open: ProviderAdapter.ProviderAdapterV2OpenSessionInput) =>
+              openSession: (open: ProviderAdapter.ProviderAdapterOpenSessionInput) =>
                 adapter.openSession(open).pipe(
                   Effect.map((runtime) => {
                     let seen = 0;
@@ -180,7 +181,7 @@ const idleAdapters = (instanceId: ProviderInstanceId) =>
     {
       instanceId,
       driver: CLAUDE,
-      getCapabilities: () => Effect.succeed(ClaudeProviderCapabilitiesV2),
+      getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
       planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
       openSession: () => Effect.die("no turns run here"),
     },
@@ -349,7 +350,7 @@ describe("Hub con Environments: a Project moves to another Space", () => {
     () =>
       Effect.gen(function* () {
         const loaded = yield* loadFixture("simple");
-        const held = yield* holdingEvents(loaded.adapters, 2);
+        const held = yield* holdingEvents(loaded.adapters, 3);
         const hub = yield* makeHub({ sandboxAdapters: held.layer });
         const owner = yield* ownerIdOf(hub);
         const acme = yield* createOrganization(hub, "Acme");
@@ -783,7 +784,7 @@ describe("Hub con Environments: a Project moves to another Space", () => {
       const exit = yield* Fiber.join(ended);
       assert.isTrue(exit._tag === "Failure" || exit._tag === "Success");
       const typed = yield* workspace
-        .terminalWrite({ threadId, terminalId: "term-1", data: "pwd\r" }, owner)
+        .terminalWrite({ threadId, terminalId: "term-1", data: "pwd\r" }, undefined, owner)
         .pipe(Effect.flip);
       assert.isDefined(typed);
     }).pipe(Effect.scoped),
@@ -848,7 +849,7 @@ const recordingSecrets = (adapters: Adapters, seen: Array<SecretEnv | undefined>
           Effect.map((adapter) => ({
             ...adapter,
             receivesSecretEnv: true as const,
-            openSession: (open: ProviderAdapter.ProviderAdapterV2OpenSessionInput) =>
+            openSession: (open: ProviderAdapter.ProviderAdapterOpenSessionInput) =>
               Effect.suspend(() => {
                 seen.push(open.secretEnv);
                 return adapter.openSession(open);
@@ -1026,7 +1027,9 @@ describe("Hub con Environments: a moved Project's Vaults", () => {
           .call("terminal.write", { threadId, terminalId: "term-3", data: "printenv\r" })
           .pipe(Effect.orDie);
         const typed = yield* workspace
-          .terminalWrite({ threadId, terminalId: "term-3", data: "printenv\r" }, { userId: owner })
+          .terminalWrite({ threadId, terminalId: "term-3", data: "printenv\r" }, undefined, {
+            userId: owner,
+          })
           .pipe(Effect.flip);
         assert.equal(typed._tag, "TerminalEnvironmentUnavailableError");
         // ...and opening that id again closes it with its history, for a new shell in Globex.
@@ -1136,7 +1139,9 @@ describe("Hub con Environments: a moved Project's Vaults", () => {
         ...work,
         drainReleases: (threadIds) =>
           workspace
-            .terminalWrite({ threadId, terminalId: "term-1", data: "ls\r" }, { userId: owner })
+            .terminalWrite({ threadId, terminalId: "term-1", data: "ls\r" }, undefined, {
+              userId: owner,
+            })
             .pipe(
               Effect.match({ onFailure: (error) => error._tag, onSuccess: () => "typed" }),
               Effect.tap((outcome) => Effect.sync(() => typed.push(outcome))),
@@ -1306,7 +1311,7 @@ const asCursor = (adapters: Adapters, seen: Array<SecretEnv | undefined>): Adapt
             ...adapter,
             driver: ProviderDriverKind.make("cursor"),
             acceptsAiCredential: ["CURSOR_API_KEY"],
-            openSession: (input: ProviderAdapter.ProviderAdapterV2OpenSessionInput) => {
+            openSession: (input: ProviderAdapter.ProviderAdapterOpenSessionInput) => {
               seen.push(input.secretEnv);
               if (seen.length > 1) {
                 return Effect.fail(
@@ -1325,6 +1330,17 @@ const asCursor = (adapters: Adapters, seen: Array<SecretEnv | undefined>): Adapt
                   ...runtime,
                   driver: cursor,
                   providerSession: { ...runtime.providerSession, driver: cursor },
+                  events: runtime.events.pipe(
+                    Stream.map((event) =>
+                      event.type === "provider_session.updated"
+                        ? {
+                            ...event,
+                            driver: cursor,
+                            providerSession: { ...event.providerSession, driver: cursor },
+                          }
+                        : event,
+                    ),
+                  ),
                 })),
               );
             },
@@ -1519,7 +1535,7 @@ describe("Hub con Environments: a Project move's AI reach, its edges (spec 4 tic
           environmentId,
           instanceId,
           driver: CLAUDE,
-          capabilities: ClaudeProviderCapabilitiesV2,
+          capabilities: ClaudeProviderCapabilities,
           executorContractVersion: ENVIRONMENT_EXECUTOR_CONTRACT_VERSION,
         });
         const projectId = ProjectId.make("project:opening");

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - AES-256-GCM, HKDF and the CSPRNG come from node:crypto.
+// oxlint-disable effecttsgo/node-builtin-import -- AES-256-GCM, HKDF and the CSPRNG come from node:crypto.
 /**
  * The master key and the sealed format of every encrypted value (AES-256-GCM, an HKDF subkey per
  * purpose, a random nonce per seal, header + purpose + name as associated data). Pure; which files

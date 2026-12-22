@@ -140,10 +140,11 @@ export const redirectMatches = (registered: string, presented: string): boolean 
 
 const sameResource = (urls: McpOAuthUrls, presented: string | undefined): boolean => {
   if (presented === undefined) return true;
-  // URL.hash misses empty fragments, which RFC 8707 §2 also forbids.
-  if (presented.includes("#")) return false;
+  // URL.hash and URL.search miss empty fragments/queries; RFC 8707 §2 forbids fragments and our resource URI has no query or userinfo.
+  if (presented.includes("#") || presented.includes("?")) return false;
   try {
     const url = new URL(presented);
+    if (url.search !== "" || url.username !== "" || url.password !== "") return false;
     return `${url.origin}${url.pathname.replace(/\/+$/u, "")}` === urls.resource;
   } catch {
     return false;
@@ -407,7 +408,10 @@ const make = Effect.gen(function* () {
     const client = yield* parseClientId(request.client_id ?? "");
     if (client === undefined) {
       return yield* new McpOAuthPageError({
-        description: "This sign-in link names an unknown app. Start the sign-in again from it.",
+        // A local link opened on another computer reaches that computer's own server.
+        description: LOOPBACK_HOSTNAMES.has(new URL(urls.issuer).hostname)
+          ? "This T3 Code server doesn't recognize the app. If your agent runs on another computer, open this link on that computer."
+          : "This sign-in link names an unknown app. Start the sign-in again from it.",
       });
     }
     const redirectUri = request.redirect_uri;
@@ -788,29 +792,28 @@ export const layerMcpClientAuthenticator = Layer.effect(
       authenticate: Effect.fn("McpHttpServer.McpClientAuthenticator.authenticate")(
         function (request) {
           return environmentAuth.authenticateMcpClient(request).pipe(
-            Effect.flatMap((client) =>
-              Clock.currentTimeMillis.pipe(
-                Effect.map((issuedAt): McpInvocationContext.McpInvocationScope => ({
-                  environmentId,
-                  requestNamespace: `client:${client.sessionId}`,
-                  thread: undefined,
-                  // It reads and creates as the User who approved it, never as the Owner.
-                  ...(client.userId === undefined ? {} : { userId: client.userId }),
-                  ...(client.spaceLimit === undefined ? {} : { spaceLimit: client.spaceLimit }),
-                  client: {
-                    sessionId: client.sessionId,
-                    label: client.label,
-                    access: client.access,
-                    ...outsideClientHubOrigin(request),
-                  },
-                  capabilities: new Set<McpInvocationContext.McpCapability>([
-                    "orchestration",
-                    "worktree",
-                    "pull-requests",
-                  ]),
-                  issuedAt,
-                })),
-              ),
+            Effect.zipWith(
+              Clock.currentTimeMillis,
+              (client, issuedAt): McpInvocationContext.McpInvocationScope => ({
+                environmentId,
+                requestNamespace: `client:${client.sessionId}`,
+                thread: undefined,
+                // It reads and creates as the User who approved it, never as the Owner.
+                ...(client.userId === undefined ? {} : { userId: client.userId }),
+                ...(client.spaceLimit === undefined ? {} : { spaceLimit: client.spaceLimit }),
+                client: {
+                  sessionId: client.sessionId,
+                  label: client.label,
+                  access: client.access,
+                  ...outsideClientHubOrigin(request),
+                },
+                capabilities: new Set<McpInvocationContext.McpCapability>([
+                  "orchestration",
+                  "worktree",
+                  "pull-requests",
+                ]),
+                issuedAt,
+              }),
             ),
             Effect.catch((error) =>
               (EnvironmentAuth.isServerAuthCredentialError(error)

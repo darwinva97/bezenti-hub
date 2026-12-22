@@ -1,4 +1,3 @@
-// @effect-diagnostics globalJsonInEffect:off - GitHub's answers are read with Schema.
 /**
  * Makita ticket 13: landing a task's pull request when an approver orders it. `land` is the Hub
  * operation the spec calls `makita_merge`: no MCP tool or RPC merges by itself. Its two callers are

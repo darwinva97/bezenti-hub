@@ -399,6 +399,7 @@ const makeWith = Effect.fn("KeycloakSignIn.makeWith")(function* (options: FlowBo
 
       /** The browser's own User session, for `link` and `step-up`: never a token an app holds. */
       const browserSession = environmentAuth.authenticateBrowserSession(request).pipe(
+        // oxlint-disable-next-line t3code/require-error-cause -- the cause may hold the session credential
         Effect.mapError(() => new KeycloakStartRefusedError({ reason: "not-signed-in" })),
         Effect.flatMap((session) =>
           session.userId === undefined
@@ -444,6 +445,9 @@ const makeWith = Effect.fn("KeycloakSignIn.makeWith")(function* (options: FlowBo
       const acrValues = askStrong ? enabled.value.strongAcr : [];
 
       const realmNow = yield* realmFor(issuer).pipe(
+        Effect.tapError(({ step, reason }) =>
+          Effect.logWarning("Keycloak is unavailable for a sign-in.", { step, reason }),
+        ),
         Effect.mapError(() => new KeycloakStartRefusedError({ reason: "unavailable" })),
       );
       const [state, nonce, verifier, binding] = yield* Effect.all([

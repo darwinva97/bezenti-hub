@@ -1,6 +1,6 @@
-// @effect-diagnostics nodeBuiltinImport:off - reads the server's own sources and runs git.
-// @effect-diagnostics anyUnknownInErrorContext:off - a door's proof fails with whatever it failed with.
-// @effect-diagnostics globalErrorInEffectFailure:off - a failed proof names its door for the report.
+// oxlint-disable effecttsgo/node-builtin-import -- reads the server's own sources and runs git.
+// oxlint-disable effecttsgo/any-unknown-in-error-context -- a door's proof fails with whatever it failed with.
+// oxlint-disable effecttsgo/global-error-in-effect-failure -- a failed proof names its door for the report.
 /**
  * Spec 5 ticket 05, the inventory: every door of the Hub (as DoorRules lists them) and every
  * executor operation has a rule in `MaskedPaths.ts`, by name (a new door has none and fails here).
@@ -230,6 +230,7 @@ const terminal =
       yield* Deferred.await(ready);
       yield* scenario.workspace.terminalWrite(
         { ...input, data: "echo $OWNER_TOKEN\r" },
+        undefined,
         caller(scenario),
       );
       shownMasked(yield* Queue.take(frames), `terminal.${watch}`);
@@ -599,6 +600,7 @@ const mcpPullRequest =
 
 const ISSUE_METHODS = [
   "list",
+  "summaries",
   "detail",
   "comments",
   "templates",
@@ -657,6 +659,7 @@ const PULL_REQUEST_METHODS = [
   "detail",
   "preview",
   "checks",
+  "artifacts",
   "activity",
   "reviewGuide",
   "generateReviewGuide",

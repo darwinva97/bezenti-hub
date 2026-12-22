@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- a real SSH server on loopback, for the Hub's client.
+// oxlint-disable effecttsgo/node-builtin-import -- a real SSH server on loopback, for the Hub's client.
 /**
  * A machine to add over SSH, in the test's process: a real SSH server (ssh2's) on loopback with a
  * host key of its own, accepting one user's public key, that runs each step's script by handing it

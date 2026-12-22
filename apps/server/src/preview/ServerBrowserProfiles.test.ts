@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- an app on the loopback that sets a login cookie, and a real Chromium that keeps it.
+// oxlint-disable effecttsgo/node-builtin-import -- an app on the loopback that sets a login cookie, and a real Chromium that keeps it.
 import * as NodeEvents from "node:events";
 import * as NodeHttp from "node:http";
 import type * as NodeNet from "node:net";
@@ -140,6 +140,7 @@ const dependencies = Layer.mergeAll(
     endpoint: () => Effect.die("no desktop"),
     pointer: () => Effect.void,
     turn: () => Effect.void,
+    viewerSize: () => Effect.void,
   }),
   PreviewAgentActivity.layer,
   layerTest(

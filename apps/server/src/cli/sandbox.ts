@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- whether this machine joined a Hub.
+// oxlint-disable effecttsgo/node-builtin-import -- whether this machine joined a Hub.
 /**
  * `t3 sandbox image build`: builds the Sandboxes' base image. With this Hub running it asks the Hub
  * (which builds it, as Settings does) and follows its output; otherwise it builds it here and

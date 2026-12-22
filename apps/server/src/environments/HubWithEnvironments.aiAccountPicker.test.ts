@@ -2,7 +2,7 @@
  * The AI account of a Thread (spec 4 ticket 08): its default, the door's refusals, a switch that
  * routes the next request, and the account in use shown after a failover, never by name.
  */
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off globalFetchInEffect:off -- the gateway's real route.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch-in-effect -- the gateway's real route.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
@@ -493,7 +493,7 @@ const keepGatewayAccess = (
           Effect.map((adapter) => ({
             ...adapter,
             usesAiGateway: true as const,
-            openSession: (input: ProviderAdapter.ProviderAdapterV2OpenSessionInput) => {
+            openSession: (input: ProviderAdapter.ProviderAdapterOpenSessionInput) => {
               const gateway = input.aiGateway;
               if (gateway?.baseUrl !== undefined) {
                 opened.push({

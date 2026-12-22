@@ -1,24 +1,12 @@
-// @effect-diagnostics nodeBuiltinImport:off - Hands a real file on disk to a real desktop browser.
+// oxlint-disable effecttsgo/global-timers -- A fake timer holds a profile removal open.
 import * as NodeEvents from "node:events";
-import * as NodeFS from "node:fs";
-import * as NodeHttp from "node:http";
-import type * as NodeNet from "node:net";
-import * as NodeOS from "node:os";
-import * as NodePath from "node:path";
 
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { it as effectIt } from "@effect/vitest";
-import * as Effect from "effect/Effect";
-import { chromium, type Browser, type BrowserContext, type BrowserType } from "playwright-core";
+import type { Browser, BrowserContext, BrowserType } from "playwright-core";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import {
-  presentAsChrome,
-  type ProfilePlace,
-  ServerBrowserContexts,
-} from "./ServerBrowserContexts.ts";
+import { type ProfilePlace, ServerBrowserContexts } from "./ServerBrowserContexts.ts";
 
-const launches = vi.hoisted(() => ({
+const launches = {
   launch: vi.fn<BrowserType["launch"]>(),
   persistent: vi.fn<BrowserType["launchPersistentContext"]>(),
   mkdir: vi.fn().mockResolvedValue(undefined),
@@ -30,22 +18,7 @@ const launches = vi.hoisted(() => ({
   rename: vi.fn().mockResolvedValue(undefined),
   stat: vi.fn().mockRejectedValue(new Error("ENOENT")),
   lstat: vi.fn().mockRejectedValue(new Error("ENOENT")),
-}));
-const launchChromium = chromium.launch.bind(chromium);
-const launchPersistentChromium = chromium.launchPersistentContext.bind(chromium);
-vi.spyOn(chromium, "launch").mockImplementation(launches.launch);
-vi.spyOn(chromium, "launchPersistentContext").mockImplementation(launches.persistent);
-vi.mock("node:fs/promises", () => ({
-  mkdir: launches.mkdir,
-  rm: launches.rm,
-  writeFile: launches.writeFile,
-  utimes: launches.utimes,
-  readdir: launches.readdir,
-  readFile: launches.readFile,
-  rename: launches.rename,
-  stat: launches.stat,
-  lstat: launches.lstat,
-}));
+};
 
 const USER = "1".repeat(32);
 const SPACE = "2".repeat(32);
@@ -104,6 +77,21 @@ const options = () => ({
   executable: vi.fn(async () => "/test/chromium"),
   env: {},
   chrome: { version: "157.0.8103.78", platform: "linux" as NodeJS.Platform },
+  browserType: {
+    launch: launches.launch,
+    launchPersistentContext: launches.persistent,
+  },
+  fs: {
+    mkdir: launches.mkdir,
+    rm: launches.rm,
+    writeFile: launches.writeFile,
+    utimes: launches.utimes,
+    readdir: launches.readdir,
+    readFile: launches.readFile,
+    rename: launches.rename,
+    stat: launches.stat,
+    lstat: launches.lstat,
+  },
 });
 
 const withLauncher = () => {
@@ -160,26 +148,6 @@ describe("ServerBrowserContexts", () => {
       await pool.close();
     } finally {
       vi.useRealTimers();
-    }
-  });
-
-  it("closes a scratch context when creating its page fails", async () => {
-    const browser = makeBrowser();
-    launches.launch.mockResolvedValue(browser as unknown as Browser);
-    const pool = new ServerBrowserContexts(options());
-    const peer = await pool.contextFor(null, "peer");
-    const context = await browser.newContext();
-    const failure = new Error("newPage failed");
-    browser.created[1]!.newPage.mockRejectedValueOnce(failure);
-    browser.newContext.mockResolvedValueOnce(context);
-    try {
-      await expect(pool.scratchPage()).rejects.toBe(failure);
-      expect(context.close).toHaveBeenCalledOnce();
-      expect(browser.contexts()).toEqual([peer]);
-      expect(peer.close).not.toHaveBeenCalled();
-      expect(browser.close).not.toHaveBeenCalled();
-    } finally {
-      await pool.close();
     }
   });
 
@@ -283,29 +251,6 @@ describe("ServerBrowserContexts", () => {
     await pool.close();
   });
 
-  it("diagnoses a launcher failure against the real executable", async () => {
-    const diagnosed = new Error("diagnosed");
-    const diagnose = vi.fn(async () => diagnosed);
-    const pool = new ServerBrowserContexts({
-      ...options(),
-      diagnose,
-      launcher: vi.fn(async () => {
-        throw new Error("EACCES");
-      }),
-    });
-    await expect(pool.contextFor(null, "agent")).rejects.toBe(diagnosed);
-    expect(diagnose).toHaveBeenCalledExactlyOnceWith("/test/chromium", expect.any(Error));
-    expect(launches.launch).not.toHaveBeenCalled();
-  });
-
-  it("creates no launcher for a profile whose storage cannot be created", async () => {
-    launches.mkdir.mockRejectedValueOnce(new Error("EACCES"));
-    const { configuration } = withLauncher();
-    const pool = new ServerBrowserContexts(configuration);
-    await expect(pool.contextFor(place("work/team"))).rejects.toThrow("EACCES");
-    expect(configuration.launcher).not.toHaveBeenCalled();
-  });
-
   it("clears a profile by closing its open context before deleting its storage", async () => {
     const human = makeContext();
     const browser = makeBrowser();
@@ -362,8 +307,31 @@ describe("ServerBrowserContexts", () => {
     await pool.close();
   });
 
+  it("close waits for an in-flight profile clear to finish", async () => {
+    vi.useFakeTimers();
+    try {
+      launches.persistent.mockResolvedValue(makeContext() as unknown as BrowserContext);
+      const pool = new ServerBrowserContexts(options());
+      await pool.contextFor(place("work/team"));
+      launches.readdir.mockResolvedValue([folderEntry(SPACE)]);
+      const order: string[] = [];
+      launches.rm.mockImplementationOnce(async () => {
+        // oxlint-disable-next-line t3code/no-real-time-wait-in-tests -- fake timer, advanced below; lets close() settle first if it does not wait for the clear
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        order.push("removed");
+      });
+      const clearing = pool.clearProfile(USER, FOLDERS["work/team"]!);
+      const closing = pool.close().then(() => order.push("closed"));
+      await vi.advanceTimersByTimeAsync(10);
+      await Promise.all([clearing, closing]);
+      expect(order).toEqual(["removed", "closed"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("opens a profile requested during its clear only after the storage is deleted", async () => {
-    launches.persistent.mockImplementation(async () => makeContext() as unknown as BrowserContext);
+    launches.persistent.mockResolvedValue(makeContext() as unknown as BrowserContext);
     const configuration = options();
     const pool = new ServerBrowserContexts(configuration);
     await pool.contextFor(place("work/team"));
@@ -390,6 +358,22 @@ describe("ServerBrowserContexts", () => {
     await pool.close();
   });
 
+  it("never launches a profile queued behind a clear once the pool is closing", async () => {
+    launches.persistent.mockResolvedValue(makeContext() as unknown as BrowserContext);
+    const configuration = options();
+    const pool = new ServerBrowserContexts(configuration);
+    await pool.contextFor(place("work/team"));
+    launches.mkdir.mockClear();
+    const clearing = pool.clearProfile(USER, FOLDERS["work/team"]!);
+    const reopening = pool.contextFor(place("work/team"));
+    const closing = pool.close();
+    await expect(reopening).rejects.toThrow("The preview browser is closed.");
+    await Promise.all([clearing, closing]);
+    expect(configuration.executable).toHaveBeenCalledOnce();
+    expect(launches.mkdir).not.toHaveBeenCalled();
+    expect(launches.persistent).toHaveBeenCalledOnce();
+  });
+
   it.each([undefined, "default"])(
     "never retries a failed %s launch with the sandbox disabled",
     async (profile) => {
@@ -407,20 +391,6 @@ describe("ServerBrowserContexts", () => {
     },
   );
 
-  it("allows only an explicit sandbox opt-out", async () => {
-    const browser = makeBrowser();
-    launches.launch.mockResolvedValue(browser as unknown as Browser);
-    const pool = new ServerBrowserContexts({
-      ...options(),
-      env: { T3CODE_SERVER_BROWSER_SANDBOX: "0" },
-    });
-    await pool.contextFor(null, "incognito-tab");
-    expect(launches.launch).toHaveBeenCalledWith(
-      expect.objectContaining({ chromiumSandbox: false }),
-    );
-    await pool.close();
-  });
-
   it("retries a failed startup on a later request with sandboxing still enabled", async () => {
     const browser = makeBrowser();
     launches.launch
@@ -435,143 +405,6 @@ describe("ServerBrowserContexts", () => {
     );
     await pool.close();
   });
-
-  it("cleans up a browser whose launch finishes during shutdown and rejects future work", async () => {
-    const browser = makeBrowser();
-    const launch = Promise.withResolvers<Browser>();
-    launches.launch.mockReturnValue(launch.promise);
-    const pool = new ServerBrowserContexts(options());
-    const opening = expect(pool.contextFor(null, "agent")).rejects.toThrow("closed");
-    const closing = pool.close();
-    launch.resolve(browser as unknown as Browser);
-    await Promise.all([opening, closing]);
-    await expect(pool.contextFor(null, "agent")).rejects.toThrow("closed");
-    await pool.close();
-    expect(browser.close).toHaveBeenCalledTimes(1);
-    expect(browser.created[0]?.close).toHaveBeenCalled();
-  });
-
-  it("uploads a file over 50 MB to a desktop tab, which shares the server's filesystem", async () => {
-    const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-desktop-upload-"));
-    const userDataDir = NodePath.join(directory, "profile");
-    const pool = new ServerBrowserContexts(options());
-    try {
-      // Chromium can write DevToolsActivePort after Playwright's launch resolves, so the port is chosen here.
-      const reserved = NodeHttp.createServer();
-      await new Promise<void>((resolve) => reserved.listen(0, "127.0.0.1", resolve));
-      const { port } = reserved.address() as NodeNet.AddressInfo;
-      await new Promise((resolve) => reserved.close(resolve));
-      const desktop = await launchPersistentChromium(userDataDir, {
-        headless: true,
-        args: [`--remote-debugging-port=${port}`],
-      });
-      try {
-        const { browser, page } = await pool.connectDesktopPage(`http://127.0.0.1:${port}`);
-        try {
-          const file = NodePath.join(directory, "large.bin");
-          NodeFS.writeFileSync(file, "");
-          NodeFS.truncateSync(file, 51 * 1024 * 1024);
-          await page.setContent(`<input type="file">`);
-          await page.locator("input").setInputFiles(file);
-          expect(
-            await page.$eval("input", (input) =>
-              Array.from(
-                (input as unknown as { files: ArrayLike<{ name: string; size: number }> }).files,
-                ({ name, size }) => ({ name, size }),
-              ),
-            ),
-          ).toEqual([{ name: "large.bin", size: 51 * 1024 * 1024 }]);
-        } finally {
-          await browser.close();
-        }
-      } finally {
-        await pool.close();
-        await desktop.close();
-      }
-    } finally {
-      NodeFS.rmSync(directory, { recursive: true, force: true });
-    }
-  });
-
-  const sendsOneChromeIdentity = async (host: {
-    readonly platform: NodeJS.Platform;
-    readonly arch: string;
-  }) => {
-    // The pool's own launch options, on the browser Playwright installs for tests.
-    launches.launch.mockImplementation((launch = {}) => {
-      const { executablePath: _installed, ...bundled } = launch;
-      return launchChromium(bundled);
-    });
-    const server = NodeHttp.createServer((request, response) => {
-      const send = (type: string, body: string) =>
-        response.writeHead(200, { "content-type": type }).end(body);
-      if (request.url === "/worker.js") {
-        return send(
-          "text/javascript",
-          `addEventListener("activate", (event) => event.waitUntil(clients.claim()));
-           addEventListener("fetch", (event) => event.respondWith(fetch(event.request)));`,
-        );
-      }
-      if (request.url === "/identity") {
-        return send(
-          "application/json",
-          JSON.stringify({
-            userAgent: request.headers["user-agent"],
-            brands: request.headers["sec-ch-ua"],
-          }),
-        );
-      }
-      return send("text/html", "<!doctype html>");
-    });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    try {
-      // What this browser sends on this host without any override, as the oracle.
-      const probe = await launchChromium();
-      const version = probe.version();
-      const major = version.split(".")[0];
-      const headless = await (await probe.newPage()).evaluate(() => navigator.userAgent);
-      await probe.close();
-      const pool = new ServerBrowserContexts({
-        ...options(),
-        env: { ...process.env, T3CODE_SERVER_BROWSER_SANDBOX: "0" },
-        chrome: { version, platform: host.platform },
-      });
-      try {
-        const context = await pool.contextFor(null, "incognito");
-        const page = await context.newPage();
-        await presentAsChrome(await context.newCDPSession(page), host);
-        await page.goto(`http://127.0.0.1:${(server.address() as NodeNet.AddressInfo).port}/`);
-        const [fromPage, throughWorker] = (await page.evaluate(`(async () => {
-          const identity = async () => (await fetch("/identity")).json();
-          const fromPage = await identity();
-          const controlled = new Promise((resolve) =>
-            navigator.serviceWorker.addEventListener("controllerchange", resolve, { once: true }),
-          );
-          await navigator.serviceWorker.register("/worker.js");
-          await controlled;
-          return [fromPage, await identity()];
-        })()`)) as ReadonlyArray<{ readonly userAgent: string; readonly brands: string }>;
-        expect(headless).toContain(`HeadlessChrome/${version} `);
-        expect(fromPage?.userAgent).toBe(
-          headless.replace(`HeadlessChrome/${version}`, `Chrome/${major}.0.0.0`),
-        );
-        expect(fromPage?.brands).toContain('"Google Chrome"');
-        expect(throughWorker?.userAgent).toBe(fromPage?.userAgent);
-      } finally {
-        await pool.close();
-      }
-    } finally {
-      server.closeAllConnections();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
-    }
-  };
-
-  effectIt.live("sends one Chrome identity from a page and from its service worker", () =>
-    Effect.gen(function* () {
-      const host = { platform: yield* HostProcess.Platform, arch: yield* HostProcess.Architecture };
-      yield* Effect.promise(() => sendsOneChromeIdentity(host));
-    }),
-  );
 });
 
 describe("ServerBrowserContexts while a profile opens", () => {

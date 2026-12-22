@@ -1,4 +1,3 @@
-// @effect-diagnostics globalJsonInEffect:off - the audit rows as stored.
 /**
  * Makita ticket 13: Makita's pull request lands only on an approver's order, `/makita merge` or
  * their own words through `makita_request_merge`, and only with CI green on the exact head Makita

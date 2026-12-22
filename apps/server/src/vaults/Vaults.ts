@@ -465,9 +465,9 @@ const unavailable = Vaults.of({
   putEntry: refuse,
   deleteEntry: refuse,
   dismissUnlinked: Effect.fail(UNAVAILABLE),
-  variableValue: Effect.fn("Vaults.unavailableVariableValue")(function* (_entry: unknown) {
-    return undefined;
-  }),
+  variableValue: Effect.fn("Vaults.unavailableVariableValue")(
+    (_entry: unknown) => Effect.undefined,
+  ),
   choices: refuse,
   setSpaceDefaults: refuse,
   setProjectChoice: refuse,

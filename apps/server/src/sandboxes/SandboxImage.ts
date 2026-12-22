@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- stages the build context and streams `podman build`.
+// oxlint-disable effecttsgo/node-builtin-import -- stages the build context and streams `podman build`.
 /**
  * The Sandboxes' base image (apps/server/sandbox-image/Containerfile), built by the Hub one build
  * at a time from `t3 sandbox image build` or Settings, tagged with its version and audited. A

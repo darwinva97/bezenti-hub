@@ -1,6 +1,7 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the tests read and write files on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- the tests read and write files on disk.
 import * as NodeFSP from "node:fs/promises";
 
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert } from "@effect/vitest";
 import {
@@ -35,23 +36,23 @@ import * as Stream from "effect/Stream";
 import * as CommandActor from "../auth/CommandActor.ts";
 import * as RemoteEnvironments from "../environment/RemoteEnvironments.ts";
 import * as EnvironmentExecutor from "../environment/EnvironmentExecutor.ts";
-import { ClaudeProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
-import { ClaudeOrchestratorReplayHarness } from "../orchestration-v2/Adapters/ClaudeAdapterV2.testkit.ts";
+import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
+import { ClaudeOrchestratorReplayHarness } from "../orchestration-v2/Adapters/ClaudeAdapter.testkit.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import type * as RuntimePolicy from "../orchestration-v2/RuntimePolicy.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
-import { materializeFixtureInput } from "../orchestration-v2/testkit/fixtures/shared.ts";
+import { materializeFixtureInput } from "../../testkit/fixtures/shared.ts";
 import {
   runOrchestratorV2Scenario,
   type OrchestratorV2ScenarioStep,
-} from "../orchestration-v2/testkit/OrchestratorScenario.ts";
+} from "../../testkit/OrchestratorScenario.ts";
 import {
   findReplayFixture,
   readReplayFixtureTranscript,
-} from "../orchestration-v2/testkit/ProviderReplayFixtures.ts";
-import { materializeReplayTranscriptRuntimeInstructions } from "../orchestration-v2/testkit/ReplayRuntimeInstructions.ts";
+} from "../../testkit/ProviderReplayFixtures.ts";
+import { materializeReplayTranscriptRuntimeInstructions } from "../../testkit/ReplayRuntimeInstructions.ts";
 import * as Sandboxes from "../sandboxes/Sandboxes.ts";
 import * as SpaceDirectory from "../spaces/SpaceDirectory.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
@@ -80,8 +81,8 @@ const withPolicyOverride = (
 ) => {
   if (override === undefined) return adapters;
   const apply = (
-    policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
-  ): ProviderAdapter.ProviderAdapterV2RuntimePolicy => ({
+    policy: ProviderAdapter.ProviderAdapterRuntimePolicy,
+  ): ProviderAdapter.ProviderAdapterRuntimePolicy => ({
     ...policy,
     ...(override.approvalPolicy === undefined ? {} : { approvalPolicy: override.approvalPolicy }),
     ...(override.sandboxPolicy === undefined ? {} : { sandboxPolicy: override.sandboxPolicy }),
@@ -94,13 +95,13 @@ const withPolicyOverride = (
         registry.get(instanceId).pipe(
           Effect.map((adapter) => ({
             ...adapter,
-            openSession: (input: ProviderAdapter.ProviderAdapterV2OpenSessionInput) =>
+            openSession: (input: ProviderAdapter.ProviderAdapterOpenSessionInput) =>
               adapter.openSession({ ...input, runtimePolicy: apply(input.runtimePolicy) }).pipe(
                 Effect.map((runtime) => ({
                   ...runtime,
-                  ensureThread: (thread: ProviderAdapter.ProviderAdapterV2EnsureThreadInput) =>
+                  ensureThread: (thread: ProviderAdapter.ProviderAdapterEnsureThreadInput) =>
                     runtime.ensureThread({ ...thread, runtimePolicy: apply(thread.runtimePolicy) }),
-                  startTurn: (turn: ProviderAdapter.ProviderAdapterV2TurnInput) =>
+                  startTurn: (turn: ProviderAdapter.ProviderAdapterTurnInput) =>
                     runtime.startTurn({ ...turn, runtimePolicy: apply(turn.runtimePolicy) }),
                 })),
               ),
@@ -116,7 +117,7 @@ export const idleAdapters = (instanceId: ProviderInstanceId) =>
     {
       instanceId,
       driver: CLAUDE,
-      getCapabilities: () => Effect.succeed(ClaudeProviderCapabilitiesV2),
+      getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
       planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
       openSession: () => Effect.die("no turns run here"),
     },
@@ -140,7 +141,7 @@ export const loadFixture = Effect.fn(function* (name: string) {
     fixtureInput: fixture.buildInput(),
     driver: CLAUDE,
     modelSelection: variant.modelSelection,
-  }).pipe(Effect.provide(IdAllocator.layer));
+  }).pipe(Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom))));
   const replayGate = makeProviderReplayGate(
     materialized.steps.flatMap((step) =>
       step.type === "release_replay_gate" || step.type === "release_replay_gate_after_waiting"
@@ -253,7 +254,7 @@ export const openProtocolSession = Effect.fn(function* (hub: Hub) {
     environmentId,
     instanceId,
     driver: CLAUDE,
-    capabilities: ClaudeProviderCapabilitiesV2,
+    capabilities: ClaudeProviderCapabilities,
   });
   const threadId = ThreadId.make("thread:protocol");
   const modelSelection = { instanceId, model: "claude-sonnet-4-6" };
@@ -304,9 +305,7 @@ export const openProtocolSession = Effect.fn(function* (hub: Hub) {
     },
   });
   const runtime = yield* Fiber.join(opening);
-  const encodeEvent = Schema.encodeEffect(
-    Schema.toCodecJson(ProviderAdapter.ProviderAdapterV2Event),
-  );
+  const encodeEvent = Schema.encodeEffect(Schema.toCodecJson(ProviderAdapter.ProviderAdapterEvent));
   const send = (seq: number, turn: string) =>
     encodeEvent({
       type: "background_work.updated",
@@ -394,11 +393,11 @@ export const withEditingTurns = (
         registry.get(instanceId).pipe(
           Effect.map((adapter) => ({
             ...adapter,
-            openSession: (open: ProviderAdapter.ProviderAdapterV2OpenSessionInput) =>
+            openSession: (open: ProviderAdapter.ProviderAdapterOpenSessionInput) =>
               adapter.openSession(open).pipe(
                 Effect.map((runtime) => ({
                   ...runtime,
-                  startTurn: (turn: ProviderAdapter.ProviderAdapterV2TurnInput) =>
+                  startTurn: (turn: ProviderAdapter.ProviderAdapterTurnInput) =>
                     Effect.promise(() =>
                       NodeFSP.writeFile(
                         `${turn.runtimePolicy.cwd}/${input.file}`,

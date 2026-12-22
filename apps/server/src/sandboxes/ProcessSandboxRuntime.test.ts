@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- reads the pid file and checks the processes it names.
+// oxlint-disable effecttsgo/node-builtin-import -- reads the pid file and checks the processes it names.
 import * as NodeFSP from "node:fs/promises";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";

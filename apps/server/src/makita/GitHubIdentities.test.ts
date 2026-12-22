@@ -1,4 +1,3 @@
-// @effect-diagnostics globalJsonInEffect:off - the audit rows as stored.
 /**
  * Makita ticket 08: a User links their GitHub account by posting, from it, a one-time code bound to
  * it; nobody links another person's account; «Only me» and «members» answer linked accounts, read

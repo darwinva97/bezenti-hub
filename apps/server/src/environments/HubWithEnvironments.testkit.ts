@@ -110,6 +110,7 @@ import * as JoinedHub from "./JoinedHub.ts";
 import * as LentSandboxHost from "./LentSandboxHost.ts";
 import type * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import type { Authenticator, HubServices, Server } from "../auth/UserAuth.testkit.ts";
+import * as AgentSourceControlEnvironment from "../sourceControl/AgentSourceControlEnvironment.ts";
 import * as EnvironmentAgent from "./EnvironmentAgent.ts";
 import * as ThreadSecretFiles from "../secrets/ThreadSecretFiles.ts";
 import * as AuditLog from "../audit/AuditLog.ts";
@@ -193,7 +194,7 @@ const echoingPty = (spawns: Array<PtySpawn>): PtyAdapter.PtyAdapter["Service"] =
           const half = Math.floor(value.length / 2);
           emit(`out: ${value.slice(0, half)}`);
           // A later write of the PTY, as a real shell's second half would arrive.
-          // @effect-diagnostics-next-line globalTimers:off
+          // oxlint-disable-next-line effecttsgo/global-timers -- the callback is outside any Effect.
           setTimeout(() => emit(`${value.slice(half)}\r\n`), 20);
         },
         resize: () => undefined,
@@ -272,6 +273,7 @@ const layerHubOrchestration = CheckpointDiffQuery.layer.pipe(
     ),
   ),
   Layer.provide(McpSessionRegistryTestkit.layer),
+  Layer.provide(FetchHttpClient.layer),
   Layer.provide(McpProviderSessions.layer),
   Layer.provide(layerCheckpoints),
   Layer.provide(layerNoProviders),
@@ -547,7 +549,12 @@ const startEnvironment = Effect.fn("HubWithEnvironments.startEnvironment")(funct
         input.adapters,
         // The machine's own policy, as a server's; the Hub sends each turn the one it resolved.
         RuntimePolicy.layerFromProjectStore.pipe(
-          Layer.provide(WorkspaceFolders.layer.pipe(Layer.provide(TaskFolderStore.layer))),
+          Layer.provide(
+            WorkspaceFolders.layer.pipe(
+              Layer.provide(Layer.mergeAll(TaskFolderStore.layer, GitVcsDriver.layer)),
+            ),
+          ),
+          Layer.provide(AgentSourceControlEnvironment.layerNone),
           Layer.provide(
             Layer.mergeAll(ProjectStore.layer, layerNoProviders, ServerSettings.layerTest()),
           ),

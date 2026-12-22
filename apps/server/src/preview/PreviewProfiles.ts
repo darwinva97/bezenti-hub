@@ -4,7 +4,7 @@
  * Thread's effective owner (as `claimWork`). Folder names are keyed hashes: they neither collide
  * nor tell whose they are.
  */
-// @effect-diagnostics nodeBuiltinImport:off - HMAC of folder names, synchronously.
+// oxlint-disable effecttsgo/node-builtin-import -- HMAC of folder names, synchronously.
 import * as NodeCrypto from "node:crypto";
 
 import { type ThreadId, type UserId } from "@t3tools/contracts";

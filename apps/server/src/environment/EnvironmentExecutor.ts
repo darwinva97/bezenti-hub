@@ -92,7 +92,7 @@ export class EnvironmentCapabilitiesUnavailableError extends Schema.TaggedError<
 
 export type EnvironmentCapabilityReadError =
   | ProviderAdapterRegistry.ProviderAdapterRegistryV2Error
-  | ProviderAdapter.ProviderAdapterV2Error
+  | ProviderAdapter.ProviderAdapterError
   | EnvironmentCapabilitiesUnavailableError
   | EnvironmentExecutorUnavailableError;
 
@@ -207,7 +207,7 @@ export interface EnvironmentExecutor {
   readonly environmentId: EnvironmentId;
   readonly transport: EnvironmentExecutorTransport;
   readonly provider: {
-    /** One `ProviderAdapterV2` per provider instance; a session runtime carries turns and events. */
+    /** One `ProviderAdapter` per provider instance; a session runtime carries turns and events. */
     readonly adapters: ProviderAdapterRegistry.ProviderAdapterRegistryV2Shape;
     /** In process: the live adapter. Remote: the last snapshot, so deciding makes no network call. */
     readonly capabilities: (
@@ -578,9 +578,11 @@ const makeMoveWorkspace = (input: {
                 TerminalManager.createTerminalSpawnEnv(
                   process.env,
                   runtimeEnv,
+                  [],
                   platform as NodeJS.Platform,
                   home,
                   threadId,
+                  undefined,
                 ),
             },
             request,
@@ -752,11 +754,7 @@ const makeRegistry = Effect.fn("EnvironmentExecutor.makeRegistry")(function* (
     onActiveEnvironment:
       (threadId) =>
       <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-        resolveThread(threadId).pipe(
-          Effect.flatMap((environmentId) =>
-            Effect.provideService(effect, CheckpointEnvironment, environmentId),
-          ),
-        ),
+        Effect.provideServiceEffect(effect, CheckpointEnvironment, resolveThread(threadId)),
     changes: PubSub.subscribe(changed),
     get,
     list: Ref.get(executors).pipe(Effect.map((byEnvironment) => [...byEnvironment.keys()])),
@@ -969,8 +967,8 @@ export const layerProviderAdapterRegistry: Layer.Layer<
     const secretFiles = yield* Effect.serviceOption(ThreadSecretFiles.ThreadSecretFiles);
     /** The session's Secret files written and its gateway completed here, on the Hub machine. */
     const onHubMachine = (
-      adapter: ProviderAdapter.ProviderAdapterV2["Service"],
-      input: ProviderAdapter.ProviderAdapterV2OpenSessionInput,
+      adapter: ProviderAdapter.ProviderAdapter["Service"],
+      input: ProviderAdapter.ProviderAdapterOpenSessionInput,
     ) =>
       ThreadSecretFiles.holdSecretFiles(secretFiles, input.secretEnv).pipe(
         Effect.map((secretEnv) => (secretEnv === undefined ? input : { ...input, secretEnv })),
@@ -978,8 +976,8 @@ export const layerProviderAdapterRegistry: Layer.Layer<
       );
     /** The session's gateway completed here, for a process on the Hub machine. */
     const withGateway = (
-      adapter: ProviderAdapter.ProviderAdapterV2["Service"],
-      input: ProviderAdapter.ProviderAdapterV2OpenSessionInput,
+      adapter: ProviderAdapter.ProviderAdapter["Service"],
+      input: ProviderAdapter.ProviderAdapterOpenSessionInput,
     ) =>
       input.aiGateway === undefined || Option.isNone(config) || Option.isNone(fileSystem)
         ? Effect.succeed(input)
@@ -1002,8 +1000,8 @@ export const layerProviderAdapterRegistry: Layer.Layer<
             })),
           );
     const routed = (
-      adapter: ProviderAdapter.ProviderAdapterV2["Service"],
-    ): ProviderAdapter.ProviderAdapterV2["Service"] => ({
+      adapter: ProviderAdapter.ProviderAdapter["Service"],
+    ): ProviderAdapter.ProviderAdapter["Service"] => ({
       ...adapter,
       openSession: (input) =>
         registry.forThread(input.threadId).pipe(
@@ -1012,8 +1010,8 @@ export const layerProviderAdapterRegistry: Layer.Layer<
               executor,
             ): Effect.Effect<
               {
-                readonly target: ProviderAdapter.ProviderAdapterV2["Service"];
-                readonly input: ProviderAdapter.ProviderAdapterV2OpenSessionInput;
+                readonly target: ProviderAdapter.ProviderAdapter["Service"];
+                readonly input: ProviderAdapter.ProviderAdapterOpenSessionInput;
               },
               unknown,
               Scope.Scope
@@ -1050,7 +1048,7 @@ export const layerProviderAdapterRegistry: Layer.Layer<
         const adapter = yield* Effect.option(executor.value.provider.adapters.get(instanceId));
         if (Option.isSome(adapter)) return Option.some(adapter.value);
       }
-      return Option.none<ProviderAdapter.ProviderAdapterV2["Service"]>();
+      return Option.none<ProviderAdapter.ProviderAdapter["Service"]>();
     });
     return ProviderAdapterRegistry.ProviderAdapterRegistryV2.of({
       get: Effect.fn("EnvironmentExecutor.adapters.get")(function* (instanceId) {
@@ -1178,6 +1176,18 @@ export const layerCheckpointStore: Layer.Layer<
           return yield* (yield* checkpoints).isGitRepository(input);
         },
       ),
+      prepareProjectCheckpoint: Effect.fn(
+        "EnvironmentExecutor.checkpoints.prepareProjectCheckpoint",
+      )(function* (cwd) {
+        const store = yield* Effect.option(checkpoints);
+        if (Option.isSome(store)) yield* store.value.prepareProjectCheckpoint(cwd);
+      }),
+      prepareCheckpoint: Effect.fn("EnvironmentExecutor.checkpoints.prepareCheckpoint")(
+        function* (cwd) {
+          const store = yield* Effect.option(checkpoints);
+          if (Option.isSome(store)) yield* store.value.prepareCheckpoint(cwd);
+        },
+      ),
       captureCheckpoint: Effect.fn("EnvironmentExecutor.checkpoints.captureCheckpoint")(
         function* (input) {
           return yield* (yield* checkpoints).captureCheckpoint(input);
@@ -1198,6 +1208,16 @@ export const layerCheckpointStore: Layer.Layer<
           return yield* (yield* checkpoints).hasCheckpointRef(input);
         },
       ),
+      copyCheckpointRef: Effect.fn("EnvironmentExecutor.checkpoints.copyCheckpointRef")(
+        function* (input) {
+          return yield* (yield* checkpoints).copyCheckpointRef(input);
+        },
+      ),
+      copyCheckpointRefIfUnchanged: Effect.fn(
+        "EnvironmentExecutor.checkpoints.copyCheckpointRefIfUnchanged",
+      )(function* (input) {
+        return yield* (yield* checkpoints).copyCheckpointRefIfUnchanged(input);
+      }),
       restoreCheckpoint: Effect.fn("EnvironmentExecutor.checkpoints.restoreCheckpoint")(
         function* (input) {
           return yield* (yield* checkpoints).restoreCheckpoint(input);

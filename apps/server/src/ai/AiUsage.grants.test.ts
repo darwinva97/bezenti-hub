@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetchInEffect:off globalTimers:off - a client on the real port over the fake CLIProxyAPI.
 /**
  * Grants ticket 04: who sees the use of a lent AI account. Its lender sees its Grant's rows by
  * borrowing Space, User, day and model, never a Thread, a prompt or the borrowers' other

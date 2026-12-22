@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the tests read and write files on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- the tests read and write files on disk.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 
@@ -127,7 +127,11 @@ describe("Hub con Environments: a Thread's files and terminals", () => {
           Effect.forkScoped,
         );
       yield* Deferred.await(attached);
-      yield* workspace.terminalWrite({ threadId, terminalId: "term-1", data: "pwd\r" }, owner);
+      yield* workspace.terminalWrite(
+        { threadId, terminalId: "term-1", data: "pwd\r" },
+        undefined,
+        owner,
+      );
       const [echoed] = yield* Fiber.join(output);
       assert.equal(echoed?.type === "output" ? echoed.data : undefined, `${laptopCheckout}\r\n`);
 
@@ -169,7 +173,7 @@ describe("Hub con Environments: a Thread's files and terminals", () => {
         .pipe(Effect.flip);
       assert.equal(offlineWrite.failure, "environment_offline");
       const offlineTyping = yield* workspace
-        .terminalWrite({ threadId, terminalId: "term-1", data: "ls\r" }, owner)
+        .terminalWrite({ threadId, terminalId: "term-1", data: "ls\r" }, undefined, owner)
         .pipe(Effect.flip);
       assert.equal(offlineTyping.message, "Environment offline: Laptop is not connected.");
       const offlinePreview = yield* workspace.previewOpen({ threadId }, owner).pipe(Effect.flip);

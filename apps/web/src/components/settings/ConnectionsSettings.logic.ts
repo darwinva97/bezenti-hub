@@ -1,9 +1,11 @@
 import * as DateTime from "effect/DateTime";
-import { msg } from "gt-react";
+import type { TimestampFormat } from "@t3tools/contracts/settings";
+import { mSource, msg, plural, part as gtPart } from "gt-react";
 
 import { resolveDesktopPairingUrl } from "./pairingUrls";
 import { setPairingTokenOnUrl } from "@t3tools/shared/remote";
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
+import { formatDateTimeTimestamp } from "../../timestampFormat";
 import {
   isLoopbackHostname,
   type ServerClientSessionRecord,
@@ -60,7 +62,7 @@ export function isQrShareableEndpoint(endpoint: AdvertisedEndpoint): boolean {
  * means unchecked. */
 export function missingTailscaleEndpointDescription(
   state: Pick<DesktopServerExposureState, "mode" | "tailscaleServeEnabled"> | null,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   return state && state.mode !== "network-accessible" && !state.tailscaleServeEnabled
     ? resolve(msg("Turn on Network access to detect Tailscale."))
@@ -93,7 +95,7 @@ export function isWslSettingsRowVisible(input: {
 
 export type QrEndpointOption = {
   readonly id: string;
-  /** Stable per endpoint type, not unique; used only to match the saved default. */
+  /** Unique for VPN addresses, shared by type otherwise; used only to match the saved default. */
   readonly preferenceKey: string;
   readonly qrShareable: boolean;
 };
@@ -130,41 +132,42 @@ export async function applyWslEnableSelection(input: {
   return await bridge.setWslBackendEnabled(true);
 }
 
-const accessTimestampFormatter = new Intl.DateTimeFormat(undefined, {
-  dateStyle: "medium",
-  timeStyle: "short",
-});
-
-export function formatAccessTimestamp(value: string): string {
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) {
-    return value;
-  }
-  return accessTimestampFormatter.format(parsed);
+export function formatAccessTimestamp(value: string, timestampFormat: TimestampFormat): string {
+  return formatDateTimeTimestamp(value, timestampFormat) || value;
 }
 
 export function sortDesktopPairingLinks(links: ReadonlyArray<ServerPairingLinkRecord>) {
-  return [...links].toSorted(
-    (left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime(),
-  );
+  if (links.length < 2) return [...links];
+  return links
+    .map((link) => ({ link, time: Date.parse(link.createdAt) }))
+    .sort((left, right) => right.time - left.time)
+    .map(({ link }) => link);
 }
 
 export function summarizeAuthorizedClients(
   sessions: ReadonlyArray<ServerClientSessionRecord>,
   links: ReadonlyArray<ServerPairingLinkRecord>,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   const parts = [
     resolve(
-      msg("{count, plural, one {{count} client} other {{count} clients}}", {
-        count: sessions.length,
-      }),
+      msg`${plural(
+        { count: sessions.length },
+        {
+          one: gtPart`${{ count: sessions.length }} client`,
+          other: gtPart`${{ count: sessions.length }} clients`,
+        },
+      )}`,
     ),
     links.length > 0
       ? resolve(
-          msg("{count, plural, one {{count} pairing link} other {{count} pairing links}}", {
-            count: links.length,
-          }),
+          msg`${plural(
+            { count: links.length },
+            {
+              one: gtPart`${{ count: links.length }} pairing link`,
+              other: gtPart`${{ count: links.length }} pairing links`,
+            },
+          )}`,
         )
       : null,
   ];
@@ -172,15 +175,16 @@ export function summarizeAuthorizedClients(
 }
 
 export function sortDesktopClientSessions(sessions: ReadonlyArray<ServerClientSessionRecord>) {
-  return [...sessions].toSorted((left, right) => {
-    if (left.current !== right.current) {
-      return left.current ? -1 : 1;
-    }
-    if (left.connected !== right.connected) {
-      return left.connected ? -1 : 1;
-    }
-    return new Date(right.issuedAt).getTime() - new Date(left.issuedAt).getTime();
-  });
+  if (sessions.length < 2) return [...sessions];
+  return sessions
+    .map((session) => ({ session, time: Date.parse(session.issuedAt) }))
+    .sort(
+      (left, right) =>
+        Number(right.session.current) - Number(left.session.current) ||
+        Number(right.session.connected) - Number(left.session.connected) ||
+        right.time - left.time,
+    )
+    .map(({ session }) => session);
 }
 
 export function toDesktopPairingLinkRecord(pairingLink: AuthPairingLink): ServerPairingLinkRecord {
@@ -251,6 +255,9 @@ export function endpointDefaultPreferenceKey(endpoint: AdvertisedEndpoint): stri
   if (endpoint.id.startsWith("tailscale-ip:")) {
     return "tailscale:ip:http";
   }
+  if (endpoint.id.startsWith("vpn-ip:")) {
+    return endpoint.id;
+  }
   if (isTailscaleHttpsEndpoint(endpoint)) {
     return "tailscale:magicdns:https";
   }
@@ -279,12 +286,14 @@ export function resolveCurrentOriginPairingUrl(
   if ((url.protocol !== "http:" && url.protocol !== "https:") || isLoopbackHostname(url.hostname)) {
     return null;
   }
+  // Every `.localhost` name resolves to loopback (RFC 6761), so it names the scanning device.
+  if (/(?:^|\.)localhost\.?$/u.test(url.hostname)) return null;
   return setPairingTokenOnUrl(url, credential).toString();
 }
 
 export function endpointShareHint(
   endpoint: AdvertisedEndpoint,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   switch (endpoint.reachability) {
     case "lan":

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalJsonInEffect:off globalDate:off - reads the sealed file and the rows as they are stored.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- reads the sealed file and the rows as they are stored.
 /**
  * Makita ticket 01: the Owner registers Makita's GitHub account with a token checked by (a fake)
  * GitHub, sealed in the Hub; nobody else reads or changes it; «Stop all Makita work». No test

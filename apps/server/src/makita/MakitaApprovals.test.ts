@@ -1,4 +1,3 @@
-// @effect-diagnostics globalJsonInEffect:off - the audit rows and pending pushes as stored.
 /**
  * Makita ticket 11: a push for someone who is not an approver waits for `/makita ok`; only a new,
  * unedited comment by an approver's numeric id, newer than Makita's request, releases exactly the

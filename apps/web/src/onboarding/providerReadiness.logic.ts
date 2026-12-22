@@ -2,6 +2,9 @@ import {
   ClaudeSettings,
   CodexSettings,
   type ExecutionEnvironmentPlatformOs,
+  isProviderAvailable,
+  ProviderDriverKind,
+  resolveProjectProviderInstanceEnabled,
   type ServerProvider,
   type ServerSettings,
 } from "@t3tools/contracts";
@@ -23,7 +26,7 @@ function quoteProviderBinary(
   ) {
     return binaryPath;
   }
-  if (platform === "windows") return `& '${binaryPath.replaceAll("'", "''")}'`;
+  if (platform === "windows") return `& '${binaryPath.replace(/['\u2018-\u201b]/g, "$&$&")}'`;
   if (platform === "darwin" || platform === "linux") {
     if (binaryPath.startsWith("~/") || binaryPath.startsWith("~\\")) {
       return `~/'${binaryPath.slice(2).replaceAll("'", `'"'"'`)}'`;
@@ -42,6 +45,27 @@ export function getOnboardingProviderState(provider: ServerProvider | undefined)
   if (provider.auth.status === "unauthenticated") return "signIn";
   if (provider.status === "ready") return "ready";
   return "attention";
+}
+
+const ACP_REGISTRY_DRIVER = ProviderDriverKind.make("acpRegistry");
+
+/**
+ * An agent's state for new threads on this computer. The server also lists agents that only some
+ * projects turn on, lists an agent it could not load as off, which turning it on cannot fix, and
+ * can pass a CLI whose version it knows is broken.
+ */
+export function welcomeAgentState(
+  provider: ServerProvider,
+  settings: Pick<ServerSettings, "providerInstances" | "projectSettingsOverrides"> | null,
+) {
+  if (!isProviderAvailable(provider)) return "attention";
+  if (settings && !resolveProjectProviderInstanceEnabled(settings, null, provider.instanceId)) {
+    return "disabled";
+  }
+  const state = getOnboardingProviderState(provider);
+  if (state === "ready" && provider.compatibilityAdvisory?.status === "broken") return "attention";
+  // An ACP agent that is not prepared reports the same fields as one still being checked.
+  return state === "checking" && provider.driver === ACP_REGISTRY_DRIVER ? "attention" : state;
 }
 
 const PROVIDER_STATE_PRIORITY = {
@@ -92,11 +116,12 @@ export function resolveOnboardingProviderInstallCommand(
   return platform === "windows" ? commands.windows : commands.posix;
 }
 
+/** The terminal sign-in command for Claude Code and Codex; other agents have none. */
 export function resolveOnboardingProviderLoginCommand(
   provider: ServerProvider,
   settings: ServerSettings,
   platform: ExecutionEnvironmentPlatformOs,
-): string {
+): string | null {
   const instance = settings.providerInstances[provider.instanceId];
 
   if (provider.driver === "claudeAgent") {
@@ -111,5 +136,5 @@ export function resolveOnboardingProviderLoginCommand(
     return `${quoteProviderBinary(binaryPath, "codex", platform)} login`;
   }
 
-  return provider.driver;
+  return null;
 }

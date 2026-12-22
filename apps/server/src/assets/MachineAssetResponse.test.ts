@@ -64,7 +64,7 @@ const bodyOf = (
   const body = response.body;
   if (body._tag === "Uint8Array") return Effect.succeed(Buffer.from(body.body).toString("utf8"));
   if (body._tag === "Stream") {
-    // @effect-diagnostics-next-line anyUnknownInErrorContext:off - a body stream's error is untyped.
+    // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- a body stream's error is untyped.
     return Stream.runCollect(body.stream as Stream.Stream<Uint8Array, unknown>).pipe(
       Effect.map((chunks) =>
         Buffer.concat(chunks.map((chunk) => Buffer.from(chunk))).toString("utf8"),

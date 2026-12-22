@@ -97,6 +97,8 @@ Providers installed with npm check for updates through the server's own npm, so
 the checks use npm's configured registry, authentication, and proxy settings.
 Providers installed with Homebrew or pnpm check through those tools.
 
+Turn on **Automatically update provider CLIs** in **User settings → Machines → ‹machine› → Providers → Advanced** to install compatible updates per environment when no agent is working or waiting for your approval. A new release is installed once it has been out for a day, and a failed update is retried once a day later (requires provider update checks).
+
 After a successful provider CLI update, T3 Code refreshes model discovery for
 every enabled instance of that provider using its own configuration. Connected
 clients receive the refreshed catalogs automatically. Provider update checks

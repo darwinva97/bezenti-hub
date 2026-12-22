@@ -34,8 +34,10 @@ import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import type { RpcSession } from "../rpc/session.ts";
 import { createEnvironmentThreadDetailAtoms } from "./threadDetail.ts";
 import { v2Projection, v2ThreadId } from "./orchestrationV2TestFixtures.ts";
+import * as EnvironmentThreads from "./environmentThreads.ts";
 import * as ThreadHistoryController from "./threadHistoryController.ts";
-import { createEnvironmentThreadStateAtoms, type EnvironmentThreadState } from "./threads.ts";
+import type { EnvironmentThreadState } from "./threadState.ts";
+import { createEnvironmentThreadStateAtoms } from "./threads.ts";
 import * as ThreadSnapshotLoader from "./threadSnapshotHttp.ts";
 
 const TARGET = new PrimaryConnectionTarget({
@@ -105,6 +107,7 @@ const makeHarness = Effect.fn("TestThreadAtoms.makeHarness")(function* (options?
     ready: Effect.void,
     probe: Effect.void,
     inboundFrames: Effect.succeed(0),
+    awaitingReply: Effect.succeed(false),
     closed: Effect.never,
   };
   const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
@@ -137,8 +140,10 @@ const makeHarness = Effect.fn("TestThreadAtoms.makeHarness")(function* (options?
     remove: () => Effect.die("Unexpected environment removal"),
     removeRoute: () => Effect.die("Unexpected route removal"),
     reorderRoutes: () => Effect.die("Unexpected route reorder"),
+    followServerLabel: () => Effect.succeedNone,
     retryNow: () => Effect.void,
     setEnabled: () => Effect.die("Unexpected environment toggle"),
+    setPinned: () => Effect.die("Unexpected environment pin"),
     setCompatibility: () => Effect.die("Unexpected compatibility update"),
     state: () => SubscriptionRef.get(supervisor.state),
     stateChanges: () => SubscriptionRef.changes(supervisor.state),
@@ -163,52 +168,56 @@ const makeHarness = Effect.fn("TestThreadAtoms.makeHarness")(function* (options?
     }).pipe(Effect.scoped),
   );
   const runtime = Atom.runtime(
-    Layer.mergeAll(
-      Layer.succeed(ThreadHistoryController.ThreadHistoryController, historyController),
-      Layer.succeed(HttpClient.HttpClient, historyHttpClient),
-      Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, environmentRegistry),
-      Layer.succeed(
-        Persistence.EnvironmentCacheStore,
-        Persistence.EnvironmentCacheStore.of({
-          loadShell: () => Effect.succeedNone,
-          saveShell: () => Effect.void,
-          loadThread: () =>
-            Effect.sync(() => {
-              diskLoads += 1;
-              return Option.none();
+    EnvironmentThreads.layer.pipe(
+      Layer.provideMerge(
+        Layer.mergeAll(
+          Layer.succeed(ThreadHistoryController.ThreadHistoryController, historyController),
+          Layer.succeed(HttpClient.HttpClient, historyHttpClient),
+          Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, environmentRegistry),
+          Layer.succeed(
+            Persistence.EnvironmentCacheStore,
+            Persistence.EnvironmentCacheStore.of({
+              loadShell: () => Effect.succeedNone,
+              saveShell: () => Effect.void,
+              loadThread: () =>
+                Effect.sync(() => {
+                  diskLoads += 1;
+                  return Option.none();
+                }),
+              saveThread: () => Effect.void,
+              removeThread: () => Effect.void,
+              loadServerConfig: () => Effect.succeedNone,
+              saveServerConfig: () => Effect.void,
+              loadVcsRefs: () => Effect.succeedNone,
+              saveVcsRefs: () => Effect.void,
+              removeVcsRefs: () => Effect.void,
+              clearVcsRefs: () => Effect.void,
+              clear: () => Effect.void,
             }),
-          saveThread: () => Effect.void,
-          removeThread: () => Effect.void,
-          loadServerConfig: () => Effect.succeedNone,
-          saveServerConfig: () => Effect.void,
-          loadVcsRefs: () => Effect.succeedNone,
-          saveVcsRefs: () => Effect.void,
-          removeVcsRefs: () => Effect.void,
-          clearVcsRefs: () => Effect.void,
-          clear: () => Effect.void,
-        }),
-      ),
-      Layer.succeed(
-        ThreadSnapshotLoader.ThreadSnapshotLoader,
-        ThreadSnapshotLoader.ThreadSnapshotLoader.of({
-          load: () =>
-            Effect.sync(() => {
-              httpLoads += 1;
-              return {
-                _tag: "present" as const,
-                snapshot,
-                ...(snapshot.historyCursor === undefined
-                  ? {}
-                  : {
-                      history: {
-                        historyCursor: snapshot.historyCursor,
-                        hasMoreHistory: snapshot.hasMoreHistory ?? false,
-                        latestLocalTurnOrdinal: snapshot.latestLocalTurnOrdinal ?? null,
-                      },
-                    }),
-              };
+          ),
+          Layer.succeed(
+            ThreadSnapshotLoader.ThreadSnapshotLoader,
+            ThreadSnapshotLoader.ThreadSnapshotLoader.of({
+              load: () =>
+                Effect.sync(() => {
+                  httpLoads += 1;
+                  return {
+                    _tag: "present" as const,
+                    snapshot,
+                    ...(snapshot.historyCursor === undefined
+                      ? {}
+                      : {
+                          history: {
+                            historyCursor: snapshot.historyCursor,
+                            hasMoreHistory: snapshot.hasMoreHistory ?? false,
+                            latestLocalTurnOrdinal: snapshot.latestLocalTurnOrdinal ?? null,
+                          },
+                        }),
+                  };
+                }),
             }),
-        }),
+          ),
+        ),
       ),
     ),
   );

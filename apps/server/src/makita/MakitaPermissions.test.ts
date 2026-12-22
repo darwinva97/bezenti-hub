@@ -1,4 +1,3 @@
-// @effect-diagnostics globalJsonInEffect:off - reads the audit rows as they are stored.
 /**
  * Makita ticket 02: the Owner gives and takes back «may use Makita» per User and Space; nobody
  * else lists or changes it; a row takes effect only while its User is still there.

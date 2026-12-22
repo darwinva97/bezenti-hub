@@ -7,7 +7,7 @@ export function SettingsLegalRouteScreen() {
   // About lists Legal only when the build names a legal site.
   return LEGAL_URL === null ? null : (
     <SettingsLegalDocumentRouteScreen
-      documentName={gt("Legal", { $context: "legal documents page title" })}
+      documentName={gt({ context: "legal documents page title" })`Legal`}
       documentUrl={LEGAL_URL}
     />
   );

@@ -39,7 +39,7 @@ export function SettingsEnvironmentsRouteScreen() {
   };
   const handleUpdateEnvironment = (
     environmentId: EnvironmentId,
-    updates: { readonly label: string; readonly displayUrl: string },
+    updates: { readonly displayUrl: string },
   ) => {
     if (!SHOWCASE_ENABLED) return onUpdateEnvironment(environmentId, updates);
     const actualEnvironment = connectedEnvironments.find(
@@ -63,13 +63,13 @@ export function SettingsEnvironmentsRouteScreen() {
 
   return (
     <SettingsScreen
-      title={gt("Environments")}
+      title={gt`Environments`}
       // This app connects to one Hub: adding one is offered only while none is saved.
       actions={
         connectedEnvironments.length === 0
           ? [
               {
-                accessibilityLabel: gt("Add a Hub"),
+                accessibilityLabel: gt`Add a Hub`,
                 icon: "plus",
                 tintColor: headerIconColor,
                 onPress: () => navigation.navigate("SettingsEnvironmentNew"),

@@ -1,10 +1,9 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { m as resolveMessage } from "~/i18n/messages";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { SessionPermissions } from "./SessionPermissions";
 import { ChevronRightIcon } from "lucide-react";
 import { useState } from "react";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { T, useGT, useMessages, Var, plural, part } from "gt-react";
 import {
   AuthAccessReadScope,
   AuthAccessWriteScope,
@@ -283,14 +282,14 @@ export function ConnectionsSettings({
     } catch (error) {
       const message =
         error instanceof Error
-          ? (thrownErrorMessage(error, resolveMessage) ?? error.message)
-          : gt("Failed to update network exposure.");
+          ? (thrownErrorMessage(error, m) ?? error.message)
+          : gt`Failed to update network exposure.`;
       setPendingDesktopServerExposureMode(null);
       setDesktopServerExposureMutationError(message);
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Could not update network access"),
+          title: gt`Could not update network access`,
           description: message,
         }),
       );
@@ -326,13 +325,13 @@ export function ConnectionsSettings({
       const error = Cause.squash(settled.cause);
       const message =
         error instanceof Error
-          ? (thrownErrorMessage(error, resolveMessage) ?? error.message)
-          : gt("Failed to configure Tailscale HTTPS.");
+          ? (thrownErrorMessage(error, m) ?? error.message)
+          : gt`Failed to configure Tailscale HTTPS.`;
       setDesktopServerExposureMutationError(message);
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Could not set up Tailscale HTTPS"),
+          title: gt`Could not set up Tailscale HTTPS`,
           description: message,
         }),
       );
@@ -368,13 +367,13 @@ export function ConnectionsSettings({
       const error = Cause.squash(settled.cause);
       const message =
         error instanceof Error
-          ? (thrownErrorMessage(error, resolveMessage) ?? error.message)
-          : gt("Failed to disable Tailscale HTTPS.");
+          ? (thrownErrorMessage(error, m) ?? error.message)
+          : gt`Failed to disable Tailscale HTTPS.`;
       setDesktopServerExposureMutationError(message);
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Could not disable Tailscale HTTPS"),
+          title: gt`Could not disable Tailscale HTTPS`,
           description: message,
         }),
       );
@@ -382,7 +381,7 @@ export function ConnectionsSettings({
     setIsUpdatingTailscaleServe(false);
   };
 
-  const handleStartTailscaleServeDisable = (_endpoint: AdvertisedEndpoint) => {
+  const handleStartTailscaleServeDisable = () => {
     setDisableTailscaleServeDialogOpen(true);
   };
 
@@ -399,13 +398,13 @@ export function ConnectionsSettings({
       const error = squashAtomCommandFailure(result);
       const message =
         error instanceof Error
-          ? (thrownErrorMessage(error, resolveMessage) ?? error.message)
-          : gt("Failed to revoke pairing link.");
+          ? (thrownErrorMessage(error, m) ?? error.message)
+          : gt`Failed to revoke pairing link.`;
       setDesktopAccessManagementMutationError(message);
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Could not revoke pairing link"),
+          title: gt`Could not revoke pairing link`,
           description: message,
         }),
       );
@@ -431,13 +430,13 @@ export function ConnectionsSettings({
       const error = squashAtomCommandFailure(result);
       const message =
         error instanceof Error
-          ? (thrownErrorMessage(error, resolveMessage) ?? error.message)
-          : gt("Failed to revoke client access.");
+          ? (thrownErrorMessage(error, m) ?? error.message)
+          : gt`Failed to revoke client access.`;
       setDesktopAccessManagementMutationError(message);
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Could not revoke client access"),
+          title: gt`Could not revoke client access`,
           description: message,
         }),
       );
@@ -459,21 +458,21 @@ export function ConnectionsSettings({
         type: "success",
         title:
           result.value === 1
-            ? gt("Revoked 1 other client")
-            : gt("{count, plural, other {Revoked {count} clients}}", { count: result.value }),
-        description: gt("Other paired clients will need a new pairing link before reconnecting."),
+            ? gt`Revoked 1 other client`
+            : gt`${plural({ count: result.value }, { other: part`Revoked ${{ count: result.value }} clients` })}`,
+        description: gt`Other paired clients will need a new pairing link before reconnecting.`,
       });
     } else if (!isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
       const message =
         error instanceof Error
-          ? (thrownErrorMessage(error, resolveMessage) ?? error.message)
-          : gt("Failed to revoke other clients.");
+          ? (thrownErrorMessage(error, m) ?? error.message)
+          : gt`Failed to revoke other clients.`;
       setDesktopAccessManagementMutationError(message);
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Could not revoke other clients"),
+          title: gt`Could not revoke other clients`,
           description: message,
         }),
       );
@@ -513,7 +512,7 @@ export function ConnectionsSettings({
       onCheckedChange={(checked) => {
         setPendingDesktopServerExposureMode(checked ? "network-accessible" : "local-only");
       }}
-      aria-label={gt("Enable network access")}
+      aria-label={gt`Enable network access`}
     />
   );
   const renderEndpointRows = () =>
@@ -550,13 +549,13 @@ export function ConnectionsSettings({
       const error = Cause.squash(settled.cause);
       const message =
         error instanceof Error
-          ? (thrownErrorMessage(error, resolveMessage) ?? error.message)
-          : gt("Failed to update WSL backend.");
+          ? (thrownErrorMessage(error, m) ?? error.message)
+          : gt`Failed to update WSL backend.`;
       setDesktopWslMutationError(message);
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Could not change WSL backend"),
+          title: gt`Could not change WSL backend`,
           description: message,
         }),
       );
@@ -655,7 +654,7 @@ export function ConnectionsSettings({
         return (
           <SettingsRow
             {...searchableSetting("wsl-backend")}
-            description={gt("Couldn't load the WSL backend state.")}
+            description={gt`Couldn't load the WSL backend state.`}
             status={<span className="block text-destructive">{desktopWslError}</span>}
             control={
               <Button
@@ -664,7 +663,7 @@ export function ConnectionsSettings({
                 onClick={loadWslState}
                 disabled={isLoadingWslState}
               >
-                {isLoadingWslState ? gt("Retrying…") : gt("Retry")}
+                {isLoadingWslState ? gt`Retrying…` : gt`Retry`}
               </Button>
             }
           />
@@ -679,9 +678,7 @@ export function ConnectionsSettings({
       return (
         <SettingsRow
           {...searchableSetting("wsl-backend")}
-          description={gt(
-            "WSL is unavailable, so Windows is running instead. Turn WSL off to clear this preference.",
-          )}
+          description={gt`WSL is unavailable, so Windows is running instead. Turn WSL off to clear this preference.`}
           status={
             desktopWslError ? (
               <span className="block text-destructive">{desktopWslError}</span>
@@ -707,17 +704,15 @@ export function ConnectionsSettings({
       : (desktopWslState.distro ?? defaultDistroName ?? BACKEND_VALUE_DEFAULT_WSL);
     const selectLabel =
       selectValue === BACKEND_VALUE_WSL_OFF
-        ? gt("Off", { $context: "WSL backend is off" })
+        ? gt({ context: "WSL backend is off" })`Off`
         : selectValue === BACKEND_VALUE_DEFAULT_WSL
-          ? gt("Default distro")
+          ? gt`Default distro`
           : selectValue;
     return (
       <>
         <SettingsRow
           {...searchableSetting("wsl-backend")}
-          description={gt(
-            "Run the selected WSL distro alongside Windows. Projects remain on their current filesystem.",
-          )}
+          description={gt`Run the selected WSL distro alongside Windows. Projects remain on their current filesystem.`}
           status={
             desktopWslError ? (
               <span className="block text-destructive">{desktopWslError}</span>
@@ -740,14 +735,14 @@ export function ConnectionsSettings({
               <SelectTrigger
                 size="sm"
                 className="w-full sm:w-56"
-                aria-label={gt("WSL backend")}
+                aria-label={gt`WSL backend`}
                 disabled={isUpdatingWslBackend}
               >
                 <SelectValue>{selectLabel}</SelectValue>
               </SelectTrigger>
               <SelectPopup align="end" alignItemWithTrigger={false}>
                 <SelectItem hideIndicator value={BACKEND_VALUE_WSL_OFF}>
-                  {gt("Off", { $context: "WSL backend is off" })}
+                  {gt({ context: "WSL backend is off" })`Off`}
                 </SelectItem>
                 {desktopWslState.distros.length === 0 ? (
                   <SelectItem hideIndicator value={BACKEND_VALUE_DEFAULT_WSL}>
@@ -757,7 +752,7 @@ export function ConnectionsSettings({
                   desktopWslState.distros.map((distro) => (
                     <SelectItem hideIndicator key={distro.name} value={distro.name}>
                       {distro.name}
-                      {distro.isDefault ? ` ${gt("(default)")}` : ""}
+                      {distro.isDefault ? ` ${gt`(default)`}` : ""}
                     </SelectItem>
                   ))
                 )}
@@ -767,15 +762,15 @@ export function ConnectionsSettings({
         />
         {desktopWslState.enabled ? (
           <SettingsRow
-            title={gt("WSL only")}
-            description={gt("Run only the WSL backend. T3 Code restarts when this changes.")}
+            title={gt`WSL only`}
+            description={gt`Run only the WSL backend. T3 Code restarts when this changes.`}
             className="bg-muted/20 pl-7 sm:pl-8"
             control={
               <Switch
                 checked={desktopWslState.wslOnly}
                 disabled={isUpdatingWslBackend}
                 onCheckedChange={(checked) => handleToggleWslOnly(checked)}
-                aria-label={gt("Run WSL only")}
+                aria-label={gt`Run WSL only`}
               />
             }
           />
@@ -784,33 +779,31 @@ export function ConnectionsSettings({
     );
   };
 
+  const tailscaleEnabled = desktopServerExposureState?.tailscaleServeEnabled === true;
   const renderTailscaleRow = () => (
     <SettingsRow
       title={searchableSetting("tailscale-https").title}
       description={
-        tailscaleHttpsEndpoint
-          ? tailscaleHttpsEndpoint.status === "available"
-            ? tailscaleHttpsEndpoint.httpBaseUrl
-            : gt("Use Tailscale Serve to expose this backend through a MagicDNS HTTPS URL.")
-          : missingTailscaleEndpointDescription(desktopServerExposureState, m)
+        tailscaleHttpsEndpoint?.status === "available"
+          ? tailscaleHttpsEndpoint.httpBaseUrl
+          : tailscaleEnabled
+            ? gt`Not connected`
+            : tailscaleHttpsEndpoint
+              ? gt`Use Tailscale Serve to expose this backend through a MagicDNS HTTPS URL.`
+              : missingTailscaleEndpointDescription(desktopServerExposureState, m)
       }
       control={
-        tailscaleHttpsEndpoint ? (
-          <Switch
-            checked={tailscaleHttpsEndpoint.status === "available"}
-            disabled={isUpdatingTailscaleServe}
-            onCheckedChange={(checked) => {
-              if (checked) {
-                handleStartTailscaleServeSetup(tailscaleHttpsEndpoint);
-                return;
-              }
-              handleStartTailscaleServeDisable(tailscaleHttpsEndpoint);
-            }}
-            aria-label={gt("Enable Tailscale HTTPS")}
-          />
-        ) : null
+        <Switch
+          checked={tailscaleEnabled}
+          disabled={isUpdatingTailscaleServe || (!tailscaleEnabled && !tailscaleHttpsEndpoint)}
+          onCheckedChange={(checked) => {
+            if (!checked) handleStartTailscaleServeDisable();
+            else if (tailscaleHttpsEndpoint) handleStartTailscaleServeSetup(tailscaleHttpsEndpoint);
+          }}
+          aria-label={gt`Enable Tailscale HTTPS`}
+        />
       }
-      managed={tailscaleHttpsEndpoint?.status === "available" ? undefined : remoteClientsDenial}
+      managed={tailscaleEnabled ? undefined : remoteClientsDenial}
     />
   );
   const newestPairingLink = visibleDesktopPairingLinks.find(
@@ -859,18 +852,16 @@ export function ConnectionsSettings({
             onToggleExpanded={() => setIsAdvertisedEndpointListExpanded((expanded) => !expanded)}
             fallback={
               desktopServerExposureState?.endpointUrl
-                ? gt("Reachable at {url}", { url: desktopServerExposureState.endpointUrl })
+                ? gt`Reachable at ${{ url: desktopServerExposureState.endpointUrl }}`
                 : desktopServerExposureState?.advertisedHost
-                  ? gt("Exposed on all interfaces. Pairing links use {host}.", {
-                      host: desktopServerExposureState.advertisedHost,
-                    })
-                  : gt("Exposed on all interfaces.")
+                  ? gt`Exposed on all interfaces. Pairing links use ${{ host: desktopServerExposureState.advertisedHost }}.`
+                  : gt`Exposed on all interfaces.`
             }
           />
         ) : desktopServerExposureState ? (
-          gt("Limited to this machine.")
+          gt`Limited to this machine.`
         ) : (
-          gt("Loading…")
+          gt`Loading…`
         )
       }
       status={
@@ -887,16 +878,12 @@ export function ConnectionsSettings({
       title={searchableSetting("network-access").title}
       description={
         desktopBridge
-          ? gt("This connection cannot view or change network exposure.")
+          ? gt`This connection cannot view or change network exposure.`
           : isLocalBackendNetworkAccessible
-            ? gt(
-                "Remote access is already configured. Change network exposure where the server starts.",
-              )
+            ? gt`Remote access is already configured. Change network exposure where the server starts.`
             : currentAuthPolicy === "loopback-browser"
-              ? gt(
-                  "Only this machine can connect. Restart with a non-loopback host for remote pairing.",
-                )
-              : gt("Network exposure information is unavailable.")
+              ? gt`Only this machine can connect. Restart with a non-loopback host for remote pairing.`
+              : gt`Network exposure information is unavailable.`
       }
       control={
         !desktopBridge &&
@@ -907,7 +894,7 @@ export function ConnectionsSettings({
                 <Switch
                   checked={isLocalBackendNetworkAccessible}
                   disabled
-                  aria-label={gt("Enable network access")}
+                  aria-label={gt`Enable network access`}
                 />
               </span>
             }
@@ -930,7 +917,7 @@ export function ConnectionsSettings({
     managedCapabilityDenial(primaryManagedPolicy, "previewTunnel", m) ??
     (primaryManagedPolicy !== undefined &&
     isManagedSettingPath(primaryManagedPolicy, "enablePreviewTunnel")
-      ? gt("Managed by {organization}.", { organization: primaryManagedPolicy.organization })
+      ? gt`Managed by ${{ organization: primaryManagedPolicy.organization }}.`
       : undefined);
   const permissionsDetails = primaryEnvironment ? (
     <details className="group px-3 sm:px-4">
@@ -951,7 +938,7 @@ export function ConnectionsSettings({
     canReadAccess || canWriteAccess ? (
       <FoldedSettingsSection
         id="authorized-clients"
-        title={gt("Your sessions")}
+        title={gt`Your sessions`}
         collapsedContent={
           canReadAccess && newestPairingLink
             ? renderPairingClientsList([newestPairingLink], [])
@@ -998,7 +985,7 @@ export function ConnectionsSettings({
     <>
       {primaryEnvironmentId !== null ? (
         <>
-          <SettingsSection id="network-access-section" title={gt("Network access")}>
+          <SettingsSection id="network-access-section" title={gt`Network access`}>
             {canManageLocalBackend && desktopBridge ? (
               <>
                 {renderNetworkAccessRow()}
@@ -1012,15 +999,13 @@ export function ConnectionsSettings({
             {primaryServerConfig?.environment.capabilities.previewTunnelSetting ? (
               <SettingsRow
                 title={searchableSetting("preview-tunnel").title}
-                description={gt(
-                  "Lets other devices open this machine's local servers: browser tabs loaded on the device, Open on this device, and port forwarding. Off: browser tabs stream from this machine.",
-                )}
+                description={gt`Lets other devices open this machine's local servers: browser tabs loaded on the device, Open on this device, and port forwarding. Off: browser tabs stream from this machine.`}
                 managed={previewTunnelDenial}
                 control={
                   <Switch
                     checked={allowsPreviewTunnel(primaryServerConfig)}
                     disabled={!canWriteAccess}
-                    aria-label={gt("Allow the preview tunnel")}
+                    aria-label={gt`Allow the preview tunnel`}
                     onCheckedChange={(enabled) =>
                       void updatePrimarySettings({ enablePreviewTunnel: enabled })
                     }
@@ -1041,17 +1026,13 @@ export function ConnectionsSettings({
               <AlertDialogHeader>
                 <AlertDialogTitle>
                   {pendingDesktopServerExposureMode === "network-accessible"
-                    ? gt("Enable network access?")
-                    : gt("Disable network access?")}
+                    ? gt`Enable network access?`
+                    : gt`Disable network access?`}
                 </AlertDialogTitle>
                 <AlertDialogDescription>
                   {pendingDesktopServerExposureMode === "network-accessible"
-                    ? gt(
-                        "Let your other devices connect to T3 Code over the network. Pair devices to give them access. T3 Code will restart.",
-                      )
-                    : gt(
-                        "Devices connected over your local network will disconnect. Existing tunnels, such as Tailscale HTTPS, keep working. T3 Code will restart.",
-                      )}
+                    ? gt`Let your other devices connect to T3 Code over the network. Pair devices to give them access. T3 Code will restart.`
+                    : gt`Devices connected over your local network will disconnect. Existing tunnels, such as Tailscale HTTPS, keep working. T3 Code will restart.`}
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
@@ -1075,10 +1056,10 @@ export function ConnectionsSettings({
                   {isUpdatingDesktopServerExposure && <Spinner size="sm" />}
                   <span className="[text-box:trim-both_cap_alphabetic]">
                     {isUpdatingDesktopServerExposure
-                      ? gt("Restarting…")
+                      ? gt`Restarting…`
                       : pendingDesktopServerExposureMode === "network-accessible"
-                        ? gt("Restart and enable")
-                        : gt("Restart and disable")}
+                        ? gt`Restart and enable`
+                        : gt`Restart and disable`}
                   </span>
                 </Button>
               </AlertDialogFooter>
@@ -1096,40 +1077,28 @@ export function ConnectionsSettings({
                 <AlertDialogTitle>
                   {pendingWslChange?.kind === "disable"
                     ? pendingWslChange.wasWslOnly
-                      ? gt("Turn off WSL and switch back to Windows?")
-                      : gt("Disable WSL backend?")
+                      ? gt`Turn off WSL and switch back to Windows?`
+                      : gt`Disable WSL backend?`
                     : pendingWslChange?.kind === "distro"
-                      ? gt("Switch WSL distro?")
+                      ? gt`Switch WSL distro?`
                       : pendingWslChange?.kind === "enable"
-                        ? gt("Start the WSL backend")
+                        ? gt`Start the WSL backend`
                         : pendingWslChange?.nextValue
-                          ? gt("Run only the WSL backend?")
-                          : gt("Re-enable the Windows backend?")}
+                          ? gt`Run only the WSL backend?`
+                          : gt`Re-enable the Windows backend?`}
                 </AlertDialogTitle>
                 <AlertDialogDescription>
                   {pendingWslChange?.kind === "disable"
                     ? pendingWslChange.wasWslOnly
-                      ? gt(
-                          "T3 Code will restart on the Windows backend. Threads and projects opened against WSL stay safe inside the distro and become available again when you re-enable WSL.",
-                        )
-                      : gt(
-                          "The WSL backend will stop. Threads and projects opened against WSL stay safe inside the distro, but they'll be unavailable in T3 Code until you re-enable WSL.",
-                        )
+                      ? gt`T3 Code will restart on the Windows backend. Threads and projects opened against WSL stay safe inside the distro and become available again when you re-enable WSL.`
+                      : gt`The WSL backend will stop. Threads and projects opened against WSL stay safe inside the distro, but they'll be unavailable in T3 Code until you re-enable WSL.`
                     : pendingWslChange?.kind === "distro"
-                      ? gt(
-                          "T3 Code will restart the WSL backend on the new distro. Sessions still running on the current distro will be interrupted.",
-                        )
+                      ? gt`T3 Code will restart the WSL backend on the new distro. Sessions still running on the current distro will be interrupted.`
                       : pendingWslChange?.kind === "enable"
-                        ? gt(
-                            "Run the WSL backend alongside the Windows one, or stop the Windows backend and use only WSL? You can change this later from Settings.",
-                          )
+                        ? gt`Run the WSL backend alongside the Windows one, or stop the Windows backend and use only WSL? You can change this later from Settings.`
                         : pendingWslChange?.nextValue
-                          ? gt(
-                              "T3 Code will restart and start only the WSL backend. Your Windows-side projects won't be accessible until you turn this off again.",
-                            )
-                          : gt(
-                              "T3 Code will restart and bring the Windows backend back up alongside WSL.",
-                            )}
+                          ? gt`T3 Code will restart and start only the WSL backend. Your Windows-side projects won't be accessible until you turn this off again.`
+                          : gt`T3 Code will restart and bring the Windows backend back up alongside WSL.`}
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
@@ -1152,7 +1121,7 @@ export function ConnectionsSettings({
                           <T>Applying…</T>
                         </>
                       ) : (
-                        gt("Use only WSL")
+                        gt`Use only WSL`
                       )}
                     </Button>
                     <Button
@@ -1166,7 +1135,7 @@ export function ConnectionsSettings({
                           <T>Applying…</T>
                         </>
                       ) : (
-                        gt("Run both backends")
+                        gt`Run both backends`
                       )}
                     </Button>
                   </>
@@ -1188,16 +1157,16 @@ export function ConnectionsSettings({
                       </>
                     ) : pendingWslChange?.kind === "disable" ? (
                       pendingWslChange.wasWslOnly ? (
-                        gt("Switch to Windows")
+                        gt`Switch to Windows`
                       ) : (
-                        gt("Disable WSL")
+                        gt`Disable WSL`
                       )
                     ) : pendingWslChange?.kind === "distro" ? (
-                      gt("Switch distro")
+                      gt`Switch distro`
                     ) : pendingWslChange?.nextValue ? (
-                      gt("Restart and enable")
+                      gt`Restart and enable`
                     ) : (
-                      gt("Restart and disable")
+                      gt`Restart and disable`
                     )}
                   </Button>
                 )}
@@ -1238,7 +1207,7 @@ export function ConnectionsSettings({
                       <T>Restarting…</T>
                     </>
                   ) : (
-                    gt("Restart and disable")
+                    gt`Restart and disable`
                   )}
                 </Button>
               </AlertDialogFooter>
@@ -1293,7 +1262,7 @@ export function ConnectionsSettings({
                     <TooltipTrigger
                       render={
                         <p className="mt-1 truncate text-sm text-foreground">
-                          {pendingTailscaleServeBaseUrl ?? gt("Pending MagicDNS endpoint")}
+                          {pendingTailscaleServeBaseUrl ?? gt`Pending MagicDNS endpoint`}
                         </p>
                       }
                     />
@@ -1320,7 +1289,7 @@ export function ConnectionsSettings({
                       <T>Restarting…</T>
                     </>
                   ) : (
-                    gt("Enable")
+                    gt`Enable`
                   )}
                 </Button>
               </DialogFooter>
@@ -1330,8 +1299,8 @@ export function ConnectionsSettings({
       ) : (
         <SettingsSection {...searchableSetting("connections-environment")}>
           <SettingsRow
-            title={gt("No environment selected")}
-            description={gt("Connect an environment to view its settings and access.")}
+            title={gt`No environment selected`}
+            description={gt`Connect an environment to view its settings and access.`}
           />
         </SettingsSection>
       )}

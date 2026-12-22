@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- random task ids and the Thread id derived from an event key.
+// oxlint-disable effecttsgo/node-builtin-import -- random task ids and the Thread id derived from an event key.
 /**
  * Makita's tasks (Makita ticket 05): an accepted trigger becomes a task and its Thread, run as the
  * configuration's creator where the Space's work runs. The agent reaches GitHub only through

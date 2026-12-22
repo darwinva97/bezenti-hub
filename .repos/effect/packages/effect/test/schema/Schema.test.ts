@@ -252,17 +252,17 @@ Missing key
   describe("Literal", () => {
     it("should throw an error if the literal is not a finite number", () => {
       throws(
-        // @effect-diagnostics-next-line schemaLiteralNonFinite:off
+        // oxlint-disable-next-line effecttsgo/schema-literal-non-finite -- the platform API is used directly here.
         () => Schema.Literal(Infinity),
         new Error("A numeric literal must be finite, got Infinity")
       )
       throws(
-        // @effect-diagnostics-next-line schemaLiteralNonFinite:off
+        // oxlint-disable-next-line effecttsgo/schema-literal-non-finite -- the platform API is used directly here.
         () => Schema.Literal(-Infinity),
         new Error("A numeric literal must be finite, got -Infinity")
       )
       throws(
-        // @effect-diagnostics-next-line schemaLiteralNonFinite:off
+        // oxlint-disable-next-line effecttsgo/schema-literal-non-finite -- the platform API is used directly here.
         () => Schema.Literal(NaN),
         new Error("A numeric literal must be finite, got NaN")
       )

@@ -1,4 +1,3 @@
-// @effect-diagnostics globalJsonInEffect:off - the audit rows as stored.
 /**
  * Makita ticket 10: a configuration that may push gives each task its own worktree on a
  * `makita/<n>-<slug>` branch; `makita_push` sends the agent's commits there and nowhere else, never

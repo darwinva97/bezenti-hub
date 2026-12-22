@@ -37,6 +37,12 @@ export function usePrimarySessionState() {
   };
 }
 
+/** Whether the session is known to be the Owner's (or one with no accounts at all). */
+export const primaryOwnsInstallationAtom = Atom.make((get) => {
+  const session = AsyncResult.getOrElse(get(primarySessionStateAtom), () => null);
+  return session !== null && sessionActsForInstallation(session);
+}).pipe(Atom.withLabel("primary-environment:owns-installation"));
+
 /**
  * Whether this app's session may act on the Installation as a whole (its settings, providers,
  * processes and devices): the Owner's, or one with no accounts at all. Until the session is

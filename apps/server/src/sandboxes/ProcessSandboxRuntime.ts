@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the child's stdio goes to a log file descriptor.
+// oxlint-disable effecttsgo/node-builtin-import -- the child's stdio goes to a log file descriptor.
 /**
  * The process Sandbox runtime, for tests and development only (`T3CODE_SANDBOX_RUNTIME=process`):
  * each Sandbox is a joined T3 server run as a child of the Hub, with `--base-dir` its own home
@@ -400,7 +400,7 @@ export const make = Effect.fn("ProcessSandboxRuntime.make")(function* (options: 
     inspect,
     // Plain processes of the Hub's user: nothing limits them.
     limitSupport: Effect.succeed(PROCESS_LIMIT_SUPPORT),
-    // @effect-diagnostics-next-line effectFnOpportunity:off -- a constant answer, nothing to trace.
+    // oxlint-disable-next-line effecttsgo/effect-fn-opportunity -- a constant answer, nothing to trace.
     resourceUse: () => NO_RESOURCE_USE,
     // As the Hub's user, which is the Sandbox's: a directory it made unreadable fails the measure.
     measureHome: Effect.fn("ProcessSandboxRuntime.measureHome")(function* (sandboxId) {

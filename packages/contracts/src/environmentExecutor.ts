@@ -23,9 +23,15 @@ import {
  * 8: Hub previews. 9: checkouts from the Hub. 10: `secretEnv`. 11: `aiGateway` in
  * `provider.openSession`. 12: shells keep and report their `facts`, and `terminal.reconcile`; the
  * Hub refuses terminals of a machine before 12. 13: `secretEnv.aiCredential` (a direct AI
- * account's credential, every ambient one dropped). 15 to 19: see below.
+ * account's credential, every ambient one dropped). 15 to 20: see below.
  */
-export const ENVIRONMENT_EXECUTOR_CONTRACT_VERSION = 19;
+export const ENVIRONMENT_EXECUTOR_CONTRACT_VERSION = 20;
+
+/**
+ * 20: `checkpoint.prepare`, `checkpoint.copyRef` and `checkpoint.copyRefIfUnchanged`. The Hub does
+ * not ask an older machine: nothing is prepared or copied there, so it captures as before.
+ */
+export const CHECKPOINT_COPY_CONTRACT_VERSION = 20;
 
 /**
  * 19: `checkpoint.capture` answers `{ range, skipped }` when asked (`withRange`), and
@@ -155,6 +161,9 @@ const ENVIRONMENT_EXECUTOR_OPERATIONS = {
     "checkpoint.capture",
     "checkpoint.resolveCleanHead",
     "checkpoint.captureHeadCheckpoint",
+    "checkpoint.prepare",
+    "checkpoint.copyRef",
+    "checkpoint.copyRefIfUnchanged",
     "checkpoint.restore",
     "checkpoint.diff",
     "checkpoint.listAuthoredPaths",

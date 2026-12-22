@@ -56,7 +56,7 @@ function RestoreDeviceDefaultsButton({ onRestored }: { onRestored: () => void })
 
 function SettingsContentLayout() {
   const gt = useGT();
-  const contentArea = workspaceAreaProps("settings", 1, gt("Settings content"));
+  const contentArea = workspaceAreaProps("settings", 1, gt`Settings content`);
   const navPathname = useLocation({ select: (location) => location.pathname });
   const pathname = useRenderedSettingsPathname();
   const { search } = useSettingsScope();
@@ -67,9 +67,7 @@ function SettingsContentLayout() {
   return (
     <AppRouteModal
       label={
-        modal === null
-          ? gt("Settings")
-          : gt("{modal} settings", { modal: SETTINGS_MODAL_LABELS[modal] })
+        modal === null ? gt`Settings` : gt`${{ modal: SETTINGS_MODAL_LABELS[modal] }} settings`
       }
     >
       <div className="relative flex min-h-0 flex-1">

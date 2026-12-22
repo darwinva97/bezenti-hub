@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - migration 145 reads SQLite's clock (the real one), so does its seed.
+// oxlint-disable effecttsgo/global-date -- migration 145 reads SQLite's clock (the real one), so does its seed.
 /**
  * Grants ticket 02: a Hub at migration 144 with every kind of AI account allowance that migration
  * 145 converts, and the AI accounts each User may use in each Space (AllowedAiAccounts), in order.

@@ -307,10 +307,10 @@ export function SecretProviderDialog({
         <DialogHeader>
           <DialogTitle>
             {existing
-              ? gt("Edit {label}", { label: existing.config.label })
+              ? gt`Edit ${{ label: existing.config.label }}`
               : isOpenBao
-                ? gt("Add an OpenBao provider")
-                : gt("Add a 1Password provider")}
+                ? gt`Add an OpenBao provider`
+                : gt`Add a 1Password provider`}
           </DialogTitle>
           <DialogDescription>
             {isOpenBao ? (
@@ -364,7 +364,7 @@ export function SecretProviderDialog({
               </Label>
               <Input
                 id="secret-provider-name"
-                placeholder={isOpenBao ? gt("Team OpenBao") : gt("Personal")}
+                placeholder={isOpenBao ? gt`Team OpenBao` : gt`Personal`}
                 value={draft.name}
                 onChange={(event) => update({ name: event.target.value })}
                 maxLength={64}
@@ -445,7 +445,7 @@ export function SecretProviderDialog({
             form="secret-provider-form"
             disabled={submitted && Result.isFailure(result)}
           >
-            {existing ? gt("Save changes") : gt("Add provider")}
+            {existing ? gt`Save changes` : gt`Add provider`}
           </Button>
         </DialogFooter>
       </DialogPopup>

@@ -16,12 +16,12 @@ import {
   type OrchestrationV2DomainEvent,
   type OrchestrationV2GetTurnItemResult,
   type OrchestrationV2ThreadHistoryPage,
+  type OrchestrationV2ThreadStreamItem,
   type OrchestrationV2TurnItem,
   type ThreadGuestShare,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
-import { chatMarkdownImageSources } from "@t3tools/shared/markdownPipeline";
 import { htmlRenderFromToolItem } from "@t3tools/shared/toolOutput";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -36,10 +36,12 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import { base64UrlDecodeUtf8, base64UrlEncode, timingSafeEqualBase64Url } from "../auth/utils.ts";
+import * as HistoryReads from "../diagnostics/HistoryReads.ts";
 import * as PayloadSigner from "../auth/PayloadSigner.ts";
 import {
   attachmentFileExtension,
   createAttachmentId,
+  removeAttachmentFiles,
   resolveAttachmentPath,
   resolveAttachmentPathById,
   threadHtmlRenderAttachmentIds,
@@ -49,9 +51,21 @@ import { PublicHubUrl } from "../environment/PublicHubUrl.ts";
 import * as CommandOutputHub from "../orchestration-v2/CommandOutputHub.ts";
 import { GUEST_FAILURE } from "../orchestration-v2/GuestShareDecider.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
-import { coalesceThreadLiveStream } from "../orchestration-v2/ThreadLiveEventCoalescer.ts";
-import { buildBoundedThreadStreamSnapshot } from "../orchestration-v2/ThreadStream.ts";
 import {
+  buildBoundedThreadProjection,
+  THREAD_HISTORY_PAGE_POLICY,
+  THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
+} from "../orchestration-v2/threadHistoryPaging.ts";
+import { coalesceThreadLiveStream } from "../orchestration-v2/ThreadLiveEventCoalescer.ts";
+import {
+  boundedSnapshotResponseFields,
+  withLiveTextDeltas,
+} from "../orchestration-v2/ThreadStream.ts";
+import {
+  compactHistoryPageForWire,
+  compactThreadStreamItemForWire,
+  makeLiveBodyDeduper,
+  projectThreadProjectionForWire,
   projectTurnItemForDetail,
   projectTurnItemForWire,
   threadStreamEventItem,
@@ -74,8 +88,6 @@ import {
 const SIGNING_SECRET_NAME = "guest-share-signing-key";
 const SHARE_ID_BYTES = 16;
 const INVITE_SIGNATURE_BYTES = 16;
-const SNAPSHOT_ROW_LIMIT = 600;
-const SNAPSHOT_USER_TURN_LIMIT = 20;
 // Shares with no open guest stream whose sent image replies are still kept.
 const SHARED_THREAD_REPLIES_LIMIT = 64;
 // How soon an open read notices that its link stopped working, such as the public address
@@ -113,6 +125,7 @@ export class GuestShareAccessError extends Schema.TaggedError<GuestShareAccessEr
       "unsupported_file",
       "files_busy",
     ]),
+    cause: Schema.optional(Schema.Defect()),
   },
 ) {
   override get message(): string {
@@ -164,6 +177,14 @@ export class GuestShareService extends Context.Service<
     ) => Effect.Effect<void, GuestShareAccessError>;
     readonly stream: (
       session: string,
+      options?: {
+        readonly compactTurnItems?: boolean;
+        readonly dedupeBodies?: boolean;
+        readonly compactIds?: boolean;
+        readonly textDeltas?: boolean;
+        readonly compactItemBodies?: boolean;
+        readonly pruneOffWindowMessages?: boolean;
+      },
     ) => Effect.Effect<Stream.Stream<GuestStreamEvent>, GuestShareAccessError>;
     /** The file of an HTML render in the shared thread, and its title. */
     readonly render: (
@@ -179,6 +200,7 @@ export class GuestShareService extends Context.Service<
     readonly history: (
       session: string,
       cursor: string,
+      options?: { readonly compactItemBodies?: boolean },
     ) => Effect.Effect<OrchestrationV2ThreadHistoryPage, GuestShareAccessError>;
     /** A command's output frames, as the owner's expanded row gets them, until the link ends. */
     readonly commandOutput: (
@@ -231,6 +253,7 @@ const rowWithoutFileText = <Row extends { readonly item: OrchestrationV2TurnItem
 ): Row => ({ ...row, item: withoutFileText(row.item) });
 
 const make = Effect.gen(function* () {
+  const observe = yield* HistoryReads.HistoryReads;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const commandOutputs = yield* CommandOutputHub.CommandOutputHub;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
@@ -394,9 +417,10 @@ const make = Effect.gen(function* () {
             }),
         ),
       );
-    const { thread } = yield* orchestrator
-      .getThreadRecords(input.threadId, [])
-      .pipe(Effect.mapError(() => new GuestShareCreateError({ reason: "read_failed" })));
+    const { thread } = yield* orchestrator.getThreadRecords(input.threadId, []).pipe(
+      // oxlint-disable-next-line t3code/require-error-cause -- RPC wire error that carries only a reason code clients match on
+      Effect.mapError(() => new GuestShareCreateError({ reason: "read_failed" })),
+    );
     if (!thread.guestShare || thread.guestShare.id !== shareId) {
       return yield* new GuestShareCreateError({ reason: "changed" });
     }
@@ -429,12 +453,7 @@ const make = Effect.gen(function* () {
         const path = resolveAttachmentPath({ attachmentsDir, attachment });
         return path === null
           ? Effect.void
-          : fileSystem
-              .remove(path, { force: true })
-              .pipe(
-                Effect.andThen(fileSystem.remove(`${path}.txt`, { force: true })),
-                Effect.ignore,
-              );
+          : removeAttachmentFiles(fileSystem, path).pipe(Effect.ignore);
       },
       { discard: true },
     );
@@ -511,6 +530,12 @@ const make = Effect.gen(function* () {
     }).pipe(Effect.onError(() => removeStored(attachments)));
   });
 
+  const endsShareFor = (shareId: GuestShareId) => (event: OrchestrationV2DomainEvent) => {
+    if (event.type === "thread.archived" || event.type === "thread.deleted") return true;
+    const updated = threadOf(event);
+    return updated !== null && updated.guestShare?.id !== shareId;
+  };
+
   /** Completes once the session no longer opens its share, so open reads end with it. */
   const untilRevoked = (session: string) =>
     authorize(session, "session").pipe(
@@ -556,12 +581,27 @@ const make = Effect.gen(function* () {
    * The thread as the owner's thread subscription sends it: a bounded snapshot, then the same
    * wire events, batched the same way. Only the share's own state is added.
    */
-  const stream = Effect.fn("GuestShareService.stream")(function* (session: string) {
+  const stream = Effect.fn("GuestShareService.stream")(function* (
+    session: string,
+    options?: {
+      readonly compactTurnItems?: boolean;
+      readonly dedupeBodies?: boolean;
+      readonly compactIds?: boolean;
+      readonly textDeltas?: boolean;
+      readonly compactItemBodies?: boolean;
+      readonly pruneOffWindowMessages?: boolean;
+    },
+  ) {
     const { thread, share } = yield* authorize(session, "session");
+    const dedupeBodies = options?.dedupeBodies === true;
+    const textDeltas = options?.textDeltas === true;
+    const compactItemBodies = options?.compactItemBodies === true;
+    const pruneOffWindowMessages = options?.pruneOffWindowMessages === true;
     const snapshot = yield* orchestrator
       .getThreadSnapshotWindow(thread.id, {
-        rowLimit: SNAPSHOT_ROW_LIMIT,
-        userTurnLimit: SNAPSHOT_USER_TURN_LIMIT,
+        rowLimit: THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
+        userTurnLimit: THREAD_HISTORY_PAGE_POLICY.maxUserTurns,
+        pruneOffWindowMessages,
       })
       .pipe(Effect.mapError(() => inactive));
     // The share can end between authorize and this read; the live tail starts after it.
@@ -578,38 +618,28 @@ const make = Effect.gen(function* () {
       guestShareView(current, guestThreadModel(current.modelSelection, providers));
     const initialView = viewOf(snapshot.projection.thread);
     if (initialView === null) return yield* inactive;
+    observe?.("guestWindow", snapshot.projection.visibleTurnItems);
 
     const ended: GuestStreamEvent = { type: "ended" };
-    const endsShare = (event: OrchestrationV2DomainEvent) => {
-      if (event.type === "thread.archived" || event.type === "thread.deleted") return true;
-      const updated = threadOf(event);
-      return updated !== null && updated.guestShare?.id !== share.id;
-    };
-    const live = orchestrator
+    const endsShare = endsShareFor(share.id);
+    const liveThreadItems: Stream.Stream<OrchestrationV2ThreadStreamItem> = orchestrator
       .streamStoredEventsFrom({ threadId: thread.id, afterSequence: snapshot.snapshotSequence })
       .pipe(
         Stream.map(threadStreamEventItem),
         // Ending the source here flushes what the coalescer holds, so `ended` is not held back.
         Stream.takeUntil((item) => endsShare(item.event)),
         coalesceThreadLiveStream,
-        Stream.map((item): ReadonlyArray<GuestStreamEvent> => {
-          if (item.kind !== "event") return [];
-          if (endsShare(item.event)) return [ended];
+        Stream.filter(
+          (item): item is Extract<OrchestrationV2ThreadStreamItem, { readonly kind: "event" }> =>
+            item.kind === "event",
+        ),
+        Stream.map((item) => {
+          if (endsShare(item.event)) return item;
           if (item.event.type === "turn-item.updated") rememberSent(share.id, [item.event.payload]);
-          const shown =
-            item.event.type === "turn-item.updated"
-              ? { ...item, event: { ...item.event, payload: withoutFileText(item.event.payload) } }
-              : item;
-          const updated = threadOf(item.event);
-          const view = updated === null ? null : viewOf(updated);
-          return view === null
-            ? [{ type: "thread", item: shown }]
-            : [
-                { type: "thread", item: shown },
-                { type: "view", view },
-              ];
+          return item.event.type === "turn-item.updated"
+            ? { ...item, event: { ...item.event, payload: withoutFileText(item.event.payload) } }
+            : item;
         }),
-        Stream.flattenIterable,
         // A failed read closes the response without `ended`: the browser reconnects, and
         // `authorize` decides whether the link still works.
         Stream.catchCause(() => Stream.empty),
@@ -617,14 +647,58 @@ const make = Effect.gen(function* () {
     const untilExpiry = Effect.sleep(
       Math.max(0, Date.parse(share.expiresAt) - DateTime.toEpochMillis(yield* DateTime.now)),
     );
-    const openingSnapshot = buildBoundedThreadStreamSnapshot({
+    const bounded = buildBoundedThreadProjection({
       snapshotSequence: snapshot.snapshotSequence,
-      projection: {
+      projection: projectThreadProjectionForWire({
         ...snapshot.projection,
         turnItems: snapshot.projection.turnItems.map(withoutFileText),
         visibleTurnItems: snapshot.projection.visibleTurnItems.map(rowWithoutFileText),
-      },
+      }),
+      pruneOffWindowMessages,
     });
+    const openingSnapshot: OrchestrationV2ThreadStreamItem = {
+      kind: "snapshot",
+      snapshotSequence: snapshot.snapshotSequence,
+      ...boundedSnapshotResponseFields({
+        bounded,
+        compactTurnItems: options?.compactTurnItems === true,
+        dedupeBodies,
+        compactIds: options?.compactIds === true,
+        compactItemBodies,
+      }),
+    };
+    const withWireEncoding = <E, R>(
+      items: Stream.Stream<OrchestrationV2ThreadStreamItem, E, R>,
+    ) => {
+      const withDeltas = textDeltas ? withLiveTextDeltas(items) : items;
+      const compacted = compactItemBodies
+        ? Stream.map(withDeltas, compactThreadStreamItemForWire)
+        : withDeltas;
+      return dedupeBodies
+        ? Stream.suspend(() => Stream.map(compacted, makeLiveBodyDeduper()))
+        : compacted;
+    };
+    const live: Stream.Stream<GuestStreamEvent> = Stream.succeed(openingSnapshot).pipe(
+      Stream.concat(liveThreadItems),
+      withWireEncoding,
+      // `openingSnapshot` is emitted in `opening` below; passing it through here seeds delta/dedupe state.
+      Stream.drop(1),
+      Stream.map((item): ReadonlyArray<GuestStreamEvent> => {
+        if (item.kind === "event") {
+          if (endsShare(item.event)) return [ended];
+          const updated = threadOf(item.event);
+          const view = updated === null ? null : viewOf(updated);
+          if (view !== null) {
+            return [
+              { type: "thread", item },
+              { type: "view", view },
+            ];
+          }
+        }
+        return [{ type: "thread", item }];
+      }),
+      Stream.flattenIterable,
+    );
     const opening: ReadonlyArray<GuestStreamEvent> = [
       { type: "view", view: initialView },
       { type: "thread", item: openingSnapshot },
@@ -655,9 +729,10 @@ const make = Effect.gen(function* () {
         Effect.sync(() => {
           const record = sentRecord(share.id);
           record.openStreams += 1;
+          // Register before `dedupeBodies` blanks matching assistant reply text on the wire.
           rememberSent(
             share.id,
-            openingSnapshot.projection.visibleTurnItems.map((row) => row.item),
+            bounded.projection.visibleTurnItems.map((row) => row.item),
           );
           return record;
         }),
@@ -676,7 +751,7 @@ const make = Effect.gen(function* () {
     session: string,
     itemId: string,
   ) {
-    const { thread } = yield* authorize(session, "session");
+    const { thread, share } = yield* authorize(session, "session");
     const id = TurnItemId.make(itemId);
     const item =
       (yield* orchestrator
@@ -689,7 +764,7 @@ const make = Effect.gen(function* () {
             Effect.map((page) => page.items[0]?.item ?? null),
             Effect.mapError(() => unavailable),
           ));
-    return item === null ? yield* unavailable : { thread, item };
+    return item === null ? yield* unavailable : { thread, share, item };
   });
 
   const render = Effect.fn("GuestShareService.render")(function* (session: string, itemId: string) {
@@ -707,18 +782,19 @@ const make = Effect.gen(function* () {
 
   const item = Effect.fn("GuestShareService.item")(function* (session: string, itemId: string) {
     const { item } = yield* threadItem(session, itemId);
-    return {
-      item:
-        // What a moved Thread's agent was told stays with the Thread's members.
-        item.type === "environment_handoff"
-          ? projectTurnItemForWire(item)
-          : projectTurnItemForDetail(withoutFileText(item)),
-    };
+    const detail =
+      // What a moved Thread's agent was told stays with the Thread's members.
+      item.type === "environment_handoff"
+        ? projectTurnItemForWire(item)
+        : projectTurnItemForDetail(withoutFileText(item));
+    observe?.("guestDetail", [detail]);
+    return { item: detail };
   });
 
   const history = Effect.fn("GuestShareService.history")(function* (
     session: string,
     cursor: string,
+    options?: { readonly compactItemBodies?: boolean },
   ) {
     const { thread, share } = yield* authorize(session, "session");
     const page = yield* orchestrator
@@ -728,19 +804,38 @@ const make = Effect.gen(function* () {
       share.id,
       page.items.map((row) => row.item),
     );
-    return { ...page, items: page.items.map(rowWithoutFileText) };
+    observe?.("guestHistory", page.items);
+    const stripped = { ...page, items: page.items.map(rowWithoutFileText) };
+    return options?.compactItemBodies === true ? compactHistoryPageForWire(stripped) : stripped;
   });
 
   const commandOutput = Effect.fn("GuestShareService.commandOutput")(function* (
     session: string,
     itemId: string,
   ) {
-    const { item } = yield* threadItem(session, itemId);
+    const { thread, share, item } = yield* threadItem(session, itemId);
     if (item.type !== "command_execution") return yield* unavailable;
+    const afterSequence = yield* orchestrator
+      .getThreadEventSequence(thread.id)
+      .pipe(Effect.mapError(() => unavailable));
+    // A share that ends before the cursor is read fails this check; one that ends after it ends
+    // `shareEnded`.
+    yield* authorize(session, "session");
+    const endsShare = endsShareFor(share.id);
+    const shareEnded = orchestrator
+      .streamStoredEventsFrom({ threadId: thread.id, afterSequence })
+      .pipe(
+        Stream.filter((stored) => endsShare(stored.event)),
+        Stream.runHead,
+        Effect.ignore,
+      );
+    const untilExpiry = Effect.sleep(
+      Math.max(0, Date.parse(share.expiresAt) - DateTime.toEpochMillis(yield* DateTime.now)),
+    );
     return commandOutputs.subscribe({ threadId: item.threadId, itemId: item.id }).pipe(
       // A lost hub stream ends the output; the row reloads it when reopened.
       Stream.catchCause(() => Stream.empty),
-      Stream.interruptWhen(untilRevoked(session)),
+      Stream.interruptWhen(Effect.raceAll([shareEnded, untilExpiry, untilRevoked(session)])),
     );
   });
 
@@ -785,12 +880,16 @@ const make = Effect.gen(function* () {
     const { share } = yield* authorize(session, "session");
     const mimeType = guestHostImageType(path);
     if (mimeType === null) return yield* unavailable;
-    const sent = sentImageReplies.get(share.id)?.replies.values() ?? [];
+    const sent = [...(sentImageReplies.get(share.id)?.replies.values() ?? [])];
+    if (sent.length === 0) return yield* unavailable;
+    const { chatMarkdownImageSources } = yield* Effect.promise(
+      () => import("@t3tools/shared/markdownPipeline"),
+    );
     // Each sent reply is parsed once, on the first request that needs it.
     if (
       !repliesShowImage(
         path,
-        [...sent],
+        sent,
         (reply) => (reply.sources ??= chatMarkdownImageSources(reply.text)),
       )
     ) {

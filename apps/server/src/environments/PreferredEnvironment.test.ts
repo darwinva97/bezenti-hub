@@ -9,7 +9,7 @@ import {
 import * as Effect from "effect/Effect";
 
 import { addMember, joinOrganization } from "../auth/UserAuth.testkit.ts";
-import { ClaudeProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as EnvironmentRegistry from "./EnvironmentRegistry.ts";
 import { makeHub } from "./HubWithEnvironments.testkit.ts";
@@ -21,7 +21,7 @@ const idleAdapters = ProviderAdapterRegistry.layerFromAdapters([
   {
     instanceId,
     driver: ProviderDriverKind.make("claudeAgent"),
-    getCapabilities: () => Effect.succeed(ClaudeProviderCapabilitiesV2),
+    getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
     openSession: () => Effect.die("no turns run here"),
   },

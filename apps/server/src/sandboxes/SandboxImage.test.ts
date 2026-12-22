@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - checks the build context's modes on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- checks the build context's modes on disk.
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
@@ -29,7 +29,7 @@ it("installs the source control CLIs in the Sandbox and the Hub images, pinned b
   const read = (path: string) =>
     NodeFS.readFileSync(NodePath.join(import.meta.dirname, "../../../..", path), "utf8");
   const script = read("apps/server/sandbox-image/source-control-clis.sh");
-  for (const cli of ["gh", "glab", "tea"]) {
+  for (const cli of ["gh", "glab", "gt"]) {
     assert.match(script, new RegExp(`install -m 0755 .*\\b${cli}\\b`, "u"));
   }
   assert.include(script, "sha256sum -c");

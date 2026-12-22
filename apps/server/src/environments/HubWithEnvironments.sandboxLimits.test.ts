@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- fills a Sandbox's home past its disk limit.
+// oxlint-disable effecttsgo/node-builtin-import -- fills a Sandbox's home past its disk limit.
 /**
  * «Hub con Environments», spec 3 ticket 05: each Sandbox's limits (the Installation's defaults
  * and a Space's override), passed to the runtime on its next start; the disk limit checked by the

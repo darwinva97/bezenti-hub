@@ -56,6 +56,8 @@ export interface UnpromptedReport {
   readonly source: FeedbackSource;
   readonly threadId: ThreadId | null;
   readonly runId: RunId | null;
+  /** The closed code of the subject tool's latest failed call in this thread, when it has one. */
+  readonly errorCode: string | undefined;
 }
 
 export class FeedbackStore extends Context.Service<
@@ -148,6 +150,7 @@ const make = Effect.gen(function* () {
   const insert = Effect.fn("FeedbackStore.insert")(function* (
     report: Omit<FeedbackReport, "sent">,
     runId: RunId | null,
+    errorCode: string | null = null,
   ) {
     const traceJson = yield* encodeTrace(report.trace).pipe(Effect.mapError(storageError));
     const write = (mode: AgentFeedbackMode) =>
@@ -172,6 +175,7 @@ const make = Effect.gen(function* () {
             user_requested: report.userRequested ? 1 : 0,
             trace: traceJson,
             source: report.source,
+            error_code: errorCode,
             // Never sent: the Hub keeps agent feedback on this machine.
             sent: 0,
           })}`;
@@ -198,6 +202,7 @@ const make = Effect.gen(function* () {
     source,
     threadId,
     runId,
+    errorCode,
   }: UnpromptedReport) {
     const report = {
       ...preview,
@@ -207,7 +212,7 @@ const make = Effect.gen(function* () {
       threadId,
       createdAt: DateTime.formatIso(yield* DateTime.now),
     };
-    yield* insert(report, runId);
+    yield* insert(report, runId, errorCode ?? null);
     return { ...report, sent: false };
   });
 

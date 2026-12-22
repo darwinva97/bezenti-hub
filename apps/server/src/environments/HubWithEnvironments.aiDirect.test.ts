@@ -3,7 +3,7 @@
  * gets its Thread's direct AI account credential as one variable of its own process (never a
  * terminal's, never another Space's), masked in the Thread's history as `[NAME]`.
  */
-// @effect-diagnostics nodeBuiltinImport:off -- the tests make checkouts on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- the tests make checkouts on disk.
 import * as NodeFSP from "node:fs/promises";
 
 import { assert, describe, it } from "@effect/vitest";
@@ -33,7 +33,7 @@ import * as Redacted from "effect/Redacted";
 import * as Stream from "effect/Stream";
 
 import * as AiAccounts from "../ai/AiAccounts.ts";
-import { ClaudeProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import { addMember, joinOrganization } from "../auth/UserAuth.testkit.ts";
 import * as CommandActor from "../auth/CommandActor.ts";
 import * as EnvironmentExecutor from "../environment/EnvironmentExecutor.ts";
@@ -86,7 +86,7 @@ const asCursor = (
             ...adapter,
             driver: CURSOR,
             acceptsAiCredential: ["CURSOR_API_KEY"],
-            openSession: (input: ProviderAdapter.ProviderAdapterV2OpenSessionInput) =>
+            openSession: (input: ProviderAdapter.ProviderAdapterOpenSessionInput) =>
               Effect.gen(function* () {
                 seen.push(input.secretEnv);
                 if (options.fail === true) {
@@ -125,7 +125,7 @@ const cursorOnly = ProviderAdapterRegistry.layerFromAdapters([
   {
     instanceId,
     driver: CURSOR,
-    getCapabilities: () => Effect.succeed(ClaudeProviderCapabilitiesV2),
+    getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
     openSession: () => Effect.die("no turns run here"),
   },

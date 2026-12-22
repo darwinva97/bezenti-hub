@@ -1,4 +1,3 @@
-// @effect-diagnostics globalJsonInEffect:off - GitHub's answers are read with Schema.
 /**
  * Makita ticket 27: Makita's own pull requests closed by the Hub, never by the agent: those idle
  * for the days its configuration says, and, at once, one an approver labels as bad work. Both

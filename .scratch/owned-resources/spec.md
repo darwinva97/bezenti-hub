@@ -156,13 +156,13 @@ Cada recurso tiene **un dueño: un User o una Organization**, y en esta fase sol
 
 ### Puertas
 
-| Puerta | Cambio |
-| --- | --- |
-| WS (`RPC_SPACE_ACCESS`) | `vaults.groups.list/create/update/delete` (sustituyen `vaults.list/create/update/delete`), `vaults.entries.list` (Variables con `value`, Secrets sin), `vaults.entries.put` (con `type`), `vaults.entries.delete`; fuera `vaults.entries.link/copy`. `aiAccounts.*` con dueño. Registro y dedicación de Environments con la nueva regla. |
-| HttpApi (`HTTP_ENDPOINT_RULES`) | fuera `vaults.reveal`; la copia de la clave maestra sin cambio |
-| MCP (`MCP_TOOL_RULES`) | `list_secret_names` devuelve `value` solo de Variables; `request_secret` guarda en grupos que el que responde edita |
-| Executor wire | `secretEnv` incluye Variables; sin cambio de contrato |
-| Logs, OTLP | ningún valor de Secret; las Variables pueden aparecer (no son secretas) pero los logs no las añaden a propósito |
+| Puerta                          | Cambio                                                                                                                                                                                                                                                                                                                                   |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| WS (`RPC_SPACE_ACCESS`)         | `vaults.groups.list/create/update/delete` (sustituyen `vaults.list/create/update/delete`), `vaults.entries.list` (Variables con `value`, Secrets sin), `vaults.entries.put` (con `type`), `vaults.entries.delete`; fuera `vaults.entries.link/copy`. `aiAccounts.*` con dueño. Registro y dedicación de Environments con la nueva regla. |
+| HttpApi (`HTTP_ENDPOINT_RULES`) | fuera `vaults.reveal`; la copia de la clave maestra sin cambio                                                                                                                                                                                                                                                                           |
+| MCP (`MCP_TOOL_RULES`)          | `list_secret_names` devuelve `value` solo de Variables; `request_secret` guarda en grupos que el que responde edita                                                                                                                                                                                                                      |
+| Executor wire                   | `secretEnv` incluye Variables; sin cambio de contrato                                                                                                                                                                                                                                                                                    |
+| Logs, OTLP                      | ningún valor de Secret; las Variables pueden aparecer (no son secretas) pero los logs no las añaden a propósito                                                                                                                                                                                                                          |
 
 ### Clientes
 

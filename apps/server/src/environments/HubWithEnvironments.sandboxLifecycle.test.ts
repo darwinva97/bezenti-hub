@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- fills a Sandbox's home past its disk limit.
+// oxlint-disable effecttsgo/node-builtin-import -- fills a Sandbox's home past its disk limit.
 /**
  * «Hub con Environments», spec 3 ticket 02: a Space's Sandbox starts when work needs it (never
  * while a Thread is placed), shows `starting` and then online or `failed` with why and «Try
@@ -8,6 +8,7 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, describe, it } from "@effect/vitest";
 import {
   CommandId,
@@ -40,18 +41,18 @@ import * as TestClock from "effect/testing/TestClock";
 import * as AuditLog from "../audit/AuditLog.ts";
 import * as CommandActor from "../auth/CommandActor.ts";
 import * as EnvironmentDemand from "../environment/EnvironmentDemand.ts";
-import { ClaudeProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
-import { ClaudeOrchestratorReplayHarness } from "../orchestration-v2/Adapters/ClaudeAdapterV2.testkit.ts";
+import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
+import { ClaudeOrchestratorReplayHarness } from "../orchestration-v2/Adapters/ClaudeAdapter.testkit.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
-import { materializeFixtureInput } from "../orchestration-v2/testkit/fixtures/shared.ts";
+import { materializeFixtureInput } from "../../testkit/fixtures/shared.ts";
 import {
   findReplayFixture,
   readReplayFixtureTranscript,
-} from "../orchestration-v2/testkit/ProviderReplayFixtures.ts";
-import { materializeReplayTranscriptRuntimeInstructions } from "../orchestration-v2/testkit/ReplayRuntimeInstructions.ts";
+} from "../../testkit/ProviderReplayFixtures.ts";
+import { materializeReplayTranscriptRuntimeInstructions } from "../../testkit/ReplayRuntimeInstructions.ts";
 import * as ProjectCheckouts from "../environment/ProjectCheckouts.ts";
 import * as ThreadWorkspace from "../environment/ThreadWorkspace.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -89,7 +90,7 @@ const loadFixture = Effect.fn(function* (name: string) {
     fixtureInput: fixture.buildInput(),
     driver: CLAUDE,
     modelSelection: variant.modelSelection,
-  }).pipe(Effect.provide(IdAllocator.layer));
+  }).pipe(Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom))));
   const adapters: Adapters = ClaudeOrchestratorReplayHarness.makeProviderAdapterRegistryLayer(
     transcript,
     { replayGate: makeProviderReplayGate([]) },
@@ -113,7 +114,7 @@ const holdingEvents = (adapters: Adapters, afterEvents: number) =>
           registry.get(instanceId).pipe(
             Effect.map((adapter) => ({
               ...adapter,
-              openSession: (open: ProviderAdapter.ProviderAdapterV2OpenSessionInput) =>
+              openSession: (open: ProviderAdapter.ProviderAdapterOpenSessionInput) =>
                 adapter.openSession(open).pipe(
                   Effect.map((runtime) => {
                     let seen = 0;
@@ -157,7 +158,7 @@ const replayingOnce = (adapters: Adapters) =>
           registry.get(instanceId).pipe(
             Effect.map((adapter) => ({
               ...adapter,
-              openSession: (open: ProviderAdapter.ProviderAdapterV2OpenSessionInput) =>
+              openSession: (open: ProviderAdapter.ProviderAdapterOpenSessionInput) =>
                 Effect.suspend(() => {
                   opened += 1;
                   return opened === 1
@@ -176,7 +177,7 @@ const idleAdapters: Adapters = ProviderAdapterRegistry.layerFromAdapters([
   {
     instanceId: ProviderInstanceId.make("claudeAgent"),
     driver: CLAUDE,
-    getCapabilities: () => Effect.succeed(ClaudeProviderCapabilitiesV2),
+    getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
     openSession: () => Effect.die("no turns run here"),
   },
@@ -468,7 +469,7 @@ describe("Hub con Environments: a Sandbox starts for work and stops when idle", 
     () =>
       Effect.gen(function* () {
         const loaded = yield* loadFixture("simple");
-        const hold = yield* holdingEvents(loaded.adapters, 2);
+        const hold = yield* holdingEvents(loaded.adapters, 3);
         const launches = yield* Ref.make(0);
         const relaunching = yield* Deferred.make<void>();
         const relaunch = yield* Deferred.make<void>();
@@ -736,7 +737,7 @@ describe("Hub con Environments: a Sandbox that fills its disk", () => {
     () =>
       Effect.gen(function* () {
         const loaded = yield* loadFixture("simple");
-        const hold = yield* holdingEvents(loaded.adapters, 2);
+        const hold = yield* holdingEvents(loaded.adapters, 3);
         const launches = yield* Ref.make(0);
         const hub = yield* makeHub({
           sandboxAdapters: hold.layer,
@@ -797,7 +798,7 @@ describe("Hub con Environments: the Owner stops a Sandbox with a turn running", 
   it.live("its turn ends interrupted, saying the Owner stopped it, instead of waiting paused", () =>
     Effect.gen(function* () {
       const loaded = yield* loadFixture("simple");
-      const hold = yield* holdingEvents(loaded.adapters, 2);
+      const hold = yield* holdingEvents(loaded.adapters, 3);
       const hub = yield* makeHub({ sandboxAdapters: hold.layer });
       const owner = yield* ownerIdOf(hub);
       const acme = yield* createOrganization(hub, "Acme");
@@ -827,7 +828,7 @@ describe("Hub con Environments: a server that ends during the Owner's stop", () 
   it.live("is not started again for its turn once the stop holds it", () =>
     Effect.gen(function* () {
       const loaded = yield* loadFixture("simple");
-      const hold = yield* holdingEvents(loaded.adapters, 2);
+      const hold = yield* holdingEvents(loaded.adapters, 3);
       let duringStop: Effect.Effect<void> = Effect.void;
       const hub = yield* makeHub({
         sandboxAdapters: hold.layer,
@@ -868,7 +869,7 @@ describe("Hub con Environments: a server that ends during the Owner's stop", () 
     () =>
       Effect.gen(function* () {
         const loaded = yield* loadFixture("simple");
-        const hold = yield* holdingEvents(loaded.adapters, 2);
+        const hold = yield* holdingEvents(loaded.adapters, 3);
         let duringStop: Effect.Effect<void> = Effect.void;
         const hub = yield* makeHub({
           sandboxAdapters: hold.layer,

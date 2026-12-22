@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - resolves the mock ACP agent script path relative to this test file.
+// oxlint-disable effecttsgo/node-builtin-import -- resolves the mock ACP agent script path relative to this test file.
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
@@ -25,7 +25,7 @@ import {
   grokSlashCommandsFromInitialize,
   parseGrokModelsCliOutput,
 } from "@t3tools/provider-grok/testing";
-import { execScriptSource, writeFakeCli } from "@t3tools/provider-testing/fakeCli";
+import { writeFakeCli } from "@t3tools/provider-testing/fakeCli";
 import { grokUsageResponseToLimits, readGrokAccount } from "@t3tools/provider-grok/testing";
 
 const decodeGrokSettings = Schema.decodeSync(GrokSettings);
@@ -265,6 +265,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("checkGrokProvide
         const handle = ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(900_000_201),
           exitCode: Effect.delay(Effect.succeed(ChildProcessSpawner.ExitCode(0)), row.versionDelay),
+          exitStatus: Effect.never,
           isRunning: Effect.succeed(true),
           kill: () => Effect.void,
           unref: Effect.succeed(Effect.void),
@@ -330,7 +331,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("checkGrokProvide
           "  process.exit(0);",
           "}",
           'if (process.argv[2] !== "agent") process.exit(1);',
-          ...(input.acp ? [execScriptSource({ scriptPath: mockAgentPath })] : ["process.exit(3);"]),
+          ...(input.acp
+            ? [`await import(${JSON.stringify(NodeURL.pathToFileURL(mockAgentPath).href)});`]
+            : ["process.exit(3);"]),
           "",
         ].join("\n"),
       });

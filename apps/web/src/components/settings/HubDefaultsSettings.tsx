@@ -12,14 +12,18 @@ const BrowserDefaults = lazy(() =>
 const WorktreesDefaults = lazy(() =>
   import("./WorktreesSettings").then((module) => ({ default: module.WorktreesSettingsPanel })),
 );
+const ToolsDefaults = lazy(() =>
+  import("./ToolsSettingsPanel").then((module) => ({ default: module.ToolsSettingsPanel })),
+);
 
 const SUBSECTIONS = [
   { id: "threads", label: "Threads", Panel: ThreadsDefaults },
   { id: "browser", label: "Browser", Panel: BrowserDefaults },
   { id: "worktrees", label: "Worktrees", Panel: WorktreesDefaults },
+  { id: "tools", label: "MCP servers", Panel: ToolsDefaults },
 ] as const;
 
-/** The values every Project of this Hub starts from: Threads, Browser and Worktrees. */
+/** The values every Project of this Hub starts from: Threads, Browser, Worktrees and MCP servers. */
 export function HubDefaultsSettings() {
   const { subsection } = useParams({ strict: false });
   const active = SUBSECTIONS.find((candidate) => candidate.id === subsection) ?? SUBSECTIONS[0];

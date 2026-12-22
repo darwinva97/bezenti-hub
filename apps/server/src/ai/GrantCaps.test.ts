@@ -1,4 +1,3 @@
-// @effect-diagnostics globalDate:off - fixed instants for the test clock.
 /**
  * Grants ticket 03: a lent AI account's caps over UTC calendar periods, counting input, output and
  * cache-write tokens and every request, from the daily summary plus what the usage log has not

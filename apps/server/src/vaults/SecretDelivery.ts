@@ -3,7 +3,7 @@
  * `plan` names the set (no value read); `resolve` reads the values only when a process starts.
  * Who receives them is decided here, on the Hub. docs/internals/secrets.md, «Delivery».
  */
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- a sync hash of names and value ids, never of values.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- a sync hash of names and value ids, never of values.
 import * as NodeCrypto from "node:crypto";
 import {
   EnvironmentId,
@@ -742,11 +742,10 @@ const make = Effect.gen(function* () {
     if (facts === undefined || Option.isNone(identityTokens)) {
       return yield* new SecretDeliveryError({ reason: "identity", entries: [name] });
     }
-    return yield* identityTokens.value
-      .forThread({ facts, ...identity })
-      .pipe(
-        Effect.mapError(() => new SecretDeliveryError({ reason: "identity", entries: [name] })),
-      );
+    return yield* identityTokens.value.forThread({ facts, ...identity }).pipe(
+      // oxlint-disable-next-line t3code/require-error-cause -- the cause may hold a signing key or token
+      Effect.mapError(() => new SecretDeliveryError({ reason: "identity", entries: [name] })),
+    );
   });
 
   /** Keeps the folder's identity files to refresh at two thirds of their shortest life. */

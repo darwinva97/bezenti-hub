@@ -1,9 +1,9 @@
 # Imagen del Hub de bezenti (claude.bezenti.com, clúster k3s de infra-contabo).
 #
 # Dos etapas:
-#   compilar  Debian 12 + Vite+ (vp, que trae Node 26.12.1 y pnpm) + Rust. Compila el servidor y la web
+#   compilar  Debian 12 + Vite+ (vp, que trae Node 26.14.0 y pnpm) + Rust. Compila el servidor y la web
 #             y empaqueta la CLI `t3` autocontenida para Linux x64 EXACTAMENTE como la publica el CI
-#             (scripts/build-cli-archive.ts): ejecutable único de Node 26.12.1 + client/ + node_modules
+#             (scripts/build-cli-archive.ts): ejecutable único de Node 26.14.0 + client/ + node_modules
 #             nativos + resource-monitor + sandbox-image/. La etapa `archivo` saca ese .tar.gz para la
 #             Release de GitHub, de modo que el Hub y la VPS dedicada ejecutan el mismo binario.
 #   hub       Debian 12 slim con ese mismo árbol en /opt/t3, git, ssh, certificados y util-linux.
@@ -31,9 +31,9 @@ RUN curl -fsSL https://sh.rustup.rs -o /tmp/rustup.sh \
  && rm /tmp/rustup.sh
 
 # Vite+ (vp) en la versión del catálogo (pnpm-workspace.yaml). VP_NODE_VERSION fija Node para TODO
-# (apps/server declara un rango y vp elegiría la última; el ejecutable único exige 26.12.1 exacto).
-ARG VP_VERSION=1.4.0
-ENV VP_HOME=/opt/vite-plus VP_NODE_VERSION=26.12.1
+# (apps/server declara un rango y vp elegiría la última; el ejecutable único exige 26.14.0 exacto).
+ARG VP_VERSION=1.9.0
+ENV VP_HOME=/opt/vite-plus VP_NODE_VERSION=26.14.0
 ENV PATH=/opt/vite-plus/bin:/opt/cargo/bin:$PATH
 RUN curl -fsSL https://vite.plus -o /tmp/vp.sh \
  && VP_VERSION="$VP_VERSION" VP_NODE_MANAGER=yes bash /tmp/vp.sh \

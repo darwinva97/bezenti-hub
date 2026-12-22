@@ -15,7 +15,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 
-import { ClaudeProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import { makeHub, seedProject } from "./HubWithEnvironments.testkit.ts";
@@ -31,7 +31,7 @@ const holdingAdapters = (opened: Queue.Queue<ThreadId>) =>
     {
       instanceId,
       driver: CLAUDE,
-      getCapabilities: () => Effect.succeed(ClaudeProviderCapabilitiesV2),
+      getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
       planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
       openSession: (input) =>
         Queue.offer(opened, input.threadId).pipe(Effect.andThen(Effect.never)),

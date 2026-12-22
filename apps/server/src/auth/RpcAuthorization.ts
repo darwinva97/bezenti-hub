@@ -83,6 +83,11 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.providerConsumeResetCredit]: AuthProvidersManageScope,
   [WS_METHODS.providerAuthComplete]: AuthProvidersManageScope,
   [WS_METHODS.providerMcpSignInStart]: AuthProvidersManageScope,
+  [WS_METHODS.mcpGatewaySignInStart]: AuthProvidersManageScope,
+  [WS_METHODS.mcpGatewaySignInComplete]: AuthProvidersManageScope,
+  [WS_METHODS.mcpGatewaySignOut]: AuthProvidersManageScope,
+  [WS_METHODS.mcpGatewayServers]: AuthOrchestrationReadScope,
+  [WS_METHODS.mcpServerIcons]: AuthOrchestrationReadScope,
   [WS_METHODS.providerMcpSignInComplete]: AuthProvidersManageScope,
   [WS_METHODS.chatGptReconnectProfile]: AuthProvidersManageScope,
   [WS_METHODS.chatGptImportProfile]: AuthProvidersManageScope,
@@ -127,6 +132,9 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.accessKeysModelOptions]: AuthAccessReadScope,
   // Asks GitHub for the newest release, as the Owner opens Settings → AI gateway.
   [WS_METHODS.aiGatewayCheckForUpdates]: AuthSettingsWriteScope,
+  [WS_METHODS.toolsList]: AuthOrchestrationReadScope,
+  // Other agents' configs can name private URLs and commands; only someone who manages agents sees them.
+  [WS_METHODS.toolsAgentMcpServers]: AuthProvidersManageScope,
   [WS_METHODS.serverUpdateSettings]: AuthSettingsWriteScope,
   [WS_METHODS.serverSearchAcpRegistry]: AuthOrchestrationReadScope,
   [WS_METHODS.serverPrepareAcpRegistryAgent]: AuthProvidersManageScope,
@@ -154,6 +162,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.serverSignalProcess]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverReportClientActivity]: AuthOrchestrationReadScope,
   [WS_METHODS.scheduledTasksSubscribe]: AuthOrchestrationReadScope,
+  [WS_METHODS.homeWidgetsSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.workflowsSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.workflowsCounts]: AuthOrchestrationReadScope,
   [WS_METHODS.workflowsGet]: AuthOrchestrationReadScope,
@@ -185,6 +194,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.grantsVaultUsage]: AuthAccessReadScope,
   [WS_METHODS.secretProvidersImpact]: AuthAccessReadScope,
   [WS_METHODS.secretProvidersScopesList]: AuthAccessReadScope,
+  [WS_METHODS.secretsStorePasted]: AuthOrchestrationOperateScope,
   [WS_METHODS.agentFeedbackAnswerRequest]: AuthOrchestrationOperateScope,
   // Delivery logs hold request bodies, so they need the same scope as the URL.
   [WS_METHODS.scheduledTasksListWebhookDeliveries]: AuthOrchestrationOperateScope,
@@ -199,6 +209,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.pullRequestsLinkedThreads]: AuthOrchestrationReadScope,
   [WS_METHODS.pullRequestsDetail]: AuthOrchestrationReadScope,
   [WS_METHODS.issuesList]: AuthOrchestrationReadScope,
+  [WS_METHODS.issuesSummaries]: AuthOrchestrationReadScope,
   [WS_METHODS.issuesDetail]: AuthOrchestrationReadScope,
   [WS_METHODS.issuesComments]: AuthOrchestrationReadScope,
   [WS_METHODS.issuesTemplates]: AuthOrchestrationReadScope,
@@ -210,6 +221,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.pullRequestsPreview]: AuthOrchestrationReadScope,
   [WS_METHODS.pullRequestsChecks]: AuthOrchestrationReadScope,
   [WS_METHODS.pullRequestsActivity]: AuthOrchestrationReadScope,
+  [WS_METHODS.pullRequestsArtifacts]: AuthOrchestrationReadScope,
   [WS_METHODS.pullRequestsReviewGuide]: AuthOrchestrationReadScope,
   [WS_METHODS.pullRequestsThreadComments]: AuthOrchestrationReadScope,
   [WS_METHODS.pullRequestsDiffFileContents]: AuthOrchestrationReadScope,
@@ -222,6 +234,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.pullRequestsReviewerCandidates]: AuthOrchestrationReadScope,
   [WS_METHODS.pullRequestsLabelCandidates]: AuthOrchestrationReadScope,
   [WS_METHODS.sourceControlLookupRepository]: AuthOrchestrationReadScope,
+  [WS_METHODS.sourceControlPublishHost]: AuthOrchestrationReadScope,
   [WS_METHODS.sourceControlAppAccess]: AuthOrchestrationReadScope,
   [WS_METHODS.sourceControlStarred]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeProjectClones]: AuthOrchestrationReadScope,
@@ -287,6 +300,7 @@ export const RPC_REQUIRED_SCOPES = {
   // An address that reaches a port on the Thread's machine, as opening a preview there does.
   [WS_METHODS.previewProxyUrl]: AuthPreviewOperateScope,
   [WS_METHODS.subscribePreviewEvents]: AuthOrchestrationReadScope,
+  [WS_METHODS.subscribeHtmlPreviewTheme]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeDiscoveredLocalServers]: AuthOrchestrationReadScope,
   [WS_METHODS.deviceConfigure]: AuthSettingsWriteScope,
   [WS_METHODS.deviceTestHost]: AuthSettingsWriteScope,
@@ -486,21 +500,21 @@ export const layer = Layer.effect(RpcScopeAuthorization)(
     const viewer = yield* SpaceVisibility.CurrentViewer;
     const spaceVisibility = yield* SpaceVisibility.SpaceVisibility;
     const middleware: RpcScopeAuthorization["Service"] = (effect, { rpc, payload }) =>
-      viewer.visibility.pipe(
-        Effect.tap((visibility) =>
-          authorizeRpcCall(
-            rpc._tag,
-            payload,
-            { scopes: principal.scopes, visibility, userId: principal.userId },
-            spaceVisibility,
-          ),
-        ),
-        // Every command the handler sends acts for this session's User (`CommandActor`), and
-        // services that pick Projects themselves read what the session may see.
-        Effect.flatMap((visibility) =>
-          effect.pipe(
-            CommandActor.actAs(principal.userId),
-            Effect.provideService(SpaceVisibility.RequestVisibility, visibility),
+      // Every command the handler sends acts for this session's User (`CommandActor`), and
+      // services that pick Projects themselves read what the session may see.
+      effect.pipe(
+        CommandActor.actAs(principal.userId),
+        Effect.provideServiceEffect(
+          SpaceVisibility.RequestVisibility,
+          viewer.visibility.pipe(
+            Effect.tap((visibility) =>
+              authorizeRpcCall(
+                rpc._tag,
+                payload,
+                { scopes: principal.scopes, visibility, userId: principal.userId },
+                spaceVisibility,
+              ),
+            ),
           ),
         ),
       );

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- runs CLIProxyAPI as a child process with its own folders, checked without following links.
+// oxlint-disable effecttsgo/node-builtin-import -- runs CLIProxyAPI as a child process with its own folders, checked without following links.
 /**
  * The Hub's AI gateway: a pinned CLIProxyAPI release, verified, run on loopback with a clean
  * environment, checked to listen only there before any key is sent, restarted and stopped with

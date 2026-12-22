@@ -98,14 +98,14 @@ Un **Plan** es un conjunto con nombre de límites. Todo User tiene uno; el Owner
 
 ### Límites
 
-| Límite | Titular | Qué cuenta | Al alcanzarlo se rechaza |
-| --- | --- | --- | --- |
-| Organizations | el User | Organizations no archivadas de las que es Steward | crear una Organization, restaurar una archivada, aceptar ser Steward |
-| Members por Organization | cada Organization (Plan del Steward) | memberships (Admin, Member, Guest) más Invitations pendientes | crear una Invitation, aceptar una Invitation |
-| Máquinas propias | el User; cada Organization (Plan del Steward) | External environments cuyo dueño es ese User o esa Organization; las prestadas cuentan para su dueño, no para quien las recibe | aprobar el join de una máquina nueva |
-| Disco del Hub | cada Space | historial de sus Threads, adjuntos y repositorios git del Hub de sus Projects y Threads sin Project | crear un Project o un Thread, empezar un turno, mover un Project o un Thread hacia ese Space |
-| Tráfico del Hub por mes | cada Space | bytes de la AI gateway y de los previews atribuidos al Space, en el mes natural UTC | empezar un turno, abrir un preview, una petición de gateway con una clave de CLI local |
-| Sandbox en la máquina del Hub | cada Space | sí o no | colocar o arrancar trabajo en el Sandbox de ese Space en la máquina del Hub |
+| Límite                        | Titular                                       | Qué cuenta                                                                                                                     | Al alcanzarlo se rechaza                                                                     |
+| ----------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| Organizations                 | el User                                       | Organizations no archivadas de las que es Steward                                                                              | crear una Organization, restaurar una archivada, aceptar ser Steward                         |
+| Members por Organization      | cada Organization (Plan del Steward)          | memberships (Admin, Member, Guest) más Invitations pendientes                                                                  | crear una Invitation, aceptar una Invitation                                                 |
+| Máquinas propias              | el User; cada Organization (Plan del Steward) | External environments cuyo dueño es ese User o esa Organization; las prestadas cuentan para su dueño, no para quien las recibe | aprobar el join de una máquina nueva                                                         |
+| Disco del Hub                 | cada Space                                    | historial de sus Threads, adjuntos y repositorios git del Hub de sus Projects y Threads sin Project                            | crear un Project o un Thread, empezar un turno, mover un Project o un Thread hacia ese Space |
+| Tráfico del Hub por mes       | cada Space                                    | bytes de la AI gateway y de los previews atribuidos al Space, en el mes natural UTC                                            | empezar un turno, abrir un preview, una petición de gateway con una clave de CLI local       |
+| Sandbox en la máquina del Hub | cada Space                                    | sí o no                                                                                                                        | colocar o arrancar trabajo en el Sandbox de ese Space en la máquina del Hub                  |
 
 - **Titular de un Space** (una regla, un sitio): el Personal space lo sostiene su User; una Organization, su Steward. Si el titular es el Owner, no hay límites. Servicio nuevo `Plans` (`apps/server/src/plans/Plans.ts`) con `limitsForUser(userId)` y `limitsForSpace(spaceId)`; nada más calcula esto.
 - **Comprobar no es autorizar.** `AccessPolicy` sigue diciendo quién puede hacer qué; `PlanLimits.check(limit, subject)` dice si cabe uno más. Las dos se llaman desde el mismo método de servicio. `environment.register` deja de mirar un permiso (`AccessPolicy.ts`, hoy `installationPermissions.has("environments.registerOwn")`) y pasa a «cualquier User activo», con el tope de máquinas en `EnvironmentRegistry.authorizeRegister`.

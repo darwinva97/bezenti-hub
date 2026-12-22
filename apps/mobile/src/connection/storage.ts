@@ -1,7 +1,10 @@
 import {
+  lastConnectedRoutesFromCatalog,
   registerConnectionInCatalog,
   removeConnectionFromCatalog,
   setConnectionEnabledInCatalog,
+  setConnectionPinnedInCatalog,
+  setLastConnectedRouteInCatalog,
   setRoutesInCatalog,
   removeCatalogValue,
   replaceCatalogValue,
@@ -47,10 +50,12 @@ function targetPersistenceError(
   operation:
     | "list-targets"
     | "list-disabled-targets"
+    | "list-pinned-targets"
     | "register-connection"
     | "set-connection-routes"
     | "remove-connection"
-    | "set-connection-enabled",
+    | "set-connection-enabled"
+    | "set-connection-pinned",
   error: ConnectionTransientError,
 ) {
   return new Persistence.ConnectionPersistenceError({
@@ -123,6 +128,14 @@ export const layer = Layer.effectContext(
         Effect.map((document) => document.disabledEnvironmentIds),
         Effect.mapError((error) => targetPersistenceError("list-disabled-targets", error)),
       ),
+      listPinned: catalog.read.pipe(
+        Effect.map((document) => document.pinnedEnvironmentIds),
+        Effect.mapError((error) => targetPersistenceError("list-pinned-targets", error)),
+      ),
+      listLastConnectedRoutes: catalog.read.pipe(
+        Effect.map(lastConnectedRoutesFromCatalog),
+        Effect.mapError((error) => targetPersistenceError("list-targets", error)),
+      ),
     });
     const registrationStore = Persistence.ConnectionRegistrationStore.of({
       register: Effect.fn("Persistence.ConnectionRegistrationStore.register")(
@@ -169,24 +182,25 @@ export const layer = Layer.effectContext(
               Effect.mapError((error) => targetPersistenceError("set-connection-routes", error)),
             ),
       ),
-      remove: Effect.fn("Persistence.ConnectionRegistrationStore.remove")((environmentId) =>
-        catalog
-          .update((document) => removeConnectionFromCatalog(document, environmentId))
-          .pipe(
-            // Removing the Hub leaves none: the next one the User adds becomes the Hub, and
-            // kept connections never connect on their own.
-            Effect.tap(() => {
-              const current = hubState.get();
-              const kept = current.kept.filter((entry) => entry.environmentId !== environmentId);
-              if (current.hub !== environmentId) {
-                return Effect.sync(() => hubState.set({ ...current, kept }));
-              }
-              return storeHub(null).pipe(
-                Effect.tap(() => Effect.sync(() => hubState.set({ hub: null, kept }))),
-              );
-            }),
-            Effect.mapError((error) => targetPersistenceError("remove-connection", error)),
-          ),
+      remove: Effect.fn("Persistence.ConnectionRegistrationStore.remove")(
+        (environmentId, options) =>
+          catalog
+            .update((document) => removeConnectionFromCatalog(document, environmentId, options))
+            .pipe(
+              // Removing the Hub leaves none: the next one the User adds becomes the Hub, and
+              // kept connections never connect on their own.
+              Effect.tap(() => {
+                const current = hubState.get();
+                const kept = current.kept.filter((entry) => entry.environmentId !== environmentId);
+                if (current.hub !== environmentId) {
+                  return Effect.sync(() => hubState.set({ ...current, kept }));
+                }
+                return storeHub(null).pipe(
+                  Effect.tap(() => Effect.sync(() => hubState.set({ hub: null, kept }))),
+                );
+              }),
+              Effect.mapError((error) => targetPersistenceError("remove-connection", error)),
+            ),
       ),
       setEnabled: Effect.fn("Persistence.ConnectionRegistrationStore.setEnabled")(
         (environmentId, enabled) =>
@@ -195,6 +209,21 @@ export const layer = Layer.effectContext(
             .pipe(
               Effect.mapError((error) => targetPersistenceError("set-connection-enabled", error)),
             ),
+      ),
+      setPinned: Effect.fn("Persistence.ConnectionRegistrationStore.setPinned")(
+        (environmentId, pinned) =>
+          catalog
+            .update((document) => setConnectionPinnedInCatalog(document, environmentId, pinned))
+            .pipe(
+              Effect.mapError((error) => targetPersistenceError("set-connection-pinned", error)),
+            ),
+      ),
+      setLastConnectedRoute: Effect.fn(
+        "Persistence.ConnectionRegistrationStore.setLastConnectedRoute",
+      )((environmentId, routeId) =>
+        catalog
+          .update((document) => setLastConnectedRouteInCatalog(document, environmentId, routeId))
+          .pipe(Effect.mapError((error) => targetPersistenceError("set-connection-routes", error))),
       ),
     });
     const profileStore = ProfileStore.make({

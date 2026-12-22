@@ -66,6 +66,12 @@ const PAGES: Readonly<Record<SettingsModalId, readonly SettingsModalPage[]>> = {
       sectionId: "appearance",
     },
     {
+      target: "SettingsThreadRows",
+      label: "Thread rows",
+      icon: "text.alignleft",
+      sectionId: "appearance",
+    },
+    {
       target: "SettingsFollowUp",
       label: "Chat",
       icon: "bubble.left.and.bubble.right",

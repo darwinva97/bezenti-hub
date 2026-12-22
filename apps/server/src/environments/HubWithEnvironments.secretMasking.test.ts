@@ -4,7 +4,7 @@
  * the diff, a file read, the terminal a client watches and every file of the Hub's state show
  * `[OWNER_TOKEN]`, never the value. A value rotated since stays masked.
  */
-// @effect-diagnostics nodeBuiltinImport:off -- the tests read the Hub's files on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- the tests read the Hub's files on disk.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
@@ -32,6 +32,7 @@ import * as CommandActor from "../auth/CommandActor.ts";
 import { addMember, joinOrganization } from "../auth/UserAuth.testkit.ts";
 import { PublicHubUrl } from "../environment/PublicHubUrl.ts";
 import * as GuestShareService from "../guest/GuestShareService.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as CheckpointDiffQuery from "../checkpointing/CheckpointDiffQuery.ts";
@@ -128,6 +129,7 @@ describe("Hub con Environments: a Thread's secret values are masked in its histo
             Layer.provide(
               Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
             ),
+            Layer.provide(DocumentText.layer),
           ),
         ),
         Effect.provideContext(hub.server.services as never),
@@ -181,12 +183,14 @@ describe("Hub con Environments: a Thread's secret values are masked in its histo
       yield* Deferred.await(attached);
       yield* workspace.terminalWrite(
         { threadId, terminalId: "term-1", data: "echo $OWNER_TOKEN\r" },
+        undefined,
         caller,
       );
       assert.equal(yield* Queue.take(frames), "[OWNER_TOKEN]\r\n");
       // Printed in two writes of the PTY, cut in the middle of the value: one masked frame.
       yield* workspace.terminalWrite(
         { threadId, terminalId: "term-1", data: "split $OWNER_TOKEN\r" },
+        undefined,
         caller,
       );
       assert.equal(yield* Queue.take(frames), "out: [OWNER_TOKEN]\r\n");

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- hashes the download as it arrives.
+// oxlint-disable effecttsgo/node-builtin-import -- hashes the download as it arrives.
 /**
  * Where pinned CLIProxyAPI releases come from: GitHub, at the address cliproxyRelease.ts builds
  * from a pinned version and nowhere else, read as a stream with a hard size limit and hashed as it

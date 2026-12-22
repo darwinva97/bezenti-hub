@@ -108,7 +108,7 @@ export const maskingEventWrites = <S extends object>(
         ? method
         : (input: unknown, ...rest: ReadonlyArray<unknown>) =>
             carriesText(input)
-              ? // @effect-diagnostics-next-line anyUnknownInErrorContext:off -- the sink's own error.
+              ? // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- the sink's own error.
                 maskInput(masker.value, input).pipe(
                   Effect.mapError((error) => toError(error, input)),
                   Effect.flatMap((masked) =>

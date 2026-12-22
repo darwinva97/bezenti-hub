@@ -6,9 +6,11 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Semaphore from "effect/Semaphore";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import {
   PullRequestOperationError,
@@ -24,6 +26,7 @@ import {
 } from "@t3tools/contracts";
 import type { ReviewGuideStackLayer } from "@t3tools/provider-core/server/textGeneration";
 import { withoutRemoteUrlCredentials } from "@t3tools/shared/cloneUrl";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 
@@ -34,6 +37,7 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import { resolveWorktreesDirectory } from "../worktreesDirectory.ts";
 import { PATCH_RENDER_PREFIX_ARGS } from "../vcs/GitVcsDriverCore.ts";
 import * as PullRequestService from "./PullRequestService.ts";
 import * as SecretMasker from "../vaults/SecretMasker.ts";
@@ -74,10 +78,11 @@ const make = Effect.gen(function* () {
   const textGeneration = yield* TextGeneration.TextGeneration;
   const git = yield* GitVcsDriver.GitVcsDriver;
   const fileSystem = yield* FileSystem.FileSystem;
+  const paths = yield* Path.Path;
   const config = yield* ServerConfig.ServerConfig;
   const serviceScope = yield* Effect.scope;
+  const random = yield* SecureRandom.SecureRandom;
   const runs = yield* Ref.make<ReadonlyMap<string, PullRequestReviewGuideRun>>(new Map());
-  let runCounter = 0;
   // Serialize claims and guide writes so a newer claim cannot steal ownership between checking and storing.
   const ownership = yield* Semaphore.make(1);
 
@@ -149,7 +154,21 @@ const make = Effect.gen(function* () {
     headSha: string,
     stack: PullRequestStack | null,
     runId: string,
+    worktreesDirectory: string,
   ) {
+    const checkoutParent = resolveWorktreesDirectory(
+      worktreesDirectory,
+      config.worktreesDir,
+      paths,
+      yield* HostProcess.HomeDirectory,
+    );
+    if (checkoutParent === null) {
+      return yield* new PullRequestOperationError({
+        operation: "generateReviewGuide",
+        detail:
+          "The worktree location must be an absolute folder on this machine, not a drive root. Change it in Settings → Worktrees.",
+      });
+    }
     // Identity names can be stale; the identity keeps a remote's URL before or after insteadOf.
     const names = yield* git
       .execute({
@@ -216,7 +235,7 @@ const make = Effect.gen(function* () {
       );
     // FETCH_HEAD is workspace-global; isolate this run's base from concurrent fetches.
     const baseRef = `refs/t3/review-guide/${runId}/base`;
-    yield* fetch([`+refs/heads/${detail.baseBranch}:${baseRef}`]);
+    // Registered before the fetch: git can write the ref before an interrupt reaches the fetch.
     yield* Effect.addFinalizer(() =>
       git
         .execute({
@@ -226,6 +245,7 @@ const make = Effect.gen(function* () {
         })
         .pipe(Effect.ignore({ log: true })),
     );
+    yield* fetch([`+refs/heads/${detail.baseBranch}:${baseRef}`]);
     const baseTip = yield* git.resolveCommit({ cwd: workspaceRoot, revision: baseRef });
     const fetchHead = Effect.fn("PullRequestReviewGuideService.fetchHead")(function* (
       number: number,
@@ -300,10 +320,22 @@ const make = Effect.gen(function* () {
       },
       { concurrency: 4 },
     );
-    const directory = yield* fileSystem.makeTempDirectoryScoped({
-      directory: config.worktreesDir,
-      prefix: "review-guide-",
-    });
+    const directory = yield* fileSystem.makeDirectory(checkoutParent, { recursive: true }).pipe(
+      Effect.andThen(
+        fileSystem.makeTempDirectoryScoped({
+          directory: checkoutParent,
+          prefix: "review-guide-",
+        }),
+      ),
+      Effect.mapError(
+        (cause) =>
+          new PullRequestOperationError({
+            operation: "generateReviewGuide",
+            detail: `Could not use the worktree location ${checkoutParent}. Check that its drive is available and writable, or change it in Settings → Worktrees.`,
+            cause,
+          }),
+      ),
+    );
     const path = `${directory}/checkout`;
     yield* git.execute({
       operation: "PullRequestReviewGuideService.addWorktree",
@@ -399,6 +431,7 @@ const make = Effect.gen(function* () {
       headSha,
       stack,
       runId,
+      settings.worktreesDirectory,
     ).pipe(
       Effect.flatMap((checkout) =>
         Effect.all(
@@ -513,7 +546,8 @@ const make = Effect.gen(function* () {
         else updated.set(runKey, next);
         return updated;
       });
-    const runId = `${runCounter++}`;
+    // Servers sharing this repository's refs (linked worktrees) must not name the same base ref.
+    const runId = yield* random.uuidV4();
     yield* write(
       input,
       key,

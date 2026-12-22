@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- synchronous /proc reads right before each signal keep the re-check tight.
+// oxlint-disable effecttsgo/node-builtin-import -- synchronous /proc reads right before each signal keep the re-check tight.
 /**
  * Ends a stale-closed shell's session: its pid is the session id of every job it started. Signals
  * the session's process groups (HUP, TERM, KILL), re-reading `/proc` before each signal; a group

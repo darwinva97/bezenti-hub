@@ -292,7 +292,7 @@ export const layer = McpToolAccess.toLayer(HubToolkit, {
       // Its own shell, which `exit` ends with the command's status; closed however it ends.
       const execute = Effect.gen(function* () {
         yield* files.terminalOpen({ ...terminal, cwd, cols: 200, rows: 50 }, caller);
-        yield* files.terminalWrite({ ...terminal, data: `${command}\nexit\n` }, caller);
+        yield* files.terminalWrite({ ...terminal, data: `${command}\nexit\n` }, undefined, caller);
         let exitCode: number | null = null;
         yield* files.terminalAttach(terminal, `mcp:${client.sessionId}`, caller).pipe(
           Stream.takeUntil((event) => {

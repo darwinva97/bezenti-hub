@@ -192,7 +192,7 @@ export const make: (options: {
     }
   )
 
-  // @effect-diagnostics-next-line returnEffectInGen:off
+  // oxlint-disable-next-line effecttsgo/return-effect-in-gen -- the platform API is used directly here.
   return HttpServerRequest.HttpServerRequest.use((request) => {
     const resolvedPath = resolveFilePath(path, resolvedRoot, request.url)
     if (resolvedPath === undefined) {

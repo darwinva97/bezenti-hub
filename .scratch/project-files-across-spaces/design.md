@@ -98,6 +98,7 @@ Cada Project gana una línea de **archivos compartidos** en el repositorio del H
 
   El rechazo nombra el archivo y dice «Add it to .gitignore or remove it, then share again». No hay
   botón de «compartir igual» (decisión 3).
+
 - El diálogo de compartir enseña primero el resumen: archivos añadidos, cambiados y borrados
   respecto a lo compartido, y lo que se queda fuera (el informe `skipped` del checkpoint).
 

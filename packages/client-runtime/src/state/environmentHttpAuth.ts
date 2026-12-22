@@ -2,14 +2,16 @@ import { msg } from "gt-i18n";
 import { translatableMessage } from "../errors/translatable.ts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import {
   ORCHESTRATION_PROTOCOL_HEADER,
   ORCHESTRATION_PROTOCOL_VERSION_TEXT,
 } from "@t3tools/contracts";
-import { FetchHttpClient, type HttpMethod } from "effect/http";
+import { FetchHttpClient, HttpClientError, type HttpMethod } from "effect/http";
 
 import type { PreparedConnection, PreparedHttpAuthorization } from "../connection/model.ts";
+import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import {
   executeEnvironmentHttpRequest,
@@ -58,6 +60,17 @@ const environmentAuthHeaders = (
 ): EnvironmentHttpAuthHeaders =>
   authorization === null ? {} : { authorization: `Bearer ${authorization.token}` };
 
+const HTTP_ORIGIN_REPORT_TIMEOUT_MS = 5_000;
+
+function isHttpOriginTransportFailure(error: RemoteEnvironmentRequestError): boolean {
+  return (
+    error._tag === "RemoteEnvironmentAuthTimeoutError" ||
+    (error._tag === "RemoteEnvironmentAuthFetchError" &&
+      HttpClientError.isHttpClientError(error.cause) &&
+      error.cause.reason._tag === "TransportError")
+  );
+}
+
 export const executeAuthenticatedEnvironmentHttpRequest = Effect.fn(
   "clientRuntime.state.executeAuthenticatedEnvironmentHttpRequest",
 )(function* <
@@ -87,24 +100,76 @@ export const executeAuthenticatedEnvironmentHttpRequest = Effect.fn(
   RemoteEnvironmentRequestError,
   Effect.Services<ReturnType<typeof makeEnvironmentHttpApiGroupClient<Group>>> | R
 > {
+  const supervisor = yield* Effect.serviceOption(EnvironmentSupervisor.EnvironmentSupervisor);
+  const registry = yield* Effect.serviceOption(EnvironmentRegistry.EnvironmentRegistry);
   const httpBaseUrl = input.prepared.httpBaseUrl;
+  const reportHttpOriginTransportFailure = () => {
+    const checkForSupervisor = (
+      candidate: EnvironmentSupervisor.EnvironmentSupervisor["Service"],
+    ) =>
+      candidate.target.environmentId === input.prepared.environmentId &&
+      candidate.checkHttpOrigin !== undefined
+        ? SubscriptionRef.get(candidate.prepared).pipe(
+            Effect.flatMap((current) =>
+              Option.isSome(current) && current.value.httpBaseUrl === httpBaseUrl
+                ? candidate.checkHttpOrigin!
+                : Effect.void,
+            ),
+          )
+        : Effect.void;
+    if (
+      Option.isSome(supervisor) &&
+      supervisor.value.target.environmentId === input.prepared.environmentId
+    ) {
+      return checkForSupervisor(supervisor.value);
+    }
+    if (Option.isSome(registry) && typeof registry.value.run === "function") {
+      return Effect.forkDetach(
+        registry.value
+          .run(
+            input.prepared.environmentId,
+            EnvironmentSupervisor.EnvironmentSupervisor.pipe(Effect.flatMap(checkForSupervisor)),
+          )
+          .pipe(Effect.timeoutOption(HTTP_ORIGIN_REPORT_TIMEOUT_MS), Effect.ignore),
+        { startImmediately: true },
+      ).pipe(Effect.asVoid);
+    }
+    return Effect.void;
+  };
+
   const requestUrl = input.url(makeEnvironmentHttpApiUrlBuilder(httpBaseUrl)[input.group]);
   const authorization = input.prepared.httpAuthorization;
-  const client = yield* makeEnvironmentHttpApiGroupClient(httpBaseUrl, input.group);
-  return yield* executeEnvironmentHttpRequest(
-    requestUrl,
-    input.timeoutMs,
-    withEnvironmentRequestInit(
-      authorization,
-      input.requestInit,
-      input.request({ client, headers: environmentAuthHeaders(authorization) }),
-    ),
-  ).pipe(
+  let requestInFlight = false;
+  return yield* Effect.gen(function* () {
+    const client = yield* makeEnvironmentHttpApiGroupClient(httpBaseUrl, input.group);
+    requestInFlight = true;
+    const result = yield* executeEnvironmentHttpRequest(
+      requestUrl,
+      input.timeoutMs,
+      withEnvironmentRequestInit(
+        authorization,
+        input.requestInit,
+        input.request({ client, headers: environmentAuthHeaders(authorization) }),
+      ),
+    ).pipe(Effect.result);
+    requestInFlight = false;
+    if (Result.isFailure(result)) {
+      if (isHttpOriginTransportFailure(result.failure)) {
+        yield* reportHttpOriginTransportFailure();
+      }
+      return yield* result.failure;
+    }
+    return result.success;
+  }).pipe(
     Effect.timeoutOrElse({
       duration: input.timeoutMs,
       orElse: () =>
-        Effect.fail(
-          new RemoteEnvironmentAuthTimeoutError({ requestUrl, timeoutMs: input.timeoutMs }),
+        (requestInFlight ? reportHttpOriginTransportFailure() : Effect.void).pipe(
+          Effect.andThen(
+            Effect.fail(
+              new RemoteEnvironmentAuthTimeoutError({ requestUrl, timeoutMs: input.timeoutMs }),
+            ),
+          ),
         ),
     }),
   );

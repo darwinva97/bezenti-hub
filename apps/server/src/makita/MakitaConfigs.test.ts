@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalJsonInEffect:off - real git checkouts for the Projects, and the audit rows as stored.
+// oxlint-disable effecttsgo/node-builtin-import -- real git checkouts for the Projects, and the audit rows as stored.
 /**
  * Makita ticket 03: who may use Makita in a Space makes a configuration (its Projects' GitHub
  * repositories, a list of GitHub users, one of their gateway AI accounts); Admins pause it, the

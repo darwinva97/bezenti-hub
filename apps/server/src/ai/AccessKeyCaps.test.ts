@@ -1,4 +1,3 @@
-// @effect-diagnostics globalDate:off - fixed instants for the test clock.
 /**
  * Access-keys ticket 05: an access key's token caps over its whole life and UTC calendar periods,
  * counting input not read from the cache, output, cache writes and estimates, from the daily

@@ -16,7 +16,7 @@ import * as Effect from "effect/Effect";
 
 import { addMember, joinOrganization } from "../auth/UserAuth.testkit.ts";
 import { HTTP_ENDPOINT_RULES, MCP_TOOL_RULES, RAW_ROUTE_RULES } from "../auth/DoorRules.ts";
-import { ClaudeProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import { memberWithPasskey } from "./environments.testkit.ts";
 import { createOrganization } from "./HubWithEnvironments.scenarios.testkit.ts";
@@ -27,7 +27,7 @@ const idleAdapters = ProviderAdapterRegistry.layerFromAdapters([
   {
     instanceId: INSTANCE,
     driver: ProviderDriverKind.make("claudeAgent"),
-    getCapabilities: () => Effect.succeed(ClaudeProviderCapabilitiesV2),
+    getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
     openSession: () => Effect.die("no turns run here"),
   },

@@ -23,7 +23,7 @@ import * as AiGateway from "../ai/AiGateway.ts";
 import * as CommandActor from "../auth/CommandActor.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { addMember } from "../auth/UserAuth.testkit.ts";
-import { ClaudeProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as InstallationUserService from "../spaces/InstallationUserService.ts";
 import * as OrganizationLifecycle from "../spaces/OrganizationLifecycle.ts";
@@ -39,7 +39,7 @@ const idleAdapters = ProviderAdapterRegistry.layerFromAdapters([
   {
     instanceId: INSTANCE,
     driver: ProviderDriverKind.make("claudeAgent"),
-    getCapabilities: () => Effect.succeed(ClaudeProviderCapabilitiesV2),
+    getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
     openSession: () => Effect.die("no turns run here"),
   },

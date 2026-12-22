@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetchInEffect:off globalJsonInEffect:off - a client on the real port over the fake CLIProxyAPI, and the SHA-256 the Hub keeps.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch-in-effect -- a client on the real port over the fake CLIProxyAPI, and the SHA-256 the Hub keeps.
 /**
  * Access keys (access-keys ticket 01): a Space's own AI gateway keys, made, listed and revoked by
  * whoever manages the Space (WS `accessKeys.*`), used at `/api/ai/*` on a real port over the fake

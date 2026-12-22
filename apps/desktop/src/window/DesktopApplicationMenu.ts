@@ -9,10 +9,16 @@ import { msg } from "gt-i18n";
 
 import { makeComponentLogger } from "../app/DesktopObservability.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
+import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronMenu from "../electron/ElectronMenu.ts";
+import * as DesktopCustomFrontend from "../app/DesktopCustomFrontend.ts";
+import * as ElectronShell from "../electron/ElectronShell.ts";
+import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import { applyLanguage, m, onLocaleChange } from "../i18n/messages.ts";
+import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
+import { pickCustomFrontend } from "./DesktopFrontendPicker.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
 
 export class DesktopApplicationMenuActionError extends Schema.TaggedError<DesktopApplicationMenuActionError>()(
@@ -34,7 +40,12 @@ export class DesktopApplicationMenu extends Context.Service<
   }
 >()("@t3tools/desktop/window/DesktopApplicationMenu") {}
 
-type DesktopApplicationMenuRuntimeServices = DesktopWindow.DesktopWindow;
+type DesktopApplicationMenuRuntimeServices =
+  | DesktopWindow.DesktopWindow
+  | ElectronShell.ElectronShell
+  | DesktopEnvironment.DesktopEnvironment
+  | ElectronWindow.ElectronWindow
+  | ElectronDialog.ElectronDialog;
 
 const { logError: logMenuError } = makeComponentLogger("desktop-menu");
 
@@ -64,6 +75,8 @@ const runMainContentsCommand = Effect.fn("desktop.menu.runMainContentsCommand")(
 /** @public */
 export const make = Effect.gen(function* () {
   const electronMenu = yield* ElectronMenu.ElectronMenu;
+  const frontend = yield* DesktopCustomFrontend.DesktopCustomFrontend;
+  const settings = yield* DesktopAppSettings.DesktopAppSettings;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const electronApp = yield* ElectronApp.ElectronApp;
   const clientSettings = yield* Effect.serviceOption(DesktopClientSettings.DesktopClientSettings);
@@ -89,6 +102,14 @@ export const make = Effect.gen(function* () {
   };
 
   const configure = Effect.gen(function* () {
+    const saved = (yield* settings.get).customFrontend;
+    const active = frontend.current() !== undefined;
+    const source = saved && ("server" in saved ? saved.server : saved.directory);
+    const chooseFrontend = pickCustomFrontend(
+      settings.get.pipe(Effect.map((current) => current.customFrontend)),
+      frontend.choose,
+    );
+
     const settingsClick = () => {
       runMenuEffect("open-settings", dispatchMenuAction("open-settings"));
     };
@@ -119,7 +140,7 @@ export const make = Effect.gen(function* () {
       template.push({
         label: environment.displayName,
         submenu: [
-          { role: "about", label: m(msg("About {appName}"), { appName: environment.displayName }) },
+          { role: "about", label: m(msg`About ${{ appName: environment.displayName }}`) },
           { type: "separator" },
           {
             label: m(msg("Settings...")),
@@ -127,23 +148,23 @@ export const make = Effect.gen(function* () {
             click: settingsClick,
           },
           { type: "separator" },
-          { role: "services", label: m(msg("Services", { $context: "macOS app menu item" })) },
+          { role: "services", label: m(msg({ context: "macOS app menu item" })`Services`) },
           { type: "separator" },
-          { role: "hide", label: m(msg("Hide {appName}"), { appName: environment.displayName }) },
+          { role: "hide", label: m(msg`Hide ${{ appName: environment.displayName }}`) },
           { role: "hideOthers", label: m(msg("Hide Others")) },
           {
             role: "unhide",
-            label: m(msg("Show All", { $context: "macOS app menu item, shows hidden apps" })),
+            label: m(msg({ context: "macOS app menu item, shows hidden apps" })`Show All`),
           },
           { type: "separator" },
-          { role: "quit", label: m(msg("Quit {appName}"), { appName: environment.displayName }) },
+          { role: "quit", label: m(msg`Quit ${{ appName: environment.displayName }}`) },
         ],
       });
     }
 
     template.push(
       {
-        label: m(msg("File", { $context: "menu bar title" })),
+        label: m(msg({ context: "menu bar title" })`File`),
         submenu: [
           ...(environment.platform === "darwin"
             ? []
@@ -173,33 +194,33 @@ export const make = Effect.gen(function* () {
                 role: "quit",
                 label:
                   environment.platform === "win32"
-                    ? m(msg("Exit", { $context: "File menu item, quits the app" }))
+                    ? m(msg({ context: "File menu item, quits the app" })`Exit`)
                     : m(msg("Quit")),
               },
         ],
       },
       {
-        label: m(msg("Edit", { $context: "menu bar title" })),
+        label: m(msg({ context: "menu bar title" })`Edit`),
         submenu: [
-          { role: "undo", label: m(msg("Undo", { $context: "Edit menu item" })) },
-          { role: "redo", label: m(msg("Redo", { $context: "Edit menu item" })) },
+          { role: "undo", label: m(msg({ context: "Edit menu item" })`Undo`) },
+          { role: "redo", label: m(msg({ context: "Edit menu item" })`Redo`) },
           { type: "separator" },
-          { role: "cut", label: m(msg("Cut", { $context: "Edit menu item" })) },
-          { role: "copy", label: m(msg("Copy", { $context: "Edit menu item" })) },
-          { role: "paste", label: m(msg("Paste", { $context: "Edit menu item" })) },
+          { role: "cut", label: m(msg({ context: "Edit menu item" })`Cut`) },
+          { role: "copy", label: m(msg({ context: "Edit menu item" })`Copy`) },
+          { role: "paste", label: m(msg({ context: "Edit menu item" })`Paste`) },
           {
             label: m(msg("Paste as Text")),
             accelerator: "CmdOrCtrl+Shift+V",
             click: pasteAsTextClick,
           },
-          { role: "delete", label: m(msg("Delete", { $context: "Edit menu item" })) },
+          { role: "delete", label: m(msg({ context: "Edit menu item" })`Delete`) },
           { type: "separator" },
-          { role: "selectAll", label: m(msg("Select All", { $context: "Edit menu item" })) },
+          { role: "selectAll", label: m(msg({ context: "Edit menu item" })`Select All`) },
           ...(environment.platform === "darwin"
             ? [
                 { type: "separator" as const },
                 {
-                  label: m(msg("Speech", { $context: "menu, text-to-speech" })),
+                  label: m(msg({ context: "menu, text-to-speech" })`Speech`),
                   submenu: [
                     { role: "startSpeaking" as const, label: m(msg("Start Speaking")) },
                     { role: "stopSpeaking" as const, label: m(msg("Stop Speaking")) },
@@ -210,7 +231,7 @@ export const make = Effect.gen(function* () {
         ],
       },
       {
-        label: m(msg("View", { $context: "menu bar title" })),
+        label: m(msg({ context: "menu bar title" })`View`),
         submenu: [
           /* Native reload/DevTools/zoom roles target focused guests; these commands must target the app. */
           {
@@ -228,6 +249,24 @@ export const make = Effect.gen(function* () {
             accelerator: environment.platform === "darwin" ? "Alt+Command+I" : "Ctrl+Shift+I",
             click: mainContentsClick("toggleDevTools"),
           },
+          {
+            label: m(msg("Use Custom Frontend…")),
+            click: () => runMenuEffect("use-custom-frontend", chooseFrontend),
+          },
+          ...(source
+            ? [
+                { label: source.replaceAll("&", "&&"), enabled: false },
+                ...(!active
+                  ? [{ label: m(msg("Saved frontend unavailable")), enabled: false }]
+                  : []),
+                {
+                  label: environment.isDevelopment
+                    ? m(msg("Restore Default Frontend"))
+                    : m(msg("Restore Bundled Frontend")),
+                  click: () => runMenuEffect("restore-frontend", frontend.restore),
+                },
+              ]
+            : []),
           { type: "separator" },
           { label: m(msg("Actual Size")), accelerator: "CmdOrCtrl+0", click: zoomClick("reset") },
           { label: m(msg("Zoom In")), accelerator: "CmdOrCtrl+=", click: zoomClick("in") },
@@ -274,15 +313,22 @@ export const make = Effect.gen(function* () {
       {
         // Electron's default Window submenu adds a Ctrl+W close role off macOS.
         role: "windowMenu",
-        label: m(msg("Window", { $context: "menu bar title" })),
+        label: m(msg({ context: "menu bar title" })`Window`),
         submenu: [
-          { role: "minimize", label: m(msg("Minimize", { $context: "Window menu item" })) },
-          {
-            role: "zoom",
-            label: m(msg("Zoom", { $context: "Window menu item, resizes the window" })),
-          },
+          // The minimize role registers Ctrl+M off macOS, taking it from user keybindings.
+          environment.platform === "darwin"
+            ? { role: "minimize", label: m(msg({ context: "Window menu item" })`Minimize`) }
+            : {
+                label: m(msg({ context: "Window menu item" })`Minimize`),
+                click: (_item, window) => window?.minimize(),
+              },
+          // Electron's zoom role does nothing off macOS.
           ...(environment.platform === "darwin"
             ? [
+                {
+                  role: "zoom" as const,
+                  label: m(msg({ context: "Window menu item, resizes the window" })`Zoom`),
+                },
                 { type: "separator" as const },
                 { role: "front" as const, label: m(msg("Bring All to Front")) },
               ]
@@ -305,6 +351,7 @@ export const make = Effect.gen(function* () {
     }
   });
 
+  yield* frontend.onChange(() => runFork(configure));
   let rebuildsOnLocaleChange = false;
   return DesktopApplicationMenu.of({
     configure: applySavedLanguage.pipe(

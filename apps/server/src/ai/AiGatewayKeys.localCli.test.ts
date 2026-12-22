@@ -3,7 +3,7 @@
  * the session doors (WS `aiGatewayKeys.*`), on a real port over the fake CLIProxyAPI with Ada
  * (Admin), Grace (Member) and Linus (Guest) of Acme and Gus of Globex.
  */
-// @effect-diagnostics nodeBuiltinImport:off - the SHA-256 the Hub keeps, computed here to compare.
+// oxlint-disable effecttsgo/node-builtin-import -- the SHA-256 the Hub keeps, computed here to compare.
 import * as NodeCrypto from "node:crypto";
 
 import { assert, it } from "@effect/vitest";

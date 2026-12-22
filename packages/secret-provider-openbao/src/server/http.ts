@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- a TLS agent per CA and client cert needs node:https.
+// oxlint-disable effecttsgo/node-builtin-import -- a TLS agent per CA and client cert needs node:https.
 /**
  * OpenBao's HTTP API, answered by status only: a body can echo what the server holds, so only
  * its parsed JSON of a 2xx leaves this module. A redirect is followed once and only to the same

@@ -34,11 +34,11 @@ export const maskingCheckoutReads = <S extends object>(
         : (...args: ReadonlyArray<unknown>) => {
             const answer = (method as (...args: ReadonlyArray<unknown>) => unknown)(...args);
             if (!Effect.isEffect(answer)) return answer;
-            // @effect-diagnostics-next-line anyUnknownInErrorContext:off -- any method's own answer.
+            // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- any method's own answer.
             return (answer as Effect.Effect<unknown, unknown, unknown>).pipe(
-              Effect.flatMap((value) => Effect.map(viewer, (found) => found.answer(value))),
+              Effect.zipWith(viewer, (value, found) => found.answer(value)),
               Effect.catch((error: unknown) =>
-                // @effect-diagnostics-next-line anyUnknownInErrorContext:off -- its own error.
+                // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- its own error.
                 Effect.flatMap(viewer, (found) => Effect.fail(found.failure(error))),
               ),
             );

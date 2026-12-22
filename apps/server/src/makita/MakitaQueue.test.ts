@@ -1,4 +1,3 @@
-// @effect-diagnostics globalJsonInEffect:off - the audit rows as stored.
 /**
  * Makita ticket 22: a configuration has at most N tasks at work; more triggers wait in line, in
  * arrival order, and start as tasks end. Waking a live task never waits. The Owner's Hub-wide

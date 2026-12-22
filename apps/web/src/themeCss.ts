@@ -140,6 +140,26 @@ export function checkThemeCss(css: string): ThemeCssCheck {
 // ── The one element.
 
 let shownCss: string | null = null;
+let appliedCss = "";
+const themeCssListeners = new Set<() => void>();
+
+function setAppliedCss(css: string): void {
+  if (css === appliedCss) return;
+  appliedCss = css;
+  for (const listener of themeCssListeners) listener();
+}
+
+/** The checked rules now on the page, and a way to hear when they change, for thread pop-outs. */
+export function readAppliedThemeCss(): string {
+  return appliedCss;
+}
+
+export function subscribeThemeCss(listener: () => void): () => void {
+  themeCssListeners.add(listener);
+  return () => {
+    themeCssListeners.delete(listener);
+  };
+}
 
 /** Shows `css` as the page's custom theme CSS, or removes it (null). Refused CSS removes it. */
 export function showThemeCss(css: string | null): void {
@@ -149,6 +169,7 @@ export function showThemeCss(css: string | null): void {
   if (next === null) {
     existing?.remove();
     shownCss = null;
+    setAppliedCss("");
     return;
   }
   if (next === shownCss && existing !== null) return;
@@ -156,6 +177,7 @@ export function showThemeCss(css: string | null): void {
   if (!checked.ok) {
     existing?.remove();
     shownCss = null;
+    setAppliedCss("");
     return;
   }
   const element = existing instanceof HTMLStyleElement ? existing : document.createElement("style");
@@ -167,6 +189,7 @@ export function showThemeCss(css: string | null): void {
     document.head.append(element);
   }
   shownCss = next;
+  setAppliedCss(checked.css);
 }
 
 // ── The viewer: whose CSS this page may show.

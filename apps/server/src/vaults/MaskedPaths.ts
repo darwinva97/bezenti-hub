@@ -88,6 +88,21 @@ export const WS_DOOR_RULES: Record<string, DoorRule> = {
   "scheduledTasks.delete": none("schedules and the webhooks that start them"),
   "scheduledTasks.runNow": none("schedules and the webhooks that start them"),
   "scheduledTasks.rotateWebhookToken": none("schedules and the webhooks that start them"),
+  "secrets.storePasted": none("the path of the file that holds what the Owner pasted"),
+  "threads.moveWorkspace": none("ids, a folder and a status"),
+  "mcpGateway.servers": none("the Owner's configured MCP servers: names, tools and states"),
+  "mcpGateway.serverIcons": none("the Owner's configured MCP servers' icons"),
+  "mcpGateway.signIn.start": none("the Owner's sign-in to an MCP server: its address"),
+  "mcpGateway.signIn.complete": none("the Owner's sign-in to an MCP server: its state"),
+  "mcpGateway.signOut": none("the Owner's sign-in to an MCP server: its state"),
+  "tools.list": none("tool, Skill and MCP server names, descriptions and states"),
+  "tools.agentMcpServers": none("the MCP servers of the Owner's own agents: names and states"),
+  "homeWidgets.subscribe": {
+    unmasked: "the Owner's alone: pages the Owner's own agents wrote for the Owner's Home",
+  },
+  "homeWidgets.applyEdits": none("nothing"),
+  "homeWidgets.delete": none("nothing"),
+  subscribeHtmlPreviewTheme: none("which preview document a viewer's page rendered"),
   "secrets.answerRequest": none("an answer a User types"),
   "secrets.vaultTargets": none("Vault names the answering User may save in"),
   "vaults.groups.list": none("Vault and secret names, and Variables' values; never a Secret's"),
@@ -167,6 +182,7 @@ export const WS_DOOR_RULES: Record<string, DoorRule> = {
   "pullRequests.linkedThreads": HISTORY,
   "pullRequests.detail": masked("vaults/maskPullRequests.ts"),
   "pullRequests.preview": masked("vaults/maskPullRequests.ts"),
+  "pullRequests.artifacts": masked("vaults/maskPullRequests.ts"),
   "pullRequests.checks": masked("vaults/maskPullRequests.ts"),
   "pullRequests.activity": masked("vaults/maskPullRequests.ts"),
   "pullRequests.reviewGuide": masked("vaults/maskPullRequests.ts"),
@@ -194,6 +210,7 @@ export const WS_DOOR_RULES: Record<string, DoorRule> = {
   "pullRequests.setLabels": none("nothing"),
   "sourceControl.lookupRepository": none("repositories and sign-ins"),
   "sourceControl.cloneRepository": none("repositories and sign-ins"),
+  "sourceControl.publishHost": none("repositories and sign-ins"),
   "sourceControl.publishRepository": none("repositories and sign-ins"),
   "sourceControl.signInStart": none("repositories and sign-ins"),
   "sourceControl.signInWait": none("repositories and sign-ins"),
@@ -378,6 +395,7 @@ export const WS_DOOR_RULES: Record<string, DoorRule> = {
   "orchestration.subscribeCommandOutput": masked("vaults/heldText.ts"),
   // Upstream v0.1.11+. Issues: the tracker's text, masked as pull requests' are (IssueService).
   "issues.list": masked("vaults/maskIssues.ts"),
+  "issues.summaries": masked("vaults/maskIssues.ts"),
   "issues.detail": masked("vaults/maskIssues.ts"),
   "issues.comments": masked("vaults/maskIssues.ts"),
   "issues.templates": masked("vaults/maskIssues.ts"),
@@ -442,6 +460,29 @@ export const HTTP_DOOR_RULES: Record<string, DoorRule> = {
   "voice.transcribe": none("the text of what the User said"),
   "voice.transcribeCloud": none("the text of what the User said"),
   "voice.postProcess": none("the text of what the User said"),
+  "preview.open": none("a preview's id and address"),
+  "voice.synthesisModels": none("voice output settings and speech models"),
+  "voice.prepareSynthesisModel": none("voice output settings and speech models"),
+  "voice.downloadSynthesisModel": none("voice output settings and speech models"),
+  "voice.cancelSynthesisModel": none("voice output settings and speech models"),
+  "voice.linkSynthesisModels": none("voice output settings and speech models"),
+  "voice.removeSynthesisModel": none("voice output settings and speech models"),
+  "voice.unloadModel": none("voice output settings and speech models"),
+  "voice.startSynthesis": none("speech of the text the caller sent"),
+  "voice.synthesisTimings": none("when each word of the caller's own text is spoken"),
+  "voice.speakMath": none("the words for a formula the caller sent"),
+  "voice.startOpenRouterSignIn": none(
+    "the Owner's OpenRouter sign-in: addresses and state, never the key",
+  ),
+  "voice.finishOpenRouterSignIn": none(
+    "the Owner's OpenRouter sign-in: addresses and state, never the key",
+  ),
+  "voice.openRouterSignInStatus": none(
+    "the Owner's OpenRouter sign-in: addresses and state, never the key",
+  ),
+  "voice.openRouterCallback": none(
+    "the Owner's OpenRouter sign-in: addresses and state, never the key",
+  ),
   "auth.session": none("sessions and sign-in"),
   "auth.browserSession": none("sessions and sign-in"),
   "auth.token": none("sessions and sign-in"),
@@ -568,7 +609,14 @@ export const RAW_DOOR_RULES: Record<string, DoorRule> = {
   "device/DeviceHubProxy.ts: * `${DeviceService.DEVICE_HUB_ROUTE_PREFIX}/*`":
     none("device simulators"),
   'environments/JoinedHub.ts: GET "/health"': none("health"),
+  "speech/synthesisStreams.ts: GET SPEECH_SYNTHESIS_AUDIO_PATH": none(
+    "speech of the text the caller sent",
+  ),
   "speech/stream.ts: GET SPEECH_STREAM_PATH": none("the text of what the User said"),
+  "mcp/McpGatewayHttp.ts: * `${McpGateway.MCP_GATEWAY_PATH_PREFIX}*`": {
+    unmasked:
+      "what an Owner's Thread sends a configured MCP server and gets back; what the agent repeats is an event (masked)",
+  },
   "environments/connectRoute.ts: GET ENVIRONMENT_CONNECT_PATH": {
     history: "the executor wire: each operation is in EXECUTOR_OPERATIONS",
   },
@@ -659,6 +707,7 @@ export const MCP_DOOR_RULES: Record<string, DoorRule> = {
       "the Owner's alone, off by default: workflow runs, their questions and agent steps' returns as the run stored them",
   },
   send_to_user: none("the calling agent's own work; what it says next is an event (masked)"),
+  tool_call: { history: "the tool it runs: each is in MCP_DOOR_RULES" },
   tool_search: none("tool names and descriptions"),
   delegate_task: none("the calling agent's own work; what it says next is an event (masked)"),
   delete_scheduled_task: none(
@@ -757,6 +806,15 @@ export const MCP_DOOR_RULES: Record<string, DoorRule> = {
   t3_project_update: none("the calling agent's own work; what it says next is an event (masked)"),
   t3_queue: none("the calling agent's own work; what it says next is an event (masked)"),
   t3_thread_configure: none("the calling agent's own work; what it says next is an event (masked)"),
+  t3_mcp_servers_read: none("the Owner's configured MCP servers: names, transports and states"),
+  t3_mcp_server_update: none("the Owner's configured MCP servers: names, transports and states"),
+  t3_widget_delete: none("which widget is gone"),
+  t3_widget_list: {
+    unmasked: "the Owner's alone: pages the Owner's own agents wrote for the Owner's Home",
+  },
+  t3_widget_set: none("whether the widget was kept"),
+  t3_thread_force_stop: none("whether the Thread stopped"),
+  t3_thread_group: none("the group's id, name and Threads"),
   t3_thread_interrupt: none("the calling agent's own work; what it says next is an event (masked)"),
   t3_thread_launch: none("the calling agent's own work; what it says next is an event (masked)"),
   t3_thread_list: HISTORY,
@@ -812,6 +870,9 @@ export const EXECUTOR_OPERATIONS: Record<RemoteOperation | RemoteStreamOperation
   "textGeneration.threadTitle": HISTORY,
   "checkpoint.isGitRepository": none("a boolean"),
   "checkpoint.hasRef": none("a boolean"),
+  "checkpoint.prepare": none("nothing"),
+  "checkpoint.copyRef": none("a boolean"),
+  "checkpoint.copyRefIfUnchanged": none("a boolean"),
   "checkpoint.capture": none("refs and file paths"),
   "checkpoint.restore": none("nothing"),
   "checkpoint.diff": masked("checkpointing/CheckpointDiffQuery.ts"),
@@ -860,7 +921,6 @@ export const EXECUTOR_OPERATIONS: Record<RemoteOperation | RemoteStreamOperation
 
 /** Who writes the Hub's Thread tables, and why it stores no unmasked process text. */
 export const ORCHESTRATION_TABLE_WRITERS: Record<string, string> = {
-  "orchestration-v2/EventSink.ts": "masks every event, effect and rejected command it writes",
   "orchestration-v2/ProjectionStore.ts": "projects the events EventSink wrote (masked)",
   "orchestration-v2/messageSearchIndex.ts": "indexes projected messages (masked)",
   "orchestration-v2/ProjectionMaintenance.ts": "rebuilds projections from stored events (masked)",

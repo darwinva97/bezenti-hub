@@ -5,9 +5,11 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  SpaceId,
   ThreadId,
   UserId,
 } from "@t3tools/contracts";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -16,12 +18,12 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 
 import * as CommandActor from "../auth/CommandActor.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import { CodexProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as EffectOutbox from "../orchestration-v2/EffectOutbox.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
-import * as ProviderReplayHarness from "../orchestration-v2/testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 
 // Thread commands are decided by the orchestrator and committed by the event sink; their entry
 // commits in the same transaction as the events.
@@ -30,14 +32,14 @@ const instanceId = ProviderInstanceId.make("codex");
 const adapter = {
   instanceId,
   driver: ProviderDriverKind.make("codex"),
-  getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+  getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: () => Effect.die("No provider process needed"),
-} as ProviderAdapter.ProviderAdapterV2["Service"];
+} as ProviderAdapter.ProviderAdapter["Service"];
 const layerDatabase = SqlitePersistence.layerMemory;
 const layerTest = Layer.mergeAll(
   layerDatabase,
-  ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
+  ProjectionStore.layer.pipe(Layer.provide(layerDatabase), Layer.provide(NodeCrypto.layerDigest)),
   EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
   ProviderReplayHarness.layerWithRegistry(
     { name: "audited-thread-commands" },
@@ -47,6 +49,37 @@ const layerTest = Layer.mergeAll(
 );
 
 const grace = UserId.make("user:grace");
+
+/** The Installation's Owner, and Grace, an Admin of Acme. */
+const seedPeople = Effect.fn("AuditedThreadCommands.test.seedPeople")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    INSERT INTO users (user_id, display_name, is_owner, created_at) VALUES
+      ('user:owner', 'Ada', 1, '2026-01-01T00:00:00.000Z'),
+      (${grace}, 'Grace', 0, '2026-01-01T00:00:00.000Z')
+  `;
+  yield* sql`
+    INSERT INTO spaces (space_id, kind, name, created_at)
+    VALUES ('acme', 'organization', 'Acme', '2026-01-01T00:00:00.000Z')
+  `;
+  yield* sql`
+    INSERT INTO space_memberships (space_id, user_id, role, created_at)
+    VALUES ('acme', ${grace}, 'admin', '2026-01-01T00:00:00.000Z')
+  `;
+  // An Admin acts as a Member until they have a second factor.
+  yield* sql`
+    INSERT INTO user_totp (user_id, secret_ciphertext, enrolled_at, last_used_step)
+    VALUES (${grace}, 'sealed', '2026-01-01T00:00:00.000Z', 0)
+  `;
+});
+
+/** An Admin deletes only archived Threads. The server archives here, so no User is recorded. */
+const archive = (orchestrator: Orchestrator.OrchestratorV2["Service"], id: string) =>
+  orchestrator.dispatch({
+    type: "thread.archive",
+    commandId: CommandId.make(`archive-${id}`),
+    threadId: ThreadId.make(id),
+  });
 
 const entries = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -79,9 +112,12 @@ it.effect("a guest link and a permanent delete each record one entry as the acti
         worktreePath: null,
         createdBy: "user",
         creationSource: "web",
+        spaceId: SpaceId.make("acme"),
+        ownerUserId: grace,
       });
     yield* create("thread:shared", "Review me");
     yield* create("thread:draft", "Draft");
+    yield* seedPeople();
     const open = orchestrator.dispatch({
       type: "thread.guest-share.open",
       commandId: CommandId.make("open-share"),
@@ -96,6 +132,7 @@ it.effect("a guest link and a permanent delete each record one entry as the acti
       threadId: ThreadId.make("thread:shared"),
     });
     yield* open.pipe(CommandActor.actAs(grace));
+    yield* archive(orchestrator, "thread:shared");
     yield* remove.pipe(CommandActor.actAs(grace));
     // A replayed command commits nothing new and records nothing new.
     yield* remove.pipe(CommandActor.actAs(grace));
@@ -146,6 +183,7 @@ it.effect(
           worktreePath: null,
           createdBy: "user",
           creationSource: "web",
+          ...(id === "by-agent" ? { spaceId: SpaceId.make("acme"), ownerUserId: grace } : {}),
         });
       const remove = (id: string) =>
         orchestrator.dispatch({
@@ -156,10 +194,8 @@ it.effect(
       for (const id of ["by-agent", "by-old-agent", "before-owner", "no-user"]) yield* create(id);
       // Before an Owner exists a session names nobody, and the server is recorded.
       yield* remove("before-owner").pipe(CommandActor.actAs(undefined));
-      yield* sql`
-      INSERT INTO users (user_id, display_name, is_owner, created_at)
-      VALUES ('user:owner', 'Ada', 1, '2026-01-01T00:00:00.000Z')
-    `;
+      yield* seedPeople();
+      yield* archive(orchestrator, "by-agent");
       yield* remove("by-agent").pipe(
         CommandActor.actAsResolved({ _tag: "User", userId: grace, via: "agent" }),
       );

@@ -69,12 +69,21 @@ export type ConnectionBlockedReason = typeof ConnectionBlockedReason.Type;
 export const ConnectionHop = Schema.Literals(["device", "server"]);
 export type ConnectionHop = typeof ConnectionHop.Type;
 
+/** Why the host refused this device's sign-in, when it said so. */
+export const ConnectionFailureCause = Schema.Literals([
+  "session_expired",
+  "session_revoked",
+  "missing_credential",
+]);
+export type ConnectionFailureCause = typeof ConnectionFailureCause.Type;
+
 /**
  * Where a failure happened, when the code that saw it knows. See
  * `presentConnectionDiagnosis`.
  */
 const ConnectionFailureFields = {
   hop: Schema.optionalKey(ConnectionHop),
+  failureCause: Schema.optionalKey(ConnectionFailureCause),
 };
 
 export class ConnectionTransientError extends Schema.TaggedError<ConnectionTransientError>()(
@@ -146,6 +155,11 @@ export interface SupervisorConnectionState {
   readonly retryAt: number | null;
   /** While connected: saved routes whose host refused this device's credential on the way. */
   readonly refusedRouteIds: ReadonlyArray<string>;
+  /**
+   * Counts returns of the app from the background after which the live socket answered its
+   * probe, so it had delivered every earlier update. Missing until the first.
+   */
+  readonly confirmedResumes?: number;
 }
 
 export const NO_REFUSED_ROUTES: ReadonlyArray<string> = Object.freeze([]);

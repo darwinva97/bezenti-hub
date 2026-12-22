@@ -142,8 +142,13 @@ export function previewThemeProposal(
   if (!themeProposalCardMounted(itemId)) return { ok: false, message: "This card is not shown." };
   const checked = cssForProposal(proposal, css);
   if (!checked.ok) return checked;
-  applyThemeColorPreview(themeProposalDefinition(proposal).colors, proposal.appearance);
-  showThemeCss(checked.css);
+  const definition = themeProposalDefinition(proposal);
+  applyThemeColorPreview(
+    definition.colors,
+    proposal.appearance,
+    definition.syntax,
+    checked.css ?? undefined,
+  );
   updateState({ previewing: itemId });
   return { ok: true };
 }

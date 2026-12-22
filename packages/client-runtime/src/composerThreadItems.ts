@@ -6,13 +6,46 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { foldSearchQuery, rankSearchItems, scoreThreadSearch } from "@t3tools/shared/paletteSearch";
+import { fileBasename } from "@t3tools/shared/path";
 
-import type { EnvironmentThreadShell } from "./state/models.ts";
-import { threadSearchSubject, type ThreadSearchShell } from "./state/threadSearch.ts";
-import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import type { EnvironmentProject, EnvironmentThreadShell } from "./state/models.ts";
+import type { ThreadOpenLedger, ThreadSearchShell } from "./state/threadSearch.ts";
+import { mSource, msg } from "gt-i18n";
+import type { M } from "gt-i18n";
 
 const COMPOSER_THREAD_RESULT_LIMIT = 5;
+
+export type ComposerProjectCandidate = Pick<
+  EnvironmentProject,
+  "id" | "environmentId" | "title" | "workspaceRoot" | "archivedAt" | "isScratch"
+>;
+
+export function matchComposerProjectItems(input: {
+  projects: ReadonlyArray<ComposerProjectCandidate>;
+  environmentId: EnvironmentId;
+  query: string;
+}) {
+  const query = foldSearchQuery(input.query);
+  if (query.length === 0) return [];
+  return input.projects
+    .filter(
+      (project) =>
+        project.environmentId === input.environmentId &&
+        !project.archivedAt &&
+        !project.isScratch &&
+        // Match the project's own folder; its parent folders are shared with every other project.
+        (foldSearchQuery(project.title).includes(query) ||
+          foldSearchQuery(fileBasename(project.workspaceRoot)).includes(query)),
+    )
+    .slice(0, 5)
+    .map((project) => ({
+      id: `project:${project.environmentId}:${project.id}`,
+      type: "path" as const,
+      path: project.workspaceRoot,
+      label: project.title,
+      description: project.workspaceRoot,
+    }));
+}
 
 export type ComposerThreadCandidate = ThreadSearchShell &
   Pick<EnvironmentThreadShell, "archivedAt" | "lineage">;
@@ -38,8 +71,10 @@ export function matchComposerThreadItems(
     query: string;
     /** Recency is measured against this time. */
     now: number;
+    /** This client's own opens, which rank like the palette's. */
+    threadOpens: ThreadOpenLedger;
   },
-  resolve: MFunctionType = mFallback,
+  resolve: M = mSource,
 ): ComposerThreadItem[] {
   const query = foldSearchQuery(input.query);
   if (query.length === 0) return [];
@@ -57,7 +92,7 @@ export function matchComposerThreadItems(
       (isListedThreadLineage(shell.lineage) || isOwnSideChat(shell)),
   );
   return rankSearchItems(candidates, (shell, options) =>
-    scoreThreadSearch(query, threadSearchSubject(shell, null), input.now, {
+    scoreThreadSearch(query, input.threadOpens.subject(shell, null), input.now, {
       ...options,
       picks: false,
     }),
@@ -70,7 +105,7 @@ export function matchComposerThreadItems(
       label: shell.title,
       description: isOwnSideChat(shell)
         ? resolve(msg("Side chat"))
-        : resolve(msg("Thread", { $context: "noun, search result type" })),
+        : resolve(msg({ context: "noun, search result type" })`Thread`),
     }));
 }
 

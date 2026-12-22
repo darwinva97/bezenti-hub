@@ -17,6 +17,7 @@ on:
     branches: [main]
     paths:
       - apps/mobile/**
+      - native/libghostty-vt/**
       - packages/client-runtime/**
       - packages/contracts/**
       - packages/shared/**

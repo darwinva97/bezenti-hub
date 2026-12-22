@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- statfs has no Effect FileSystem equivalent.
+// oxlint-disable effecttsgo/node-builtin-import -- statfs has no Effect FileSystem equivalent.
 /**
  * Joined mode: a server that `t3 join` attached to a Hub. It serves no clients, sign-in or user
  * WebSocket; it keeps one outbound socket to the Hub and answers `/health` on loopback, which

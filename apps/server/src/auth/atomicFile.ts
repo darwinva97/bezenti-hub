@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - temporary names come from node:crypto.
+// oxlint-disable effecttsgo/node-builtin-import -- temporary names come from node:crypto.
 /**
  * Owner-only secret files written so a reader or a crash sees the old bytes or the new ones, never
  * a mix: a `wx` temp file, fsync, rename (replace) or link (create only), fsync of the folder. The

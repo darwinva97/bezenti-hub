@@ -3,9 +3,10 @@
  * its agent alive or dead, comes back with changes made by hand for a Thread that moved away, or
  * is removed.
  */
-// @effect-diagnostics nodeBuiltinImport:off -- edits a machine's files by hand, as a User would.
+// oxlint-disable effecttsgo/node-builtin-import -- edits a machine's files by hand, as a User would.
 import * as NodeFSP from "node:fs/promises";
 
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
@@ -40,26 +41,26 @@ import * as CommandActor from "../auth/CommandActor.ts";
 import * as HubRepository from "../checkpointing/HubRepository.ts";
 import * as EnvironmentExecutor from "../environment/EnvironmentExecutor.ts";
 import * as RemoteEnvironments from "../environment/RemoteEnvironments.ts";
-import { ClaudeProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import {
   ClaudeOrchestratorReplayHarness,
   makeClaudeRestartReplayHarness,
-} from "../orchestration-v2/Adapters/ClaudeAdapterV2.testkit.ts";
+} from "../orchestration-v2/Adapters/ClaudeAdapter.testkit.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ProviderSessionManager from "../orchestration-v2/ProviderSessionManager.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
-import { materializeFixtureInput } from "../orchestration-v2/testkit/fixtures/shared.ts";
+import { materializeFixtureInput } from "../../testkit/fixtures/shared.ts";
 import {
   runOrchestratorV2Scenario,
   type OrchestratorV2ScenarioStep,
-} from "../orchestration-v2/testkit/OrchestratorScenario.ts";
+} from "../../testkit/OrchestratorScenario.ts";
 import {
   findReplayFixture,
   readReplayFixtureTranscript,
-} from "../orchestration-v2/testkit/ProviderReplayFixtures.ts";
-import { materializeReplayTranscriptRuntimeInstructions } from "../orchestration-v2/testkit/ReplayRuntimeInstructions.ts";
+} from "../../testkit/ProviderReplayFixtures.ts";
+import { materializeReplayTranscriptRuntimeInstructions } from "../../testkit/ReplayRuntimeInstructions.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as EnvironmentRegistry from "./EnvironmentRegistry.ts";
 import {
@@ -128,7 +129,7 @@ const loadFixture = Effect.fn(function* (
         : fixture.buildInput(),
     driver: CLAUDE,
     modelSelection: variant.modelSelection,
-  }).pipe(Effect.provide(IdAllocator.layer));
+  }).pipe(Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom))));
   const replayGate = makeProviderReplayGate([]);
   const adapters: Adapters = ClaudeOrchestratorReplayHarness.makeProviderAdapterRegistryLayer(
     transcript,
@@ -142,8 +143,8 @@ type LoadedFixture = Effect.Success<ReturnType<typeof loadFixture>>;
 const wrappingSessions = (
   adapters: Adapters,
   wrap: (
-    runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime,
-  ) => ProviderAdapter.ProviderAdapterV2SessionRuntime,
+    runtime: ProviderAdapter.ProviderAdapterSessionRuntime,
+  ) => ProviderAdapter.ProviderAdapterSessionRuntime,
 ): Adapters =>
   Layer.effect(
     ProviderAdapterRegistry.ProviderAdapterRegistryV2,
@@ -153,7 +154,7 @@ const wrappingSessions = (
         registry.get(instanceId).pipe(
           Effect.map((adapter) => ({
             ...adapter,
-            openSession: (open: ProviderAdapter.ProviderAdapterV2OpenSessionInput) =>
+            openSession: (open: ProviderAdapter.ProviderAdapterOpenSessionInput) =>
               adapter.openSession(open).pipe(Effect.map(wrap)),
           })),
         ),
@@ -201,7 +202,7 @@ const notingSessionEnd = (adapters: Adapters, ended: Deferred.Deferred<void>): A
         registry.get(instanceId).pipe(
           Effect.map((adapter) => ({
             ...adapter,
-            openSession: (open: ProviderAdapter.ProviderAdapterV2OpenSessionInput) =>
+            openSession: (open: ProviderAdapter.ProviderAdapterOpenSessionInput) =>
               adapter
                 .openSession(open)
                 .pipe(
@@ -220,7 +221,7 @@ const notingSessionEnd = (adapters: Adapters, ended: Deferred.Deferred<void>): A
 const editingTurns = (adapters: Adapters, file: string, content: string) =>
   wrappingSessions(adapters, (runtime) => ({
     ...runtime,
-    startTurn: (turn: ProviderAdapter.ProviderAdapterV2TurnInput) =>
+    startTurn: (turn: ProviderAdapter.ProviderAdapterTurnInput) =>
       Effect.promise(() =>
         NodeFSP.writeFile(
           `${turn.runtimePolicy.cwd}/${file}`,
@@ -235,7 +236,7 @@ const idleAdapters = (instanceId: ProviderInstanceId): Adapters =>
     {
       instanceId,
       driver: CLAUDE,
-      getCapabilities: () => Effect.succeed(ClaudeProviderCapabilitiesV2),
+      getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
       planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
       openSession: () => Effect.die("no turns run here"),
     },
@@ -498,7 +499,7 @@ describe("Hub con Environments: disconnections", () => {
   it.live("a network cut mid-turn pauses it; nothing is lost or duplicated when it resumes", () =>
     Effect.gen(function* () {
       const loaded = yield* loadFixture("simple");
-      const hold = yield* holdingEvents(loaded.adapters, 2);
+      const hold = yield* holdingEvents(loaded.adapters, 3);
       const hub = yield* makeHub();
       const laptop = yield* hub.join({ name: "Laptop", adapters: hold.layer });
       const replay = yield* replayOn(hub, laptop, loaded).pipe(Effect.forkScoped);
@@ -551,7 +552,7 @@ describe("Hub con Environments: disconnections", () => {
     () =>
       Effect.gen(function* () {
         const loaded = yield* loadFixture("simple");
-        const hold = yield* holdingEvents(loaded.adapters, 2);
+        const hold = yield* holdingEvents(loaded.adapters, 3);
         const hub = yield* makeHub();
         const owner = yield* ownerIdOf(hub);
         const laptop = yield* hub.join({ name: "Laptop", adapters: hold.layer });
@@ -615,7 +616,7 @@ describe("Hub con Environments: disconnections", () => {
   it.live("a removed Environment's Thread keeps its history, needs an environment, and moves", () =>
     Effect.gen(function* () {
       const loaded = yield* loadFixture("simple");
-      const hold = yield* holdingEvents(loaded.adapters, 2);
+      const hold = yield* holdingEvents(loaded.adapters, 3);
       const hub = yield* makeHub();
       const owner = yield* ownerIdOf(hub);
       const laptop = yield* hub.join({ name: "Laptop", adapters: hold.layer });
@@ -670,7 +671,7 @@ describe("Hub con Environments: disconnections", () => {
     () =>
       Effect.gen(function* () {
         const loaded = yield* loadFixture("simple");
-        const hold = yield* holdingEvents(loaded.adapters, 2);
+        const hold = yield* holdingEvents(loaded.adapters, 3);
         const hub = yield* makeHub();
         const owner = yield* ownerIdOf(hub);
         const laptop = yield* hub.join({ name: "Laptop", adapters: hold.layer });
@@ -715,7 +716,7 @@ describe("Hub con Environments: disconnections", () => {
     () =>
       Effect.gen(function* () {
         const loaded = yield* loadFixture("simple");
-        const hold = yield* holdingEvents(loaded.adapters, 2);
+        const hold = yield* holdingEvents(loaded.adapters, 3);
         const hub = yield* makeHub();
         const owner = yield* ownerIdOf(hub);
         const laptop = yield* hub.join({ name: "Laptop", adapters: hold.layer });
@@ -747,7 +748,7 @@ describe("Hub con Environments: disconnections", () => {
   it.live("removing a machine the Hub lost track of still ends its Threads' turns", () =>
     Effect.gen(function* () {
       const loaded = yield* loadFixture("simple");
-      const hold = yield* holdingEvents(loaded.adapters, 2);
+      const hold = yield* holdingEvents(loaded.adapters, 3);
       const hub = yield* makeHub();
       const owner = yield* ownerIdOf(hub);
       const laptop = yield* hub.join({ name: "Laptop", adapters: hold.layer });

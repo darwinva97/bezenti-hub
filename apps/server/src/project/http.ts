@@ -31,6 +31,9 @@ import { mutateProjectWithClone } from "./ProjectMutation.ts";
 const failProjectMutation = Effect.fn("environment.projects.failMutation")(function* (
   cause: ProjectService.ProjectServiceError | ServerRuntimeStartup.ServerRuntimeStartupError,
 ) {
+  if (cause._tag === "ProjectNotEmptyError") {
+    return yield* failEnvironmentInvalidRequest("project_not_empty");
+  }
   // Stop its running Threads, then try again.
   if (cause._tag === "ProjectMoveBlockedError") {
     return yield* new EnvironmentHttpConflictError({ message: cause.message });
@@ -41,7 +44,6 @@ const failProjectMutation = Effect.fn("environment.projects.failMutation")(funct
   if (
     cause._tag === "ProjectNotFoundError" ||
     cause._tag === "ProjectConflictError" ||
-    cause._tag === "ProjectNotEmptyError" ||
     cause._tag === "ProjectInvalidError" ||
     cause._tag === "SpaceNotFoundError" ||
     // A hidden Project answers like a missing one.
@@ -88,7 +90,7 @@ export const layer = HttpApiBuilder.group(
       .handle(
         "snapshot",
         Effect.fn("environment.projects.snapshot")(function* (args) {
-          yield* annotateEnvironmentRequest(args.endpoint.name);
+          yield* annotateEnvironmentRequest(args.endpoint.identifier);
           yield* requireEnvironmentScope(AuthOrchestrationReadScope);
           const principal = yield* EnvironmentAuthenticatedPrincipal;
           const visibility = yield* spaceVisibility.ofSession(principal);
@@ -102,7 +104,7 @@ export const layer = HttpApiBuilder.group(
       .handle(
         "mutate",
         Effect.fn("environment.projects.mutate")(function* (args) {
-          yield* annotateEnvironmentRequest(args.endpoint.name);
+          yield* annotateEnvironmentRequest(args.endpoint.identifier);
           for (const scope of requiredScopesForProjectMutation(args.payload)) {
             yield* requireEnvironmentScope(scope);
           }

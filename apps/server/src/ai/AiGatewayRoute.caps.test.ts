@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetchInEffect:off globalTimers:off - a client on the real port over the fake CLIProxyAPI.
 /**
  * Grants ticket 03 at the AI gateway: a lent AI account's caps, per Grant, checked before each
  * request goes to it, in every shape. A Grant out of its cap fails over like an account out of

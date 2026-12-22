@@ -3,7 +3,7 @@
  * Owner's and leaves no copy in settings.json, the secret store, the database, the logs or an
  * answer; twice is once. A server without AI accounts in use (a desktop) keeps and saves its keys.
  */
-// @effect-diagnostics nodeBuiltinImport:off - the test runs the fake gateway and reads its files.
+// oxlint-disable effecttsgo/node-builtin-import -- the test runs the fake gateway and reads its files.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

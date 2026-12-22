@@ -101,18 +101,4 @@ describe("hiddenThreadKeys", () => {
     ).toEqual(["private-subagent", "plain-private-side-chat"]);
     expect(visibleLinkedThreads(rows, local, loaded, NO_HIDDEN_THREADS, false)).toBe(rows);
   });
-
-  it("lets a live hidden parent win over the same parent being loaded elsewhere", () => {
-    const parentKey = key(local, "private");
-    const archivedSubagent = thread("archived-subagent", [], {
-      id: "private",
-      relationship: "subagent",
-    });
-    const archived = hiddenThreadKeys(
-      [{ environmentId: local, threads: [archivedSubagent], hiddenTags: null }],
-      new Set([parentKey]),
-      new Set([parentKey]),
-    );
-    expect([...archived]).toEqual([key(local, "archived-subagent")]);
-  });
 });

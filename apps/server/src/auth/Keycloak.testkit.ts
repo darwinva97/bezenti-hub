@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- forged tokens (ticket 11) use Node's HMAC and keys.
+// oxlint-disable effecttsgo/node-builtin-import -- forged tokens (ticket 11) use Node's HMAC and keys.
 /**
  * A fake Keycloak realm in process (its `.test` issuer never resolves): `signIn` plays the person,
  * `serve` changes an answer, `refreshAs` and `logoutToken` serve ticket 07, and ticket 11's `forge`

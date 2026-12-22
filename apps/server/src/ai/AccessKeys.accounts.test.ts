@@ -1,4 +1,3 @@
-// @effect-diagnostics globalJsonInEffect:off - reads the audit's JSON detail.
 /**
  * Access-keys ticket 03: the AI accounts an access key reaches, all the Space's own (now and
  * later) or a list, evaluated on every request; on a real port over the fake CLIProxyAPI.

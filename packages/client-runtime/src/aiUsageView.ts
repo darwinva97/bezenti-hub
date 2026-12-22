@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off -- the Usage range is calendar days (UTC) computed from the clock the screen reads.
+// oxlint-disable effecttsgo/global-date -- the Usage range is calendar days (UTC) computed from the clock the screen reads.
 import {
   addAiUsageTotals,
   AI_USAGE_NO_TOTALS,

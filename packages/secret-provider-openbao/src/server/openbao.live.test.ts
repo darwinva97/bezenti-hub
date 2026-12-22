@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off -- drives a real `bao server -dev`.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch -- drives a real `bao server -dev`.
 /**
  * Against a real OpenBao: skipped unless T3CODE_TEST_LIVE_OPENBAO=1 and `bao` is on the PATH.
  * Starts `bao server -dev` on a free loopback port, sets up KV v1/v2 and AppRole through its

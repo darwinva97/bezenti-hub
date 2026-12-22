@@ -19,6 +19,9 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 
 import { resolveCliUser } from "../cli/userFlag.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
+import * as McpSignIn from "../mcpApps/McpSignIn.ts";
+import * as HomeWidgets from "../homeWidgets.ts";
+import * as HostResources from "../resourceTelemetry/HostResources.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
 import { visibleShells } from "../mcp/mcpVisibility.ts";
@@ -26,12 +29,19 @@ import * as ProjectHandlers from "../mcp/toolkits/project/handlers.ts";
 import { ProjectToolkit } from "../mcp/toolkits/project/tools.ts";
 import * as EnvironmentHandlers from "../mcp/toolkits/environment/handlers.ts";
 import { EnvironmentToolkit } from "../mcp/toolkits/environment/tools.ts";
+import * as HomeWidgetHandlers from "../mcp/toolkits/homeWidgets/handlers.ts";
+import { HomeWidgetToolkit } from "../mcp/toolkits/homeWidgets/tools.ts";
+import * as OrchestratorMcpService from "../mcp/OrchestratorMcpService.ts";
+import * as ThreadMetadataMcpService from "../mcp/ThreadMetadataMcpService.ts";
+import * as OrchestratorHandlers from "../mcp/toolkits/orchestrator/handlers.ts";
+import { OrchestratorToolkit } from "../mcp/toolkits/orchestrator/tools.ts";
 import { CLONE_DESTINATION_REFUSED } from "../project/cloneDestination.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import * as Repositories from "../sourceControl/SourceControlRepositoryService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
+import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as SpaceDirectory from "../spaces/SpaceDirectory.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
@@ -539,11 +549,12 @@ it.live("an MCP client approved before the Owner existed becomes the Owner's", (
   }),
 );
 
-/** Runs the environment preferences tool as the MCP caller `scope`. */
+/** Runs a tool of the environment toolkit as the MCP caller `scope`. */
 const callEnvironmentTool = (
   server: Server,
   scope: McpInvocationContext.McpInvocationScope,
-  params: Parameters<Effect.Success<typeof EnvironmentToolkit>["handle"]>[1],
+  name: Parameters<Effect.Success<typeof EnvironmentToolkit>["handle"]>[0],
+  params: unknown,
 ) => {
   const dependencies = Layer.mergeAll(
     Layer.succeedContext(server.services),
@@ -552,6 +563,9 @@ const callEnvironmentTool = (
       getDescriptor: Effect.succeed({ environmentId: scope.environmentId } as never),
     }),
     Layer.mock(ThreadCommandExecutor.ThreadCommandExecutor)({}),
+    Layer.mock(HostResources.HostResources)({}),
+    Layer.mock(SecretRequests.SecretRequests)({}),
+    Layer.mock(McpSignIn.McpSignIn)({ saveServer: () => Effect.succeed({} as never) }),
   );
   return Effect.gen(function* () {
     const toolkit = yield* EnvironmentToolkit.pipe(
@@ -562,7 +576,7 @@ const callEnvironmentTool = (
       ),
     );
     const results = yield* toolkit
-      .handle("t3_environment_preferences_update", params as never)
+      .handle(name, params as never)
       .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
     return results.at(-1) as { readonly isFailure: boolean; readonly result: unknown };
   });
@@ -579,7 +593,7 @@ it.live(
       ))!;
       const asOwner = (yield* mcpScope(server, (yield* authorizeClient(server, owner)).token))!;
       const environment = (scope: McpInvocationContext.McpInvocationScope, params: unknown) =>
-        callEnvironmentTool(server, scope, params as never);
+        callEnvironmentTool(server, scope, "t3_environment_preferences_update", params);
       const project = (
         scope: McpInvocationContext.McpInvocationScope,
         name: "t3_project_update" | "t3_project_clone",
@@ -626,5 +640,122 @@ it.live(
       assert.equal(refusal(yield* clone(asGrace, "/work/new-app")), "");
       assert.equal(refusal(yield* clone(asGrace, "/work/acme-app/vendor/lib")), "");
       assert.equal(refusal(yield* clone(asOwner, "/etc/owner-app")), "");
+    }),
+);
+
+it.live(
+  "only the Owner's MCP clients reach Home widgets, configured MCP servers or a refresh",
+  () =>
+    Effect.gen(function* () {
+      const { server, owner, grace } = yield* hub;
+      const asGrace = (yield* mcpScope(
+        server,
+        (yield* authorizeClient(server, grace.cookie)).token,
+      ))!;
+      const asOwner = (yield* mcpScope(server, (yield* authorizeClient(server, owner)).token))!;
+      const calls: Array<string> = [];
+      const refreshes: Array<unknown> = [];
+      const dependencies = (scope: McpInvocationContext.McpInvocationScope) =>
+        Layer.mergeAll(
+          Layer.succeedContext(server.services),
+          Layer.succeed(McpInvocationContext.McpInvocationContext, scope),
+          Layer.mock(HomeWidgets.HomeWidgetService)({
+            list: () =>
+              Effect.sync(() => {
+                calls.push("list");
+                return { widgets: [] } as never;
+              }),
+            set: () =>
+              Effect.sync(() => {
+                calls.push("set");
+                return {} as never;
+              }),
+            delete: (id) =>
+              Effect.sync(() => {
+                calls.push("delete");
+                return { id };
+              }),
+          }),
+          Layer.mock(ThreadMetadataMcpService.ThreadMetadataMcpService)({}),
+          Layer.mock(OrchestratorMcpService.OrchestratorMcpService)({
+            capabilities: (_scope, input) =>
+              Effect.sync(() => {
+                refreshes.push(input);
+                return {} as never;
+              }),
+          }),
+        );
+      const widget = (
+        scope: McpInvocationContext.McpInvocationScope,
+        name: "t3_widget_set" | "t3_widget_list" | "t3_widget_delete",
+        params: unknown,
+      ) =>
+        Effect.gen(function* () {
+          const toolkit = yield* HomeWidgetToolkit.pipe(
+            Effect.provide(
+              McpToolAccess.HandlersLayer.layer(HomeWidgetHandlers.layer).pipe(
+                Layer.provide(dependencies(scope)),
+              ),
+            ),
+          );
+          return yield* toolkit
+            .handle(name, params as never)
+            .pipe(
+              Stream.unwrap,
+              Stream.runCollect,
+              Effect.provide(dependencies(scope)),
+              Effect.exit,
+            );
+        });
+      const widgetCalls = [
+        ["t3_widget_list", {}],
+        ["t3_widget_set", { id: "w1", title: "Builds", elements: [{ type: "text", text: "ok" }] }],
+        ["t3_widget_delete", { id: "w1" }],
+      ] as const;
+      for (const [name, params] of widgetCalls) {
+        assert.include(
+          JSON.stringify(yield* widget(asGrace, name, params)),
+          "Only the Owner of this Hub can do that.",
+          name,
+        );
+      }
+      assert.deepEqual(calls, []);
+      yield* widget(asOwner, "t3_widget_list", {});
+      yield* widget(asOwner, "t3_widget_delete", { id: "w1" });
+      assert.deepEqual(calls, ["list", "delete"]);
+
+      const serverTool = (
+        scope: McpInvocationContext.McpInvocationScope,
+        name: string,
+        params: unknown,
+      ) => callEnvironmentTool(server, scope, name as never, params);
+      for (const [name, params] of [
+        ["t3_mcp_servers_read", {}],
+        ["t3_mcp_servers_read", { projectId: "acme-app" }],
+        ["t3_mcp_server_update", { name: "logs", server: null }],
+        ["t3_mcp_server_update", { projectId: "acme-app", name: "logs", server: null }],
+      ] as const) {
+        const refused = yield* serverTool(asGrace, name, params);
+        assert.isTrue(refused.isFailure, name);
+        assert.include(JSON.stringify(refused.result), "Only the Owner of this Hub can do that.");
+      }
+      assert.isFalse((yield* serverTool(asOwner, "t3_mcp_servers_read", {})).isFailure);
+
+      const capabilities = (scope: McpInvocationContext.McpInvocationScope) =>
+        Effect.gen(function* () {
+          const toolkit = yield* OrchestratorToolkit.pipe(
+            Effect.provide(
+              McpToolAccess.HandlersLayer.layer(OrchestratorHandlers.layer).pipe(
+                Layer.provide(dependencies(scope)),
+              ),
+            ),
+          );
+          yield* toolkit
+            .handle("orchestrator_capabilities", { refresh: true } as never)
+            .pipe(Stream.unwrap, Stream.runDrain, Effect.provide(dependencies(scope)), Effect.exit);
+        });
+      yield* capabilities(asGrace);
+      yield* capabilities(asOwner);
+      assert.deepEqual(refreshes, [{}, { refresh: true }]);
     }),
 );

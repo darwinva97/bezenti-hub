@@ -1,4 +1,3 @@
-// @effect-diagnostics globalJsonInEffect:off - the audit rows as stored.
 /**
  * Makita ticket 05: an accepted label becomes one task and one Thread of the configuration's
  * creator, run as her where the Space's work runs, with the issue framed as untrusted data;

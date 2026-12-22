@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - zlib's crc32 has no Effect equivalent.
 /**
  * A streaming ZIP writer: stored (uncompressed) entries, UTF-8 names, data descriptors and ZIP64
  * where a size or offset needs it. Memory grows with the number of entries, never their size.

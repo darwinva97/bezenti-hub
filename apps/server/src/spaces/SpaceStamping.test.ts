@@ -14,6 +14,7 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as LegacyV1ThreadImporter from "../orchestration-v2/legacy/LegacyV1ThreadImporter.ts";
+import * as CommandOutputHub from "../orchestration-v2/CommandOutputHub.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderSessionManager from "../orchestration-v2/ProviderSessionManager.ts";
@@ -30,6 +31,7 @@ const makeLayer = (dispatched: Array<OrchestrationV2Command>) =>
     Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
     Layer.provide(Layer.mock(LegacyV1ThreadImporter.LegacyV1ThreadImporter)({})),
     Layer.provide(Layer.mock(ThreadWorktreeRestore)({})),
+    Layer.provide(Layer.mock(CommandOutputHub.CommandOutputHub)({})),
     Layer.provide(
       Layer.mock(Orchestrator.OrchestratorV2)({
         dispatch: (command) =>

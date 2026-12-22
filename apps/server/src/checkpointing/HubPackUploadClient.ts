@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- a short hash of what an upload carries names it.
+// oxlint-disable effecttsgo/node-builtin-import -- a short hash of what an upload carries names it.
 /**
  * A machine's side of a large upload to the Hub repository (`HubPackUploads`): the objects the
  * Hub lacks go into one pack file in the checkout's git folder, sent in parts no larger than a

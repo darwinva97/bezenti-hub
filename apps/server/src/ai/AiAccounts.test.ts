@@ -4,7 +4,7 @@
  * User lists only what AllowedAiAccounts lets them use, and credentials stay in the encrypted
  * store and CLIProxyAPI's memory, never in the database, an answer, a log or a span.
  */
-// @effect-diagnostics nodeBuiltinImport:off - the test reads the store's files and runs the fake gateway.
+// oxlint-disable effecttsgo/node-builtin-import -- the test reads the store's files and runs the fake gateway.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

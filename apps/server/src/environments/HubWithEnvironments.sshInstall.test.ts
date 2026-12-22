@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- reads the Hub's files and its machine's addresses.
+// oxlint-disable effecttsgo/node-builtin-import -- reads the Hub's files and its machine's addresses.
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";

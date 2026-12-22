@@ -1,4 +1,4 @@
-// @effect-diagnostics globalFetchInEffect:off globalTimers:off - a client on the real port over the fake CLIProxyAPI that cuts an answer.
+// oxlint-disable effecttsgo/global-fetch-in-effect -- a client on the real port over the fake CLIProxyAPI that cuts an answer.
 /**
  * Access-keys ticket 04: each access key's usage apart, an estimate for an answer with no usage,
  * and who sees it (whoever sees the Space's keys); on a real port over the fake CLIProxyAPI.

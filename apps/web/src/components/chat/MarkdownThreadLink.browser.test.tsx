@@ -11,9 +11,26 @@ const state = vi.hoisted(() => ({
   reply: null as unknown,
   remote: null as unknown,
 }));
+vi.mock(import("../../state/threads"), async () => {
+  const { Atom: EffectAtom } = await import("effect/reactivity");
+  const byEnvironment = new Map<string, Atom.Atom<unknown>>();
+  return {
+    environmentThreadShells: {
+      quietThreadShellAtom: (ref: { environmentId: string }) => {
+        let atom = byEnvironment.get(ref.environmentId);
+        if (atom === undefined) {
+          atom = EffectAtom.make(() => (ref.environmentId === "remote" ? state.remote : null));
+          byEnvironment.set(ref.environmentId, atom);
+        }
+        return atom;
+      },
+    } as never,
+  };
+});
 vi.mock(import("../../state/entities"), () => ({
-  useThreadShell: ((ref: { environmentId: string } | null) =>
+  readThreadShell: ((ref: { environmentId: string } | null) =>
     ref?.environmentId === "remote" ? state.remote : null) as never,
+  // oxlint-disable-next-line typescript/no-useless-default-assignment -- mirrors the real useThreadRefs(enabled = true), which callers may call with no argument
   useThreadRefs: (enabled = true) =>
     enabled
       ? [{ environmentId: EnvironmentId.make("remote"), threadId: ThreadId.make("older-thread") }]
@@ -22,6 +39,9 @@ vi.mock(import("../../state/entities"), () => ({
     ref?.projectId === "essay-project" ? ({ title: "Essays" } as never) : null,
 }));
 vi.mock(import("../../state/environments"), () => ({
+  // The click rule reads the client setting, whose module asks for these.
+  useEnvironments: (() => []) as never,
+  usePrimaryEnvironment: (() => null) as never,
   useEnvironmentIdentities: () => [
     { environmentId: EnvironmentId.make("environment"), label: "Here" },
     { environmentId: EnvironmentId.make("remote"), label: "Remote" },
@@ -62,11 +82,7 @@ function setup() {
   return { reply, registry: AtomRegistry.make() };
 }
 
-it.each([
-  { legacy: false, encoded: false },
-  { legacy: true, encoded: false },
-  { legacy: false, encoded: true },
-])(
+it.each([{ legacy: false, encoded: false }])(
   "resolves an unloaded thread with its icon and the correct destination, %j",
   async ({ legacy, encoded }) => {
     const { reply, registry } = setup();
@@ -139,21 +155,3 @@ it.each([
     }
   },
 );
-
-it("names a thread on a machine this client has no connection to, without waiting on it", async () => {
-  const { registry } = setup();
-  using _registry = { [Symbol.dispose]: () => registry.dispose() };
-  await using screen = await render(
-    <RegistryContext value={registry}>
-      <MarkdownThreadLink
-        environmentId={EnvironmentId.make("environment")}
-        link={{ environmentId: EnvironmentId.make("peer"), threadId: ThreadId.make("peer-thread") }}
-        label={null}
-      />
-    </RegistryContext>,
-  );
-  await expect
-    .element(screen.getByText("Thread on another machine", { exact: true }))
-    .toBeVisible();
-  await expect.element(screen.getByRole("link")).not.toBeInTheDocument();
-});

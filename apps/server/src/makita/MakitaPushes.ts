@@ -494,31 +494,33 @@ const make = Effect.gen(function* () {
         state = CASE WHEN pr_number IS NULL THEN state ELSE 'waiting-ci' END
       WHERE task_id = ${task.taskId}
     `.pipe(Effect.catch(storage("record the push")));
-    yield* audit
-      .record({
-        actor: { source: "agent", userId: creator },
-        action: "makita.github.push",
-        spaceId: SpaceId.make(task.spaceId),
-        target: { kind: "makita_task", id: task.taskId, name: `${task.repo}#${task.number}` },
-        detail: {
-          space: task.spaceId,
-          repo: task.repo,
-          number: task.number,
-          makita: task.configId,
-          branch,
-          sha: head,
-          commits: checked.commits,
-        },
-      })
-      // The push already happened: it is said to the agent, and the missing entry logged.
-      .pipe(
-        Effect.catch((cause) =>
-          Effect.logError("MakitaPushes: could not audit a push", {
-            taskId: task.taskId,
-            cause,
-          }),
-        ),
-      );
+    yield* (
+      audit
+        .record({
+          actor: { source: "agent", userId: creator },
+          action: "makita.github.push",
+          spaceId: SpaceId.make(task.spaceId),
+          target: { kind: "makita_task", id: task.taskId, name: `${task.repo}#${task.number}` },
+          detail: {
+            space: task.spaceId,
+            repo: task.repo,
+            number: task.number,
+            makita: task.configId,
+            branch,
+            sha: head,
+            commits: checked.commits,
+          },
+        })
+        // The push already happened: it is said to the agent, and the missing entry logged.
+        .pipe(
+          Effect.catch((cause) =>
+            Effect.logError("MakitaPushes: could not audit a push", {
+              taskId: task.taskId,
+              cause,
+            }),
+          ),
+        )
+    );
     return {
       pushed: true,
       message: `Pushed ${checked.commits} commit${checked.commits === 1 ? "" : "s"} to ${branch} (${head.slice(0, 12)}).${

@@ -53,6 +53,16 @@ describe("which Settings entries a viewer sees", () => {
     expect(targets("platform", context(MEMBER))).toEqual([]);
   });
 
+  it("lists Thread rows after Appearance for every viewer", () => {
+    for (const principal of [OWNER, MEMBER]) {
+      expect(targets("user", context(principal)).slice(0, 3)).toEqual([
+        "SettingsOrganization",
+        "SettingsAppearance",
+        "SettingsThreadRows",
+      ]);
+    }
+  });
+
   it("keeps Scheduled tasks and Archive for the viewer's own Space", () => {
     const othersPersonal = spaceSubject(
       [{ id: "theirs", kind: "personal", isOwn: false, canInvite: false }],

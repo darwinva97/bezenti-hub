@@ -2,7 +2,7 @@
 
 A self-hosted, multi-user home for coding agents. One Hub on your own server keeps every Thread's history, decides who may use which secret and which AI account, and sends the work to the right machine. Your team reaches it from the web, the desktop app or the phone.
 
-Works with Claude Code, Codex, OpenCode, Pi, Cursor, Antigravity, Grok, Kiro and more.
+Works with Claude Code, Codex, OpenCode, Pi, Antigravity, Grok Build, Kiro and more.
 
 ## Why
 

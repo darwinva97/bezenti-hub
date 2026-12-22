@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- real bash, real PTY and real /proc: pids, files and a detached process of its own.
+// oxlint-disable effecttsgo/node-builtin-import -- real bash, real PTY and real /proc: pids, files and a detached process of its own.
 /**
  * A shell the Hub closes as stale takes its session's background jobs with it (real bash, real
  * PTY, real /proc). Linux only: elsewhere the machine cannot tell sessions apart.

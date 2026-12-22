@@ -3,7 +3,7 @@
  * 01). Real files in a real state directory: what a copy of the disk shows, what a missing or wrong
  * key does at startup, the one-time encryption of plaintext stores, rotation and import.
  */
-// @effect-diagnostics nodeBuiltinImport:off - the tests read the store's files as a copy would.
+// oxlint-disable effecttsgo/node-builtin-import -- the tests read the store's files as a copy would.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -337,8 +337,7 @@ it.layer(platform)("ServerSecretStore encryption", (it) => {
         // The `.next` key is written (rename 1), then one entry resealed (rename 2): stop there.
         const crashed = yield* Effect.exit(
           MasterKeyFile.rotate().pipe(
-            Effect.provide(configAt(baseDir)),
-            Effect.provide(layerRenameFailsFrom(3)),
+            Effect.provide(configAt(baseDir).pipe(Layer.provideMerge(layerRenameFailsFrom(3)))),
           ),
         );
         assert.isTrue(Exit.isFailure(crashed));

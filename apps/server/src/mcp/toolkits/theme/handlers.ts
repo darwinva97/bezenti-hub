@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- one digest of a string already in memory.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- one digest of a string already in memory.
 import * as NodeCrypto from "node:crypto";
 
 import { OrchestratorMcpFailure } from "@t3tools/contracts";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - real git checkouts for the Projects.
+// oxlint-disable effecttsgo/node-builtin-import -- real git checkouts for the Projects.
 /**
  * A Hub where Makita is ready (Makita tickets 04–05): its account registered with a fake token,
  * Grace allowed in Acme, an Acme Project whose checkout's remote is `acme/widgets`, an AI account

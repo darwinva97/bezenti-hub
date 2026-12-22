@@ -25,6 +25,7 @@ import {
   AuthTerminalReadScope,
   AuthTerminalOperateScope,
   CommandId,
+  mcpClientScopes,
   MessageId,
   ORCHESTRATION_V2_WS_METHODS,
   RunId,
@@ -37,6 +38,7 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as RpcTest from "effect/rpc/RpcTest";
 
+import { projectCommandsForScopes } from "../ws.ts";
 import {
   RPC_REQUIRED_SCOPES,
   requiredScopeForRpcMethod,
@@ -268,6 +270,34 @@ describe("RPC authorization scopes", () => {
       }),
   );
 
+  it.effect("keeps the configured MCP servers, Home widgets and pasted files the Owner's", () =>
+    Effect.gen(function* () {
+      const member = { all: false, spaceIds: [] } as const;
+      const ask = (method: string, payload: unknown = {}) =>
+        guardRpcPayload(method, payload, member, {} as never, UserId.make("member")).pipe(
+          Effect.flip,
+          Effect.map((error) => error.message),
+        );
+      for (const method of [
+        WS_METHODS.mcpGatewayServers,
+        WS_METHODS.mcpServerIcons,
+        WS_METHODS.mcpGatewaySignInStart,
+        WS_METHODS.mcpGatewaySignInComplete,
+        WS_METHODS.mcpGatewaySignOut,
+        WS_METHODS.toolsAgentMcpServers,
+        WS_METHODS.homeWidgetsSubscribe,
+        WS_METHODS.homeWidgetsApplyEdits,
+        WS_METHODS.homeWidgetsDelete,
+        WS_METHODS.secretsStorePasted,
+        // With no Thread or Project it lists the Hub's own.
+        WS_METHODS.toolsList,
+      ]) {
+        expect([method, yield* ask(method)]).toEqual([method, INSTALLATION_OWNER_ONLY_MESSAGE]);
+      }
+      yield* guardRpcPayload(WS_METHODS.toolsList, {}, everything, {} as never, undefined);
+    }),
+  );
+
   it("lets thread readers observe and refresh checkout branches", () => {
     for (const method of [WS_METHODS.subscribeVcsBranch, WS_METHODS.vcsRefreshBranch]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationReadScope);
@@ -279,6 +309,34 @@ describe("RPC authorization scopes", () => {
     expect(requiredScopeForRpcMethod(WS_METHODS.workspaceAddTaskFolderRepository)).toBe(
       AuthSourceControlWriteScope,
     );
+  });
+
+  it("permits project layout commands only for sessions that may operate threads or terminals", () => {
+    expect(projectCommandsForScopes([AuthSourceControlWriteScope])).toBe("request-not-permitted");
+    expect(
+      projectCommandsForScopes([AuthSourceControlWriteScope, AuthOrchestrationOperateScope]),
+    ).toBe("permitted");
+    expect(projectCommandsForScopes([AuthSourceControlWriteScope, AuthTerminalOperateScope])).toBe(
+      "permitted",
+    );
+  });
+
+  it("requires terminal operate scope to approve layout commands, excluding broad agent sessions", () => {
+    expect(requiredScopeForRpcMethod(WS_METHODS.workspaceApproveLayoutCommands)).toBe(
+      AuthTerminalOperateScope,
+    );
+    expect(mcpClientScopes("full-access")).not.toContain(AuthTerminalOperateScope);
+  });
+
+  it("lets readers inspect workflow runs while keeping steering behind operate scope", () => {
+    expect(requiredScopeForRpcMethod(WS_METHODS.workflowsGet)).toBe(AuthOrchestrationReadScope);
+    for (const method of [
+      WS_METHODS.workflowsAnswer,
+      WS_METHODS.workflowsResume,
+      WS_METHODS.workflowsCancel,
+    ]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationOperateScope);
+    }
   });
 
   it("rejects unknown RPC method names", () => {
@@ -578,6 +636,11 @@ describe("settings mutation authorization", () => {
       expect(handled).toBe(2);
       expect(
         yield* client[WS_METHODS.serverUpdateSettings]({
+          patch: { removeProjectMcpServer: { projectId: ProjectId.make("project"), name: "docs" } },
+        }).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthSettingsWriteScope });
+      expect(
+        yield* client[WS_METHODS.serverUpdateSettings]({
           patch: { defaultRuntimeMode: "full-access" },
           providerInstanceMutation,
         }).pipe(Effect.flip),
@@ -610,6 +673,11 @@ describe("settings mutation authorization", () => {
       );
       expect(
         yield* client[WS_METHODS.serverUpdateSettings]({
+          patch: { autoUpdateProviders: true },
+        }).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
+      expect(
+        yield* client[WS_METHODS.serverUpdateSettings]({
           patch: {},
           providerInstanceMutation,
         }).pipe(Effect.flip),
@@ -617,6 +685,13 @@ describe("settings mutation authorization", () => {
       expect(
         yield* client[WS_METHODS.serverUpdateSettings]({
           patch: { secretProviders: { [SecretProviderId.make("personal")]: null } },
+        }).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
+      expect(
+        yield* client[WS_METHODS.serverUpdateSettings]({
+          patch: {
+            removeProjectMcpServer: { projectId: ProjectId.make("project"), name: "docs" },
+          },
         }).pipe(Effect.flip),
       ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
       // A reference names any secret the store holds, and the host entry names where it goes.

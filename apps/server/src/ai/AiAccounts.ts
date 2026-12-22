@@ -474,7 +474,7 @@ const holdsNothing = Effect.fn("AiAccounts.holdsNothing")(function* (
   _accountId: string,
   _key: Redacted.Redacted<string>,
 ) {
-  return false;
+  return yield* Effect.succeed(false);
 });
 
 /** A joined machine: no AI accounts, nothing written. */
@@ -1446,7 +1446,7 @@ const make = Effect.fn("AiAccounts.make")(function* (options: AiAccountsOptions)
       })
       .pipe(
         Effect.timeoutOption(Duration.seconds(10)),
-        Effect.map(Option.getOrElse(() => [])),
+        Effect.map(Option.match({ onNone: () => [], onSome: ({ accounts: held }) => held })),
         // A credential list it cannot read (field names changed in a newer CLIProxyAPI) is said.
         Effect.tapError((error) =>
           Effect.logWarning("AiAccounts: could not read the subscriptions' quota windows", {

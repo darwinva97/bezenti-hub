@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- ES256 keys and signatures come from node:crypto.
+// oxlint-disable effecttsgo/node-builtin-import -- ES256 keys and signatures come from node:crypto.
 /**
  * The Hub's signing keys for workload identity (ADR 0009): ES256, each signing 30 days, the next
  * published 7 days before it signs and the last kept 7 days after. The private half is sealed in

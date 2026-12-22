@@ -1,4 +1,4 @@
-// @effect-diagnostics globalFetchInEffect:off globalJsonInEffect:off - a client on the real port over the fake CLIProxyAPI.
+// oxlint-disable effecttsgo/global-fetch-in-effect -- a client on the real port over the fake CLIProxyAPI.
 /**
  * Access-keys ticket 05: an access key's token caps at the gateway, in every API shape, on a real
  * port over the fake CLIProxyAPI with Acme's own accounts. The next UTC day is reached by moving

@@ -1,9 +1,20 @@
-import { EnvironmentId, ProjectId, SpaceId, UserId, type SpaceDirectoryView } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ProjectId,
+  SpaceId,
+  UserId,
+  type SpaceDirectoryView,
+} from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../test/render";
 import { useCurrentSpace } from "../state/currentSpace";
-import { readProject, useAllEnvironmentShellsBootstrapped, useProjects, useVisibleThreadShells } from "../state/entities";
+import {
+  readProject,
+  useAllEnvironmentShellsBootstrapped,
+  useProjects,
+  useVisibleThreadShells,
+} from "../state/entities";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 import { IndexDraftLanding } from "./_chat.index";
 
@@ -39,7 +50,10 @@ async function startedIn(currentSpaceId: SpaceId | null, loaded = true) {
     loadFailed: false,
   });
   const start = vi.fn().mockResolvedValue({});
-  vi.mocked(useProjects).mockReturnValue([project("p-acme", acme), project("p-personal", personal)]);
+  vi.mocked(useProjects).mockReturnValue([
+    project("p-acme", acme),
+    project("p-personal", personal),
+  ]);
   vi.mocked(useVisibleThreadShells).mockReturnValue([]);
   vi.mocked(useAllEnvironmentShellsBootstrapped).mockReturnValue(true);
   vi.mocked(readProject).mockReturnValue({} as never);

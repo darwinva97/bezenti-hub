@@ -19,8 +19,8 @@ import * as Queue from "effect/Queue";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
-import { ClaudeProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
-import { CodexProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
+import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
+import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as RuntimePolicy from "../orchestration-v2/RuntimePolicy.ts";
@@ -39,7 +39,7 @@ const THREAD_ON_LAPTOP = ThreadId.make("thread-on-laptop");
 const THREAD_ON_HUB = ThreadId.make("thread-on-hub");
 const THREAD_NOWHERE = ThreadId.make("thread-nowhere");
 
-const policyAt = (cwd: string): ProviderAdapter.ProviderAdapterV2RuntimePolicy => ({
+const policyAt = (cwd: string): ProviderAdapter.ProviderAdapterRuntimePolicy => ({
   runtimeMode: "full-access",
   interactionMode: "default",
   cwd,
@@ -70,8 +70,8 @@ interface AdapterProbe {
 const makeAdapter = (
   label: string,
   probe: AdapterProbe,
-  capabilities = CodexProviderCapabilitiesV2,
-): ProviderAdapter.ProviderAdapterV2["Service"] => ({
+  capabilities = CodexProviderCapabilities,
+): ProviderAdapter.ProviderAdapter["Service"] => ({
   instanceId,
   driver,
   getCapabilities: () =>
@@ -113,7 +113,7 @@ const fakeCheckouts = (state: FakeCheckouts) =>
   });
 
 const makeLayer = (
-  hubAdapter: ProviderAdapter.ProviderAdapterV2["Service"],
+  hubAdapter: ProviderAdapter.ProviderAdapter["Service"],
   checkouts: FakeCheckouts = { chosen: new Map(), stored: new Map() },
 ) => {
   const layerInstances = Layer.unwrap(
@@ -174,7 +174,7 @@ const onThread =
     });
 
 /** Registers a laptop executor whose adapter, policy and capabilities differ from the Hub's. */
-const registerLaptop = (laptopAdapter: ProviderAdapter.ProviderAdapterV2["Service"]) =>
+const registerLaptop = (laptopAdapter: ProviderAdapter.ProviderAdapter["Service"]) =>
   Effect.gen(function* () {
     const registry = yield* EnvironmentExecutor.EnvironmentExecutorRegistry;
     const hubMachine = yield* registry.get(HUB_MACHINE_ENVIRONMENT_ID);
@@ -193,7 +193,7 @@ const registerLaptop = (laptopAdapter: ProviderAdapter.ProviderAdapterV2["Servic
             provider: driver,
             enabled: true,
             continuationKey: "laptop",
-            capabilities: ClaudeProviderCapabilitiesV2,
+            capabilities: ClaudeProviderCapabilities,
           }),
       },
       workspace: {
@@ -281,7 +281,7 @@ it.effect(
             threadId: THREAD_ON_HUB,
             providerInstanceId: instanceId,
           });
-          assert.deepEqual(entry.capabilities, CodexProviderCapabilitiesV2);
+          assert.deepEqual(entry.capabilities, CodexProviderCapabilities);
 
           const own = yield* policies.resolve({
             thread: threadRecord(THREAD_ON_LAPTOP),
@@ -321,7 +321,7 @@ it.effect("the Hub machine reads capabilities from its live adapters", () => {
       threadId: THREAD_ON_HUB,
       providerInstanceId: instanceId,
     });
-    assert.deepEqual(entry.capabilities, CodexProviderCapabilitiesV2);
+    assert.deepEqual(entry.capabilities, CodexProviderCapabilities);
     assert.equal(entry.provider, driver);
     assert.equal(probe.reads.count, before + 1);
     const unknown = yield* Effect.flip(
@@ -395,13 +395,13 @@ it.effect("a remote Environment's capabilities come from its last snapshot", () 
           provider: driver,
           enabled: true,
           continuationKey: "laptop",
-          capabilities: ClaudeProviderCapabilitiesV2,
+          capabilities: ClaudeProviderCapabilities,
         },
       ],
       observedAt: "2026-01-01T00:00:00.000Z",
     });
     const entry = yield* cache.snapshotProvider(LAPTOP, instanceId);
-    assert.deepEqual(entry.capabilities, ClaudeProviderCapabilitiesV2);
+    assert.deepEqual(entry.capabilities, ClaudeProviderCapabilities);
     yield* cache.publish({
       ...base,
       providers: [],

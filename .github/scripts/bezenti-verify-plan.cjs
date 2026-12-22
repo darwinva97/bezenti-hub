@@ -70,6 +70,8 @@ function selectTests(changed) {
 }
 
 function ownerDir(file, packages) {
+  // Run by desktop's test config, which includes them (apps/desktop/vite.config.ts).
+  if (file.startsWith("native/kde-snap-shot/")) return "apps/desktop";
   return packages
     .filter((pkg) => file.startsWith(`${pkg.dir}/`))
     .sort((a, b) => b.dir.length - a.dir.length)[0]?.dir;
@@ -103,7 +105,9 @@ function planShards(tests, packages) {
     const total = files.reduce((sum, file) => sum + file.seconds, 0);
     const count = Math.min(MAX_SHARDS_PER_GROUP, files.length, Math.ceil(total / SHARD_SECONDS));
     const loads = Array.from({ length: count }, () => ({ seconds: 0, files: [] }));
-    for (const file of files.toSorted((a, b) => b.seconds - a.seconds || (a.file < b.file ? -1 : 1))) {
+    for (const file of files.toSorted(
+      (a, b) => b.seconds - a.seconds || (a.file < b.file ? -1 : 1),
+    )) {
       const lightest = loads.reduce((min, load) => (load.seconds < min.seconds ? load : min));
       lightest.seconds += file.seconds;
       lightest.files.push(file.file);
@@ -173,7 +177,9 @@ function main() {
   console.error(`${changed.length} changed files; ${expected.length} receipt items.`);
   for (const group of typecheck) console.error(`typecheck ${group.id}: ${group.dirs}`);
   for (const shard of shards) {
-    console.error(`test ${shard.id} (~${shard.seconds}s${shard.chromium ? ", chromium" : ""}): ${shard.files}`);
+    console.error(
+      `test ${shard.id} (~${shard.seconds}s${shard.chromium ? ", chromium" : ""}): ${shard.files}`,
+    );
   }
   console.log(`lint=${lint}`);
   console.log(`typecheck=${JSON.stringify(typecheck)}`);

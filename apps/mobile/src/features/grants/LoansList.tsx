@@ -118,9 +118,8 @@ function LoansPage(props: { readonly connection: SavedRemoteConnection }) {
       if (decides) void reloadSpaces(connection);
     } catch (cause) {
       setError(reasonOf(cause, "That change did not go through."));
-    } finally {
-      setPending(false);
     }
+    setPending(false);
   };
 
   const confirmEnd = (grant: Grant) => {

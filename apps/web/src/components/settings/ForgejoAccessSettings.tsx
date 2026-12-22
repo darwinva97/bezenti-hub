@@ -77,7 +77,9 @@ export function ForgejoAccessSettings({
       onSaved();
     }
   };
-  const { [normalizedHost]: _removedId, ...otherIds } = accessClientIds;
+  const otherIds = Object.fromEntries(
+    Object.entries(accessClientIds).filter(([savedHost]) => savedHost !== normalizedHost),
+  );
 
   return (
     <form

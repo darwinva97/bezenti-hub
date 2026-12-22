@@ -24,6 +24,7 @@ import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { registerCommands } from "../../shortcuts/dispatcher";
 import { useQuietThreadShell } from "../../state/entities";
 import { useEnvironmentIdentities, useEnvironmentMachines } from "../../state/environments";
+import { hubEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import { environmentThreadShells } from "../../state/threads";
 import {
   buildThreadRouteParams,
@@ -101,7 +102,9 @@ function createRecentThreadSwitcher(router: AnyRouter, registry: AtomRegistry.At
     return new Set(active.map(threadKeyOf));
   };
 
-  const routeThreadRef = () => resolveThreadRouteRef(router.state.matches.at(-1)?.params ?? {});
+  const threadRefOf = (matches: typeof router.state.matches) =>
+    resolveThreadRouteRef(matches.at(-1)?.params ?? {}, registry.get(hubEnvironmentIdAtom));
+  const routeThreadRef = () => threadRefOf(router.state.matches);
 
   const navigateTo = (key: string) => {
     const ref = parseScopedThreadKey(key);
@@ -194,8 +197,10 @@ function createRecentThreadSwitcher(router: AnyRouter, registry: AtomRegistry.At
     const disposers = [
       // onBeforeLoad counts a visit before its route resolves and still fires after redirects like /settings.
       router.subscribe("onBeforeLoad", ({ toLocation }) =>
-        recordVisit(resolveThreadRouteRef(router.matchRoutes(toLocation).at(-1)?.params ?? {})),
+        recordVisit(threadRefOf(router.matchRoutes(toLocation))),
       ),
+      // A window opened on a thread has no visit to record until the Hub's id is known.
+      registry.subscribe(hubEnvironmentIdAtom, () => recordVisit(routeThreadRef())),
       registerCommands(
         {
           "thread.recent.next": (event) => open(event, false),

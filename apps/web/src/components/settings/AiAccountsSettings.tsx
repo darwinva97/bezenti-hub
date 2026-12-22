@@ -298,9 +298,8 @@ function AiAccountsPage({
     } catch (cause) {
       setError(errorMessageOf(cause, "Could not change the order."));
       await refresh();
-    } finally {
-      setReordering(false);
     }
+    setReordering(false);
   };
 
   const ordered = (accounts ?? []).filter((account) => account.status !== "removing");
@@ -1172,9 +1171,8 @@ function ImportCliproxyDialog(props: {
       await props.onAdded();
     } catch (cause) {
       setError(errorMessageOf(cause, "Could not import them."));
-    } finally {
-      setPending(false);
     }
+    setPending(false);
   };
   return (
     <Dialog
@@ -1295,16 +1293,16 @@ function AccountRow(props: {
     setPending(true);
     setError(null);
     setNotice(null);
+    let succeeded = true;
     try {
       setNotice(await work());
-      return true;
     } catch (cause) {
       setError(errorMessageOf(cause, "That did not work."));
-      return false;
-    } finally {
-      setPending(false);
-      await props.onChanged();
+      succeeded = false;
     }
+    setPending(false);
+    await props.onChanged();
+    return succeeded;
   };
   const update = (input: Omit<AiAccountUpdateInput, "accountId">) =>
     act(() =>

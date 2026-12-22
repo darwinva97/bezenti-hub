@@ -147,16 +147,15 @@ export function SshInstallDialog(props: {
   const act = async (action: () => Promise<SshInstallRun>, fallback: string) => {
     setPending(true);
     setError(null);
+    let next: SshInstallRun | null = null;
     try {
-      const next = await action();
+      next = await action();
       setRun(next);
-      return next;
     } catch (cause) {
       setError(errorMessageOf(cause, fallback));
-      return null;
-    } finally {
-      setPending(false);
     }
+    setPending(false);
+    return next;
   };
 
   const connect = async () => {

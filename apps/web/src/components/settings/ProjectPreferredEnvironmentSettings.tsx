@@ -84,9 +84,8 @@ export function ProjectPreferredEnvironmentSettings({
       }
     } catch (cause) {
       setError(errorMessageOf(cause, "Could not save. Try again."));
-    } finally {
-      setSaving(false);
     }
+    setSaving(false);
   };
 
   // Someone else's machine, chosen by them, stays named but can't be picked again.

@@ -53,9 +53,8 @@ export function MigratedLoansReview({ environmentId }: { readonly environmentId:
       setReviews(await change());
     } catch (cause) {
       setError(errorMessageOf(cause, "That change did not go through."));
-    } finally {
-      setPending(false);
     }
+    setPending(false);
   };
   const reread = async () => {
     const found = await list({ environmentId, input: {} });

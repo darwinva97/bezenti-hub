@@ -272,25 +272,31 @@ describe("command permissions", () => {
     }),
   );
 
-  it.effect.each([WS_METHODS.serverCheckOtlpEndpoint, WS_METHODS.serverCheckSecretSource])(
-    "requires the destination settings grant for %s",
-    (method) =>
-      Effect.gen(function* () {
-        const registry = yield* setup;
-        const check = createCommandPermissions(runtime, method);
-        registry.set(sessions(env), AsyncResult.success(grant(true)));
-        expect(registry.get(check.permissionAtom(env))).toBe(false);
+  // A secret's check also applies it to the providers, so it needs their grant too.
+  it.effect.each([
+    [WS_METHODS.serverCheckOtlpEndpoint, [AuthSettingsWriteScope]],
+    [WS_METHODS.serverCheckSecretSource, [AuthSettingsWriteScope, AuthProvidersManageScope]],
+  ] as const)("requires the destination settings grant for %s", ([method, scopes]) =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      const check = createCommandPermissions(runtime, method);
+      registry.set(sessions(env), AsyncResult.success(grant(true)));
+      expect(registry.get(check.permissionAtom(env))).toBe(false);
+      for (const missing of scopes) {
+        const rest = scopes.filter((scope) => scope !== missing);
         registry.set(
           sessions(env),
-          AsyncResult.success({
-            ...grant(false),
-            scopes: [AuthSettingsWriteScope],
-            permissions: [AuthSettingsWriteScope],
-          }),
+          AsyncResult.success({ ...grant(false), scopes: rest, permissions: rest }),
         );
-        expect(registry.get(check.permissionAtom(env))).toBe(true);
-        yield* check.authorize(registry, env);
-      }),
+        expect(registry.get(check.permissionAtom(env))).toBe(false);
+      }
+      registry.set(
+        sessions(env),
+        AsyncResult.success({ ...grant(false), scopes, permissions: scopes }),
+      );
+      expect(registry.get(check.permissionAtom(env))).toBe(true);
+      yield* check.authorize(registry, env);
+    }),
   );
 
   it.effect("requires the destination settings grant to connect or bind an issue tracker", () =>

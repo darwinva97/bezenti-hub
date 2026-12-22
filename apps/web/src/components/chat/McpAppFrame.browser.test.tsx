@@ -1,3 +1,4 @@
+import { addHubOrigin } from "@t3tools/shared/threadLinks";
 import { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -190,7 +191,8 @@ describe("McpAppFrame", () => {
   });
 
   it("opens a same-environment thread link in T3 instead of a browser tab", async () => {
-    const target = "https://app.t3.codes/threads/environment/other-thread";
+    addHubOrigin(window.location.origin);
+    const target = `${window.location.origin}/threads/environment/other-thread`;
     setup(
       injectMcpAppDocumentBootstrap(
         `<script>

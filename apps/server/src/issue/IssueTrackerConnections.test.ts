@@ -6,7 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Path from "effect/Path";
+import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import { IssueTrackerKind, type ProjectId } from "@t3tools/contracts";
 import {
@@ -14,6 +14,7 @@ import {
   type StandaloneIssueTrackerApi,
 } from "@t3tools/source-control-core/server/IssueTracker";
 
+import * as MasterKeyFile from "../auth/MasterKeyFile.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as IssueTrackerBindings from "../persistence/IssueTrackerBindings.ts";
@@ -28,16 +29,19 @@ const unexpectedTrackerCall = (method: string) => () =>
 
 const readSecrets = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
   const config = yield* ServerConfig.ServerConfig;
+  const store = yield* ServerSecretStore.ServerSecretStore;
   const entries = yield* fileSystem.readDirectory(config.secretsDir);
   const decoder = new TextDecoder();
   const pairs = yield* Effect.forEach(
-    entries.filter((entry) => entry.endsWith(".bin")).toSorted(),
-    (entry) =>
-      fileSystem
-        .readFile(path.join(config.secretsDir, entry))
-        .pipe(Effect.map((bytes) => [entry.slice(0, -4), decoder.decode(bytes)] as const)),
+    entries
+      .filter((entry) => entry.endsWith(MasterKeyFile.SEALED_EXTENSION))
+      .map((entry) => entry.slice(0, -MasterKeyFile.SEALED_EXTENSION.length))
+      .toSorted(),
+    (name) =>
+      store
+        .get(name)
+        .pipe(Effect.map((value) => [name, decoder.decode(Option.getOrThrow(value))] as const)),
   );
   return Object.fromEntries(pairs);
 });

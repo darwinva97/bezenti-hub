@@ -24,6 +24,10 @@ import { Button } from "../ui/button";
 export const THEME_PROPOSAL_CSS_WARNING =
   "Includes custom CSS: it can change how anything on the page looks, including buttons";
 
+type LoadedCss =
+  | { readonly ok: true; readonly css: string | undefined }
+  | { readonly ok: false; readonly message: string };
+
 function cssSize(length: number): string {
   return length < 1024 ? `${length} characters` : `${(length / 1024).toFixed(1)} KB`;
 }
@@ -79,25 +83,23 @@ export function ThemeProposalCard({
   }, [itemId]);
 
   /** The proposal's CSS, loaded once and checked; undefined for a colors-only proposal. */
-  const loadCss = async (): Promise<
-    | { readonly ok: true; readonly css: string | undefined }
-    | { readonly ok: false; readonly message: string }
-  > => {
+  const loadCss = async (): Promise<LoadedCss> => {
     if (proposal.css === undefined) return { ok: true, css: undefined };
     if (css !== null) return { ok: true, css };
     if (loadCssInput === undefined) {
       return { ok: false, message: "The proposal's CSS cannot be loaded here." };
     }
     setLoading(true);
+    let loaded: LoadedCss;
     try {
       const found = themeProposalCssFromInput(proposal, await loadCssInput());
       if (found.ok) setCss(found.css);
-      return found;
+      loaded = found;
     } catch {
-      return { ok: false, message: "The proposal's CSS could not be loaded." };
-    } finally {
-      setLoading(false);
+      loaded = { ok: false, message: "The proposal's CSS could not be loaded." };
     }
+    setLoading(false);
+    return loaded;
   };
 
   const act = async (run: (css: string | undefined) => ThemeProposalApplyResult) => {

@@ -334,7 +334,14 @@ export const make = Effect.fn("desktop.joinedEnvironment.make")(function* (
     ),
   );
 
-  const stopServer = server.stop({ timeout: STOP_TIMEOUT });
+  // The manager's stop waits for the exit however long it takes. It goes on in the background;
+  // here it is given its time, so a server that will not die can still be killed and reported.
+  const stopServer = Effect.forkIn(server.stop({ timeout: STOP_TIMEOUT }), layerScope, {
+    startImmediately: true,
+  }).pipe(
+    Effect.flatMap((stopping) => Fiber.await(stopping).pipe(Effect.timeoutOption(STOP_TIMEOUT))),
+    Effect.asVoid,
+  );
 
   const reconcileBody = Effect.gen(function* () {
     const settings = yield* appSettings.get;

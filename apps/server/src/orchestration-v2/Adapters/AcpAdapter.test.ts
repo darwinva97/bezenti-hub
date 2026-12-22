@@ -2626,8 +2626,8 @@ describe("AcpAdapter", () => {
                     type: "search",
                     query: "t3 code",
                     sources: [
-                      { type: "url", url: "https://t3.codes" },
-                      { type: "url", url: "https://t3.codes" },
+                      { type: "url", url: "https://example.com" },
+                      { type: "url", url: "https://example.com" },
                       { type: "url", url: "https://github.com/pingdotgg/t3code" },
                     ],
                   },
@@ -2636,12 +2636,12 @@ describe("AcpAdapter", () => {
                 },
               }),
               u.done("grok-web-fetch", {
-                title: "Fetch: https://t3.codes",
+                title: "Fetch: https://example.com",
                 kind: "fetch",
-                rawInput: { variant: "WebFetch", url: "https://t3.codes" },
+                rawInput: { variant: "WebFetch", url: "https://example.com" },
                 rawOutput: {
                   type: "WebFetch",
-                  Content: { url: "https://t3.codes", content: "T3 Code page" },
+                  Content: { url: "https://example.com", content: "T3 Code page" },
                 },
                 content: [{ type: "content", content: { type: "text", text: "T3 Code page" } }],
               }),
@@ -2805,7 +2805,7 @@ describe("AcpAdapter", () => {
           "completed",
           "Web search: t3 code",
           ["t3 code"],
-          [{ url: "https://t3.codes" }, { url: "https://github.com/pingdotgg/t3code" }],
+          [{ url: "https://example.com" }, { url: "https://github.com/pingdotgg/t3code" }],
         ],
         [
           "antigravity-web-search",
@@ -2845,9 +2845,9 @@ describe("AcpAdapter", () => {
         (c) => c.type === "web_search" && c.nativeItemRef?.nativeId?.endsWith("grok-web-fetch"),
       );
       assert.deepEqual(fetchItem?.type === "web_search" ? fetchItem.results : null, [
-        { url: "https://t3.codes", snippet: "T3 Code page" },
+        { url: "https://example.com", snippet: "T3 Code page" },
       ]);
-      assert.equal(fetchItem?.title, "Fetch: https://t3.codes");
+      assert.equal(fetchItem?.title, "Fetch: https://example.com");
 
       const completedCompaction = items.find(
         (i) =>

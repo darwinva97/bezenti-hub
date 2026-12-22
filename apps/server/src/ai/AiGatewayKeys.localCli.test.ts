@@ -417,6 +417,8 @@ it.live.skipIf(!posix || platform === undefined)(
       // the Membership, then runs what the Membership watch runs.
       const real = Context.get(setup.server.services, SpaceDirectory.SpaceDirectory);
       const removal = yield* Deferred.make<Fiber.Fiber<void>>();
+      // Another request's removal: it has no part in the create's transaction.
+      const outside = yield* Effect.context<never>();
       const watched = SpaceDirectory.SpaceDirectory.of({
         ...real,
         spacesById: (spaceIds) =>
@@ -428,7 +430,11 @@ it.live.skipIf(!posix || platform === undefined)(
                   WHERE space_id = ${setup.acmeId} AND user_id = ${setup.people.member}
                 `;
                 yield* setup.keys.revokeLostSpaces(setup.people.member);
-              }).pipe(Effect.orDie, Effect.forkDetach);
+              }).pipe(
+                Effect.orDie,
+                Effect.forkDetach,
+                Effect.updateContext((_: Context.Context<never>) => outside),
+              );
               yield* Deferred.succeed(removal, fiber);
             }
             return yield* real.spacesById(spaceIds);

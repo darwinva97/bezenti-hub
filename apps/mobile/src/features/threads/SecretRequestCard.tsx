@@ -102,6 +102,7 @@ function PendingSecretRequestForm(props: {
     reportDefect: false,
   });
   const inputs = secretRequestInputs(item, m);
+  const firstKey = inputs[0]?.key ?? "";
   const multiple = item.fields !== undefined;
   const configAtom = serverEnvironment.configValueAtom(props.environmentId);
   const supportsReferences = useAtomValue(
@@ -164,7 +165,7 @@ function PendingSecretRequestForm(props: {
   const vaultSave = source === null && !multiple && saveToVault;
   const saveProblem = vaultSave
     ? (secretRequestVaultNameProblem(vaultName) ??
-      secretRequestVaultValueProblem(secretRequestValue(values, inputs[0]?.key ?? "")))
+      secretRequestVaultValueProblem(secretRequestValue(values, firstKey)))
     : null;
 
   const send = async (reply: SecretRequestReply) => {
@@ -270,8 +271,8 @@ function PendingSecretRequestForm(props: {
           <SecretValueInput
             accessibilityLabel={item.label}
             placeholder={inputs[0]?.placeholder ?? ""}
-            value={secretRequestValue(values, inputs[0]?.key ?? "")}
-            onChangeText={(value) => setValues({ [inputs[0]?.key ?? ""]: value })}
+            value={secretRequestValue(values, firstKey)}
+            onChangeText={(value) => setValues({ [firstKey]: value })}
             editable={!submitting}
             onSubmitEditing={() => save(values)}
           />

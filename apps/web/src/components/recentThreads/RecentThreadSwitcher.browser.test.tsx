@@ -1,4 +1,8 @@
 import { RegistryContext } from "@effect/atom-react";
+import {
+  type ConnectionCatalogEntry,
+  PrimaryConnectionTarget,
+} from "@t3tools/client-runtime/connection";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { scopeProject, scopeThreadShell } from "@t3tools/client-runtime/state/models";
 import {
@@ -20,11 +24,13 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import * as DateTime from "effect/DateTime";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import * as Option from "effect/Option";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
+import { environmentCatalog } from "~/connection/catalog";
 import { registerCommands } from "~/shortcuts/dispatcher";
 import { environmentSummaries } from "~/state/presentation";
 import { environmentProjects } from "~/state/projects";
@@ -36,6 +42,24 @@ import { RecentThreadSwitcher } from "./RecentThreadSwitcher";
 import { readThreadVisits } from "./recentThreadVisitsStore";
 
 const ENVIRONMENT_ID = EnvironmentId.make("environment-render");
+const HUB_CATALOG = {
+  isReady: true,
+  entries: new Map<EnvironmentId, ConnectionCatalogEntry>([
+    [
+      ENVIRONMENT_ID,
+      {
+        target: new PrimaryConnectionTarget({
+          environmentId: ENVIRONMENT_ID,
+          label: "Render scenarios",
+          httpBaseUrl: "http://localhost:3000",
+          wsBaseUrl: "ws://localhost:3000/ws",
+        }),
+        enabled: true,
+        profile: Option.none(),
+      },
+    ],
+  ]),
+};
 const PROJECT_ID = ProjectId.make("project-render");
 const CODEX = ProviderInstanceId.make("codex");
 const AT = DateTime.makeUnsafe("2026-03-17T19:12:28.000Z");
@@ -172,6 +196,10 @@ function createTestRegistry() {
   };
   const registry = AtomRegistry.make({
     initialValues: [
+      // Keeps the real connection runtime from replacing the Hub with an empty catalog.
+      Atom.initialValue(environmentCatalog.catalogAtom, AsyncResult.success(HUB_CATALOG), {
+        skipInitialRun: true,
+      }),
       seed(primaryServerKeybindingsAtom, TEST_KEYBINDINGS),
       seed(environmentThreadShells.visibleThreadShellsAtom, ALL_THREADS),
       seed(environmentThreadShells.liveNavigationThreadShellsAtom, ALL_THREADS),

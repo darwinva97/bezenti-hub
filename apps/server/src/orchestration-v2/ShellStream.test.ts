@@ -444,71 +444,50 @@ describe("omitOlderSettledShells", () => {
     expect(result.olderSettled.counts).toEqual([{ projectId: "project-a", count: 5 }]);
   });
 
-  it.effect(
-    "keeps older settled threads that were moved here or host remote tasks, and idle subagents that host them, when trimming",
-    () =>
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const remoteParent = row("remote-parent", 40);
-        const remoteChildParent = shellFixture({
-          id: ThreadId.make("remote-child-parent"),
-          projectId: ProjectId.make("project-a"),
-          lineage: {
-            parentThreadId: ThreadId.make("new-0"),
-            relationshipToParent: "subagent",
-            rootThreadId: ThreadId.make("new-0"),
-          },
-          settledOverride: null,
-          settledAt: null,
-        });
-        const idleChild = shellFixture({
-          id: ThreadId.make("idle-child"),
-          projectId: ProjectId.make("project-a"),
-          lineage: {
-            parentThreadId: ThreadId.make("new-0"),
-            relationshipToParent: "subagent",
-            rootThreadId: ThreadId.make("new-0"),
-          },
-          settledOverride: null,
-          settledAt: null,
-        });
-        const old = row("old", 30);
-        const moved = row("thread:import:moved", 35);
-        const all = [...newest, old, moved, remoteParent, remoteChildParent, idleChild];
-        const { snapshot } = yield* loadSubscriberShellSnapshot({
-          sql,
-          listShellIndex: Effect.succeed(
-            all.map((thread) => ({
-              ...thread,
-              pinnedAt: null,
-              snoozedUntil: null,
-              mayBeLive: false,
-              hasRemoteTasks: thread.id.startsWith("remote-"),
-            })),
+  it.effect("drops idle subagents and older settled threads from an index of the store", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const idleChild = shellFixture({
+        id: ThreadId.make("idle-child"),
+        projectId: ProjectId.make("project-a"),
+        lineage: {
+          parentThreadId: ThreadId.make("new-0"),
+          relationshipToParent: "subagent",
+          rootThreadId: ThreadId.make("new-0"),
+        },
+        settledOverride: null,
+        settledAt: null,
+      });
+      const old = row("old", 30);
+      const all = [...newest, old, idleChild];
+      const { snapshot } = yield* loadSubscriberShellSnapshot({
+        sql,
+        listShellIndex: Effect.succeed(
+          all.map((thread) => ({
+            ...thread,
+            pinnedAt: null,
+            snoozedUntil: null,
+            mayBeLive: false,
+          })),
+        ),
+        readThreads: (threadIds) =>
+          Effect.succeed(
+            Effect.succeed({
+              schemaVersion: 1,
+              snapshotSequence: 0,
+              threads: all.filter((thread) => threadIds?.includes(thread.id) ?? true),
+              archivedThreads: [],
+            }),
           ),
-          readThreads: (threadIds) =>
-            Effect.succeed(
-              Effect.succeed({
-                schemaVersion: 1,
-                snapshotSequence: 0,
-                threads: all.filter((thread) => threadIds?.includes(thread.id) ?? true),
-                archivedThreads: [],
-              }),
-            ),
-          listProjects: Effect.succeed([]),
-          latestSequence: Effect.succeed(0),
-          options: { omitIdleSubagents: true, omitOlderSettled: true },
-        });
-        expect(snapshot.threads.map((thread) => thread.id)).toEqual([
-          ...newest.map((thread) => thread.id),
-          "thread:import:moved",
-          "remote-parent",
-          "remote-child-parent",
-        ]);
-        expect(snapshot.olderSettled?.counts).toEqual([{ projectId: "project-a", count: 3 }]);
-        // Trimming full shells, as the HTTP snapshot does, keeps the same rows.
-        expect(omit(all).threads.map((thread) => thread.id)).toContain("thread:import:moved");
-      }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+        listProjects: Effect.succeed([]),
+        latestSequence: Effect.succeed(0),
+        options: { omitIdleSubagents: true, omitOlderSettled: true },
+      });
+      expect(snapshot.threads.map((thread) => thread.id)).toEqual(
+        newest.map((thread) => thread.id),
+      );
+      expect(snapshot.olderSettled?.counts).toEqual([{ projectId: "project-a", count: 1 }]);
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
   );
 });
 

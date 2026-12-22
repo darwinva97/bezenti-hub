@@ -67,6 +67,10 @@ vi.mock(import("../state/olderSettledShelf"), async (original) => {
   const actual = await original();
   return { ...actual, useOlderSettledShelf: vi.fn(actual.useOlderSettledShelf) };
 });
+vi.mock("../state/hubEnvironment", () => ({
+  useHubEnvironmentId: () => "local",
+  readHubEnvironmentId: () => "local",
+}));
 vi.mock("../state/assets", { spy: true });
 vi.mock("../state/entities", { spy: true });
 vi.mock("../state/environments", { spy: true });
@@ -580,9 +584,9 @@ describe("sidebar render isolation", () => {
     const router = createRouter({
       routeTree: root.addChildren([
         createRoute({ getParentRoute: () => root, path: "/" }),
-        createRoute({ getParentRoute: () => root, path: "/$environmentId/$threadId" }),
+        createRoute({ getParentRoute: () => root, path: "/$threadId" }),
       ]),
-      history: createMemoryHistory({ initialEntries: ["/local/thread-0"] }),
+      history: createMemoryHistory({ initialEntries: ["/thread-0"] }),
       disableGlobalCatchBoundary: true,
     });
     vi.mocked(useThreadRunningTerminalIds).mockClear();
@@ -610,11 +614,14 @@ describe("sidebar render isolation", () => {
     expect(unaffectedRowRenders() - beforeSwitch, "unaffected row renders").toBe(0);
 
     const modifier = isMacPlatform(navigator.platform) ? "Meta" : "Control";
-    await userEvent.click(screen.getByText("Thread 3", { exact: true }), { modifiers: [modifier] });
+    // Without Shift, the Hub opens the thread in a background tab.
+    await userEvent.click(screen.getByText("Thread 3", { exact: true }), {
+      modifiers: [modifier, "Shift"],
+    });
     expect(useThreadSelectionStore.getState().selectedThreadKeys).toEqual(
       new Set([keys[1], keys[3]]),
     );
-    expect(router.state.location.pathname).toBe("/local/thread-1");
+    expect(router.state.location.pathname).toBe("/thread-1");
 
     await act(() => selection.clearSelection());
     await userEvent.click(row(1).getByRole("button", { name: "Settle thread", exact: true }));

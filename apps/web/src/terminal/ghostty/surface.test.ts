@@ -828,7 +828,7 @@ describe("GhosttyTerminalSurface visibility", () => {
   it("reuses an OSC 8 hover range until output changes the viewport", async () => {
     const harness = createHarness();
     const surface = await harness.create();
-    const link = (label: string) => `\x1b]8;;https://t3.codes\x1b\\${label}\x1b]8;;\x1b\\`;
+    const link = (label: string) => `\x1b]8;;https://example.com\x1b\\${label}\x1b]8;;\x1b\\`;
     surface.write(link("terminal link"));
     harness.flushFrame();
     const lookup = vi.spyOn(GhosttyTerminalCore.prototype, "hyperlinkAt");

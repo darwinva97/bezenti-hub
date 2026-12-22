@@ -117,9 +117,8 @@ export function SpaceDefaultVaults(props: {
       setChoices(await settle(save({ environmentId, input: { spaceId: shown, vaultIds } })));
     } catch (cause) {
       setError(errorMessageOf(cause, "Could not change the default Vaults."));
-    } finally {
-      setPending(false);
     }
+    setPending(false);
   };
   const defaults = choices?.defaults ?? [];
   const byId = new Map((choices?.allowed ?? []).map((option) => [option.vaultId, option]));

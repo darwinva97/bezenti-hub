@@ -12,7 +12,6 @@ import * as primaryAuth from "~/environments/primary/auth";
 import { getRouter } from "~/router";
 import { useSearchQueryHistoryStore } from "~/searchQueryHistoryStore";
 import {
-  ENVIRONMENT_ID,
   installFakeEnvironment,
   threadWithHistory,
   type FakeDriver,
@@ -53,14 +52,12 @@ async function openSearchApp(history: ReadonlyArray<string> = []) {
       .mockResolvedValue({ status: "authenticated" }),
   );
   await page.viewport(1400, 900);
-  const router = getRouter(
-    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${second.id}`] }),
-  );
+  const router = getRouter(createMemoryHistory({ initialEntries: [`/${second.id}`] }));
   await router.load();
   // AppRoot owns the application router.
   const screen = stack.use(await render(<AppRoot router={router} />, { router: false }));
   await vi.waitFor(() => {
-    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${second.id}`);
+    expect(router.state.location.pathname).toBe(`/${second.id}`);
   });
   return {
     app: stack.move(),
@@ -81,7 +78,7 @@ it("keeps the search query and results after opening a result", async () => {
 
   await results.getByRole("option", { name: new RegExp(first.title) }).click();
   await vi.waitFor(() => {
-    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${first.id}`);
+    expect(router.state.location.pathname).toBe(`/${first.id}`);
   });
   await expect.element(search).toHaveValue("search-");
   await expect.element(results.getByRole("option")).toHaveLength(2);
@@ -143,7 +140,7 @@ it("shares recent searches across tabs and keeps them for the session when stora
   await userEvent.fill(search, "search-");
   await results.getByRole("option", { name: new RegExp(first.title) }).click();
   await vi.waitFor(() => {
-    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${first.id}`);
+    expect(router.state.location.pathname).toBe(`/${first.id}`);
   });
   await userEvent.fill(search, "session only");
   await userEvent.keyboard("{Escape}");

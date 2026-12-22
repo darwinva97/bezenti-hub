@@ -24,7 +24,7 @@ vi.mock("../../state/use-atom-command", () => ({
 const environmentId = EnvironmentId.make("fork-environment");
 const sourceThreadId = ThreadId.make("source");
 const otherThreadId = ThreadId.make("other");
-const sourcePath = `/${environmentId}/${sourceThreadId}`;
+const sourcePath = `/${sourceThreadId}`;
 
 function ForkButton({ onFinished }: { onFinished: () => void }) {
   // Like ChatView, the rendered thread follows the committed match, not a pending navigation.
@@ -78,7 +78,5 @@ it("opens the response fork when the user stays in its source chat", async () =>
   await finished.promise;
 
   const [forkRef] = mocks.waitForThreadShell.mock.lastCall!;
-  expect(screen.router!.state.location.pathname).toBe(
-    `/${forkRef.environmentId}/${forkRef.threadId}`,
-  );
+  expect(screen.router!.state.location.pathname).toBe(`/${forkRef.threadId}`);
 });

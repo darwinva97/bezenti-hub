@@ -268,7 +268,10 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       yield* keybindings.syncDefaultKeybindingsOnStartup;
       const persisted = yield* readKeybindingsConfig(keybindingsConfigPath);
       assert.deepEqual(
-        persisted.filter((rule) => rule.key.endsWith("+tab")),
+        // The Hub's Thread tabs have Ctrl+Tab defaults of their own.
+        persisted.filter(
+          (rule) => rule.key.endsWith("+tab") && !rule.command.startsWith("threadTab."),
+        ),
         [
           { key: "ctrl+tab", command: "thread.next", when: "isDesktop" },
           { key: "ctrl+shift+tab", command: "thread.previous", when: "isDesktop" },

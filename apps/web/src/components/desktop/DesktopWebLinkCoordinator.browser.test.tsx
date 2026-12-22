@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
   preview: vi.fn(),
   openLink: vi.fn(async () => undefined),
   navigate: vi.fn(async (): Promise<void> => undefined),
+  pushHistory: vi.fn(),
   openScratchProject: vi.fn(async () => null),
   localEnvironmentDisabled: false,
 }));
@@ -24,6 +25,7 @@ vi.mock(import("@tanstack/react-router"), async (original) => ({
   useNavigate: (() => state.navigate) as never,
   useRouter: (() => ({
     navigate: state.navigate,
+    history: { push: state.pushHistory },
     subscribe: () => () => undefined,
     state: { matches: [{ params: state.routeParams }] },
   })) as never,
@@ -233,7 +235,9 @@ it("opens an app link with Local environment disabled, where there is no primary
   setup();
   state.localEnvironmentDisabled = true;
   await using _coordinator = await mount("t3code://new?prompt=hi");
-  await vi.waitFor(() => expect(state.navigate).toHaveBeenCalledOnce());
+  await vi.waitFor(() =>
+    expect(state.pushHistory).toHaveBeenCalledExactlyOnceWith("/new?prompt=hi"),
+  );
   expect(state.openLink).not.toHaveBeenCalled();
 });
 

@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- binds a real service on the host's own address.
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 

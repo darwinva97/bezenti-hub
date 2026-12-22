@@ -4,7 +4,6 @@
  * terminal that prints the Secrets, are in no log, span, row, process argument, Hub file or file
  * of her machine but her Project's checkout. Every check is a count or a boolean.
  */
-// @effect-diagnostics nodeBuiltinImport:off -- the test reads files and /proc.
 import { assert, describe, it } from "@effect/vitest";
 import {
   type ProviderInstanceId,
@@ -86,7 +85,7 @@ const printingAll = (adapters: Adapters, seen: Array<SecretEnv | undefined>): Ad
             driver: ProviderDriverKind.make("cursor"),
             acceptsAiCredential: ["CURSOR_API_KEY"],
             receivesSecretEnv: true as const,
-            openSession: (open: ProviderAdapter.ProviderAdapterV2OpenSessionInput) => {
+            openSession: (open: ProviderAdapter.ProviderAdapterOpenSessionInput) => {
               seen.push(open.secretEnv);
               const { secretEnv: _secrets, ...recorded } = open;
               return adapter.openSession(recorded).pipe(
@@ -241,6 +240,7 @@ describe("Hub con Environments: Ana's Secret and AI key leak nowhere (owned-reso
       yield* Deferred.await(attached);
       yield* workspace.terminalWrite(
         { threadId: threadId as ThreadId, terminalId: "term-1", data: "echo $ANA_PEM\r" },
+        undefined,
         caller,
       );
       const frame = yield* Queue.take(frames);
@@ -249,6 +249,7 @@ describe("Hub con Environments: Ana's Secret and AI key leak nowhere (owned-reso
       // And the lent Secret, read from the same shell: `[LENT_TOKEN]`.
       yield* workspace.terminalWrite(
         { threadId: threadId as ThreadId, terminalId: "term-1", data: "echo $LENT_TOKEN\r" },
+        undefined,
         caller,
       );
       let shown = "";

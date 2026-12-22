@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the tests lay out real files, links, and dirs.
+// oxlint-disable effecttsgo/node-builtin-import -- the tests lay out real files, links, and dirs.
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { assert, describe, it } from "@effect/vitest";
 import * as ConfigProvider from "effect/ConfigProvider";

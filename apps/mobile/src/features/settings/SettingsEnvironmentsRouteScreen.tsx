@@ -1,3 +1,4 @@
+import { useGT } from "gt-react-native";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useNavigation } from "@react-navigation/native";
 import type { EnvironmentId } from "@t3tools/contracts";
@@ -18,6 +19,7 @@ import {
 const SHOWCASE_ENABLED = process.env.EXPO_PUBLIC_SHOWCASE === "1";
 
 export function SettingsEnvironmentsRouteScreen() {
+  const gt = useGT();
   const {
     connectedEnvironments,
     onReconnectEnvironment,
@@ -37,7 +39,7 @@ export function SettingsEnvironmentsRouteScreen() {
   };
   const handleUpdateEnvironment = (
     environmentId: EnvironmentId,
-    updates: { readonly label: string; readonly displayUrl: string },
+    updates: { readonly displayUrl: string },
   ) => {
     if (!SHOWCASE_ENABLED) return onUpdateEnvironment(environmentId, updates);
     const actualEnvironment = connectedEnvironments.find(
@@ -61,13 +63,13 @@ export function SettingsEnvironmentsRouteScreen() {
 
   return (
     <SettingsScreen
-      title="Environments"
+      title={gt`Environments`}
       // This app connects to one Hub: adding one is offered only while none is saved.
       actions={
         connectedEnvironments.length === 0
           ? [
               {
-                accessibilityLabel: "Add a Hub",
+                accessibilityLabel: gt`Add a Hub`,
                 icon: "plus",
                 tintColor: headerIconColor,
                 onPress: () => navigation.navigate("SettingsEnvironmentNew"),

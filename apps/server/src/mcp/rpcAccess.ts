@@ -6,6 +6,7 @@ import { authorizeRpcCall, scopesOfUser } from "../auth/RpcAuthorization.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import { requireCloneDestination } from "../project/cloneDestination.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
+import * as SpaceVisibility from "../spaces/SpaceVisibility.ts";
 import { spaceVisibilityService, visibilityOf } from "./mcpVisibility.ts";
 
 /**
@@ -18,10 +19,13 @@ export const authorizeAsRpc = Effect.fn("mcp.authorizeAsRpc")(function* (
 ) {
   const scope = yield* McpInvocationContext.McpInvocationContext;
   const visibility = yield* visibilityOf(scope);
-  // Only a User who does not see everything is ever asked about Spaces.
-  const spaceVisibility = visibility.all
-    ? ({} as Effect.Success<typeof spaceVisibilityService>)
-    : yield* spaceVisibilityService;
+  // A User who sees everything is asked only whose a Thread is, so a host without Spaces (some
+  // tests) needs none for the other RPCs.
+  const provided = yield* Effect.serviceOption(SpaceVisibility.SpaceVisibility);
+  const spaceVisibility =
+    visibility.all && Option.isNone(provided)
+      ? ({} as Effect.Success<typeof spaceVisibilityService>)
+      : yield* spaceVisibilityService;
   yield* authorizeRpcCall(
     method,
     payload,

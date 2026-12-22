@@ -156,11 +156,15 @@ export const RPC_SPACE_ACCESS = {
   [ORCHESTRATION_V2_WS_METHODS.searchThreads]: "filtered",
   [ORCHESTRATION_V2_WS_METHODS.getOlderSettledThreads]: "filtered",
   [ORCHESTRATION_V2_WS_METHODS.getWorktreeThreadIds]: "filtered",
+  // Hidden ids are dropped before the read (`visibleThreadIdsOf`), as if they did not exist.
+  [ORCHESTRATION_V2_WS_METHODS.getThreadTitles]: "filtered",
+  [ORCHESTRATION_V2_WS_METHODS.getThreadLinkMetadata]: "filtered",
   // The family is also read through SpaceVisibility, so a fork elsewhere stays hidden.
   [ORCHESTRATION_V2_WS_METHODS.getThreadFamily]: "thread",
   [ORCHESTRATION_V2_WS_METHODS.getThreadProjection]: "thread",
   [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: "thread",
   [ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput]: "thread",
+  [ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion]: "thread",
   [ORCHESTRATION_V2_WS_METHODS.searchThread]: "thread",
   [ORCHESTRATION_V2_WS_METHODS.searchThreadStream]: "thread",
   [ORCHESTRATION_V2_WS_METHODS.getTurnItem]: "thread",
@@ -168,7 +172,8 @@ export const RPC_SPACE_ACCESS = {
   [ORCHESTRATION_V2_WS_METHODS.getFullThreadDiff]: "thread",
   [ORCHESTRATION_V2_WS_METHODS.getWorkflowScript]: "thread",
   [ORCHESTRATION_V2_WS_METHODS.getNativeChildWork]: "thread",
-  [ORCHESTRATION_V2_WS_METHODS.stopWorkflow]: "thread",
+  // Whoever may continue the Thread; its service asks `thread.stop` too.
+  [ORCHESTRATION_V2_WS_METHODS.stopWorkflow]: "owned",
   [ORCHESTRATION_V2_WS_METHODS.forceStopThread]: "thread",
   [WS_METHODS.guestShareCreate]: "thread",
   [WS_METHODS.secretsAnswerRequest]: "thread",
@@ -366,10 +371,72 @@ export const RPC_SPACE_ACCESS = {
   [WS_METHODS.pullRequestsRequestReviewers]: "workProject",
   [WS_METHODS.pullRequestsLabelCandidates]: "project",
   [WS_METHODS.pullRequestsSetLabels]: "workProject",
+  // Issues (upstream v0.1.11+), read and written with the Hub's tracker credentials, as pull
+  // requests: a Project the session sees to read, one it works in to write. Without a Project
+  // named, the handler leaves out every Project the session does not see (`excludeProjectIds`).
+  [WS_METHODS.issuesList]: "project",
+  [WS_METHODS.issuesDetail]: "project",
+  [WS_METHODS.issuesComments]: "project",
+  [WS_METHODS.issuesTemplates]: "project",
+  [WS_METHODS.issuesCandidates]: "project",
+  // Names an issue, not a Project: the handler answers only the linked Threads the session sees.
+  [WS_METHODS.issuesLinkedThreads]: "filtered",
+  [WS_METHODS.issuesCreate]: "workProject",
+  [WS_METHODS.issuesComment]: "workProject",
+  [WS_METHODS.issuesUpdate]: "workProject",
+  [WS_METHODS.issuesSetState]: "workProject",
+  [WS_METHODS.issuesReact]: "workProject",
+  // The Hub's tracker accounts (names, never a credential); the handler drops the bindings of
+  // Projects the session does not see. Connecting one is the Owner's (INSTALLATION_RPC_METHODS).
+  [WS_METHODS.issueTrackersList]: "filtered",
+  // Binding needs settings:write too, which only the Owner's sessions hold.
+  [WS_METHODS.issueTrackersBindProject]: "workProject",
+  // Answering a feedback card is its Thread's creator's, as a message; nothing leaves the Hub.
+  [WS_METHODS.agentFeedbackAnswerRequest]: "owned",
+  // `issues.list` for the named Project's tracker.
+  [WS_METHODS.issuesSummaries]: "project",
+  [WS_METHODS.pullRequestsArtifacts]: "project",
+  // The host a folder's remote publishes to, read like its other Git state.
+  [WS_METHODS.sourceControlPublishHost]: "readDirectory",
+  [WS_METHODS.subscribeHtmlPreviewTheme]: "thread",
+  // Its target Project must be visible too, and in the same Space (the orchestrator).
+  [WS_METHODS.threadsMoveWorkspace]: "owned",
+  // The Hub's own list, with neither a Thread nor a Project, is the Owner's (`ownerOnlyCall`).
+  [WS_METHODS.toolsList]: "named",
+  // The configured MCP servers run on the Hub machine with the Owner's sign-ins.
+  [WS_METHODS.mcpGatewayServers]: "installation",
+  [WS_METHODS.mcpServerIcons]: "installation",
+  [WS_METHODS.mcpGatewaySignInStart]: "installation",
+  [WS_METHODS.mcpGatewaySignInComplete]: "installation",
+  [WS_METHODS.mcpGatewaySignOut]: "installation",
+  // The MCP servers in the agents' own configuration files on the Hub machine.
+  [WS_METHODS.toolsAgentMcpServers]: "installation",
+  // One set per Installation, with no User or Space on it.
+  [WS_METHODS.homeWidgetsSubscribe]: "installation",
+  [WS_METHODS.homeWidgetsApplyEdits]: "installation",
+  [WS_METHODS.homeWidgetsDelete]: "installation",
+  // A plain file on the Hub machine: the handler also asks for the Owner's own Thread there.
+  [WS_METHODS.secretsStorePasted]: "installation",
+  // Signing a Thread's MCP server in acts inside its live session (and needs providers:manage).
+  [WS_METHODS.providerMcpSignInStart]: "owned",
+  [WS_METHODS.providerMcpSignInComplete]: "owned",
+  // A provider's mode limits for a folder on the Hub's own disk.
+  [WS_METHODS.serverGetProviderRuntimeModeLimits]: "readDirectory",
+  // A Project's tracked folders and the layout commands its files hold; approving them is the
+  // Owner's (INSTALLATION_RPC_METHODS).
+  [WS_METHODS.workspaceListFolders]: "project",
+  [WS_METHODS.workspaceLayoutCommands]: "project",
+  // Folders on the Hub's own disk, named by `workspaceRoot` / `worktreePath` (DIRECTORY_TARGET_FIELDS).
+  [WS_METHODS.workspaceScanFolders]: "readDirectory",
+  [WS_METHODS.workspaceTaskFolder]: "readDirectory",
+  // Adds a worktree to the Thread's task folder: its creator's, like its files.
+  [WS_METHODS.workspaceAddTaskFolderRepository]: "owned",
   // Git and other work on a folder with no Thread to place it: on the Hub's own disk.
   [WS_METHODS.subscribeVcsStatus]: "readDirectory",
+  [WS_METHODS.subscribeVcsBranch]: "readDirectory",
   [WS_METHODS.vcsPull]: "workDirectory",
   [WS_METHODS.vcsRefreshStatus]: "readDirectory",
+  [WS_METHODS.vcsRefreshBranch]: "readDirectory",
   [WS_METHODS.gitResolvePullRequest]: "readDirectory",
   [WS_METHODS.vcsListRefs]: "readDirectory",
   [WS_METHODS.vcsCreateWorktree]: "workDirectory",
@@ -409,6 +476,9 @@ export const RPC_SPACE_ACCESS = {
   [WS_METHODS.scheduledTasksGetWebhookDelivery]: TASK_BY_ID,
   [WS_METHODS.pullRequestsRoutingIdentity]: { unscoped: "a host's identity, no Project" },
   [WS_METHODS.pullRequestsSubscribeRefreshes]: { unscoped: "refresh signals, no Project data" },
+  [WS_METHODS.pullRequestsSubscribeLinkedThreadRefreshes]: {
+    unscoped: "refresh signals, no Thread or Project data",
+  },
   [WS_METHODS.sourceControlAppAccess]: SOURCE_CONTROL_ACCOUNT,
   [WS_METHODS.sourceControlStarred]: SOURCE_CONTROL_ACCOUNT,
   [WS_METHODS.serverDiscoverSourceControl]: SOURCE_CONTROL_ACCOUNT,
@@ -431,7 +501,8 @@ export const RPC_SPACE_ACCESS = {
     unscoped: "this connection's welcome and the server's own restarts",
   },
   [WS_METHODS.serverGetHostResources]: {
-    unscoped: "the Hub's CPU and memory load, which placing a Thread reads; no paths or ids",
+    unscoped:
+      "the Hub's CPU and memory load, which placing a Thread reads; the handler leaves out agents of Threads that are not the caller's",
   },
   // Each User sees their own sessions and links; the Owner sees everyone's.
   [WS_METHODS.subscribeAuthAccess]: "filtered",
@@ -451,12 +522,15 @@ const notYours = () =>
   });
 const ownerOnly = () => new SpaceActionDeniedError({ message: INSTALLATION_OWNER_ONLY_MESSAGE });
 
-/** A call of an otherwise shared RPC that changes the Hub itself: retrying a device host or
- * updating device tools, unlike listing devices. */
+/** A call of an otherwise shared RPC on the Hub itself: retrying a device host or updating device
+ * tools, unlike listing devices; the tools of no Thread or Project. */
 const ownerOnlyCall = (method: string, payload: unknown) =>
-  method === WS_METHODS.deviceList &&
-  (stringField(payload, "retryHostId") !== undefined ||
-    stringField(payload, "updateTool") !== undefined);
+  (method === WS_METHODS.deviceList &&
+    (stringField(payload, "retryHostId") !== undefined ||
+      stringField(payload, "updateTool") !== undefined)) ||
+  (method === WS_METHODS.toolsList &&
+    stringField(payload, "threadId") === undefined &&
+    stringField(payload, "projectId") === undefined);
 
 const THREAD_KEYS = new Set(["threadId", "threadIds", "conversationThreadId"]);
 // A terminal runs in a folder the client names; it must be one the User may work in.
@@ -466,10 +540,12 @@ const DIRECTORY_FIELDS: Partial<Record<string, ReadonlyArray<string>>> = {
 };
 const PROJECT_KEYS = new Set(["projectId", "projectIds"]);
 // Other paths a folder RPC opens, besides its `cwd`.
-const DIRECTORY_TARGET_FIELDS: Partial<Record<string, ReadonlyArray<string>>> = {
+export const DIRECTORY_TARGET_FIELDS: Partial<Record<string, ReadonlyArray<string>>> = {
   // Its RPC sends a null `path` (the managed folder); checked should a client ever name one.
   [WS_METHODS.vcsCreateWorktree]: ["path"],
   [WS_METHODS.vcsRemoveWorktree]: ["path"],
+  [WS_METHODS.workspaceScanFolders]: ["workspaceRoot"],
+  [WS_METHODS.workspaceTaskFolder]: ["worktreePath"],
 };
 
 /**
@@ -703,7 +779,6 @@ export const guardRpcPayload = Effect.fn("RpcSpaceAccess.guardRpcPayload")(funct
         });
       }
     }
-    return;
   }
   if (visibility.all) return;
   const requireVisible = Effect.fn(function* (
@@ -721,6 +796,7 @@ export const guardRpcPayload = Effect.fn("RpcSpaceAccess.guardRpcPayload")(funct
       return yield* notFound();
     }
   });
+  if (access === "owned") return yield* requireVisible([], idsUnder(payload, PROJECT_KEYS));
   if (access === "thread") {
     const threads = idsUnder(payload, THREAD_KEYS);
     if (stringField(payload, "threadId") === undefined) return yield* notFound();
@@ -738,7 +814,8 @@ export const guardRpcPayload = Effect.fn("RpcSpaceAccess.guardRpcPayload")(funct
     );
     if (projects.some((id) => !workable.has(id as ProjectId))) {
       return yield* new SpaceActionDeniedError({
-        message: "Only Members and Admins of this Project's Space can change its pull requests.",
+        message:
+          "Only Members and Admins of this Project's Space can change its pull requests or issues.",
       });
     }
     return;

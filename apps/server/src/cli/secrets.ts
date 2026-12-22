@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the backup file, stdin, and whether this machine joined.
+// oxlint-disable effecttsgo/node-builtin-import -- the backup file, stdin, and whether this machine joined.
 /**
  * `t3 secrets key export|import|rotate`: the master key that encrypts the Hub's secrets. Export
  * works beside a running Hub; import and rotate take the server's ownership lock, so the Hub must

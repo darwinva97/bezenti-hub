@@ -1,6 +1,6 @@
-// @effect-diagnostics nodeBuiltinImport:off - reads the server's own sources and runs git.
-// @effect-diagnostics anyUnknownInErrorContext:off - a door's proof fails with whatever it failed with.
-// @effect-diagnostics globalErrorInEffectFailure:off - a failed proof names its door for the report.
+// oxlint-disable effecttsgo/node-builtin-import -- reads the server's own sources and runs git.
+// oxlint-disable effecttsgo/any-unknown-in-error-context -- a door's proof fails with whatever it failed with.
+// oxlint-disable effecttsgo/global-error-in-effect-failure -- a failed proof names its door for the report.
 /**
  * Spec 5 ticket 05, the inventory: every door of the Hub (as DoorRules lists them) and every
  * executor operation has a rule in `MaskedPaths.ts`, by name (a new door has none and fails here).
@@ -68,6 +68,7 @@ import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { maskedAssetText } from "./maskAssets.ts";
 import { maskGitProgress, maskingGitErrors, maskingServiceFailures } from "./maskGitProgress.ts";
 import { maskingPullRequestReads } from "./maskPullRequests.ts";
+import { maskingIssueReads } from "./maskIssues.ts";
 import {
   type DoorRule,
   EXECUTOR_OPERATIONS,
@@ -229,6 +230,7 @@ const terminal =
       yield* Deferred.await(ready);
       yield* scenario.workspace.terminalWrite(
         { ...input, data: "echo $OWNER_TOKEN\r" },
+        undefined,
         caller(scenario),
       );
       shownMasked(yield* Queue.take(frames), `terminal.${watch}`);
@@ -558,6 +560,58 @@ const pullRequest =
 const asMcpCaller = (scenario: Scenario) =>
   Effect.provideService(McpInvocationContext, { userId: scenario.owner } as never);
 
+/** Upstream v0.1.11+ issues: a method, through the masking IssueService wraps every method in. */
+const ISSUE_REF = { projectId: "project-1", tracker: "github", scope: "acme/web", key: "7" };
+const issue =
+  (method: string, as: "session" | "mcp" = "session"): Proof =>
+  (scenario) =>
+    Effect.gen(function* () {
+      const masker = Option.some(scenario.hub.service(SecretMasker.SecretMasker));
+      const service = maskingIssueReads(masker, {
+        [method]: (_input: unknown) => Effect.succeed({ body: `it uses ${OWNER_TOKEN}` }),
+      }) as Record<string, (input: unknown) => Effect.Effect<unknown, unknown>>;
+      const caller = <A, E>(effect: Effect.Effect<A, E, never>) =>
+        as === "mcp" ? asMcpCaller(scenario)(effect) : asOwner(scenario, effect);
+      const answer = yield* caller(service[method]!(ISSUE_REF));
+      shownMasked(JSON.stringify(answer), method);
+      if (method === "update") {
+        // An edit of what was shown masked: refused.
+        const edit = yield* caller(
+          Effect.exit(service[method]!({ ...ISSUE_REF, body: "it uses [OWNER_TOKEN]" })),
+        );
+        expect(edit._tag, method).toBe("Failure");
+      }
+    });
+
+/** A forge MCP tool: PullRequestService's method, masked for the MCP caller (no session). */
+const mcpPullRequest =
+  (method: string): Proof =>
+  (scenario) =>
+    Effect.gen(function* () {
+      const masker = Option.some(scenario.hub.service(SecretMasker.SecretMasker));
+      const service = maskingPullRequestReads(masker, {
+        [method]: (_input: unknown) => Effect.succeed({ body: `it uses ${OWNER_TOKEN}` }),
+      }) as Record<string, (input: unknown) => Effect.Effect<unknown, unknown>>;
+      const answer = yield* asMcpCaller(scenario)(
+        service[method]!({ repository: "acme/web", number: 7 }),
+      );
+      shownMasked(JSON.stringify(answer), method);
+    });
+
+const ISSUE_METHODS = [
+  "list",
+  "summaries",
+  "detail",
+  "comments",
+  "templates",
+  "candidates",
+  "create",
+  "comment",
+  "update",
+  "setState",
+  "react",
+];
+
 /** `write_pull_request_guides`: the guide is stored masked with the MCP caller's values. */
 const mcpGuideStore: Proof = (scenario) =>
   Effect.gen(function* () {
@@ -605,6 +659,7 @@ const PULL_REQUEST_METHODS = [
   "detail",
   "preview",
   "checks",
+  "artifacts",
   "activity",
   "reviewGuide",
   "generateReviewGuide",
@@ -652,6 +707,12 @@ const PROOFS: Record<string, Proof> = {
   "raw:guest/http.ts: GET GUEST_COMMAND_OUTPUT_ROUTE": commandOutput,
   "raw:http.ts: GET `${ASSET_ROUTE_PREFIX}/*`": assetUrl,
   "mcp:read_pull_request_guide": mcpGuideRead,
+  ...Object.fromEntries(ISSUE_METHODS.map((method) => [`ws:issues.${method}`, issue(method)])),
+  "mcp:list_issues": issue("list", "mcp"),
+  "mcp:read_issue": issue("detail", "mcp"),
+  "mcp:pull_request_list": mcpPullRequest("list"),
+  "mcp:pull_request_read": mcpPullRequest("detail"),
+  "mcp:ci_logs": mcpPullRequest("checkLogs"),
   "mcp:write_pull_request_guides": mcpGuideStore,
   // Issue #35: these call ThreadWorkspace.readFile and searchContents as the caller's User.
   "mcp:t3_file_read": readFile,
@@ -752,6 +813,10 @@ describe("MaskedPaths: every door says how a Thread's process output reaches it 
     expect(files.get("pullRequest/PullRequestReviewGuideService.ts")).toMatch(
       /maskingPullRequestReads\(/,
     );
+    expect(files.get("issue/IssueService.ts")).toMatch(/maskingIssueReads\(/);
     expect(files.get("http.ts")).toMatch(/maskedAssetText\(/);
+    expect(files.get("orchestration-v2/ProviderSessionManager.ts")).toMatch(
+      /maskPromptSuggestion\(nativeEvent\.threadId, nativeEvent\.text\)/,
+    );
   });
 });

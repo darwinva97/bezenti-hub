@@ -1,4 +1,5 @@
 import type { ThreadStructure, ThreadStructureRuntime } from "@t3tools/client-runtime/state/shell";
+import { mSource, msg, plural, part } from "gt-react";
 import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
 import {
   type AssetResource,
@@ -8,28 +9,26 @@ import {
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2RunAttempt,
   type OrchestrationV2TurnItem,
-  type PlanId,
   type RunId,
   type ToolActivitySurface,
   type ToolActivityIcon,
   type ToolActivitySource,
   type ThreadId,
   type TurnItemId,
+  type OrchestrationV2RunStatus,
 } from "@t3tools/contracts";
 import { extractToolActivityPresentation } from "@t3tools/client-runtime/work-log/tool-presentation";
-import {
-  classifyToolActivity,
-  collectToolFilePaths,
-  formatReadToolLabel,
-  formatSearchToolLabel,
-} from "@t3tools/shared/toolActivity";
+import { classifyToolActivity, collectToolFilePaths } from "@t3tools/shared/toolActivity";
+import { formatReadToolLabel, formatSearchToolLabel } from "@t3tools/shared/toolActivityCopy";
 import type { HtmlRenderReference } from "@t3tools/shared/htmlRender";
 import { turnItemDetailRevision } from "@t3tools/client-runtime/work-log/item-detail";
 import type { McpAppReference } from "@t3tools/shared/mcpApp";
 import type { ThemeProposal } from "@t3tools/shared/themeProposal";
 import {
+  homeWidgetIdFromToolItem,
   htmlRenderFromToolItem,
   mcpAppFromToolItem,
+  sentMessageFromToolItem,
   themeProposalFromToolItem,
 } from "@t3tools/shared/toolOutput";
 import {
@@ -37,13 +36,17 @@ import {
   workEntryIndicatesToolFailure,
 } from "@t3tools/client-runtime/work-log/presentation";
 import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
+import type { ThreadHistoryGapSeam } from "@t3tools/client-runtime/state/threads";
 import type {
   ThreadPendingApproval,
   ThreadPendingUserInput,
 } from "@t3tools/client-runtime/state/thread-requests";
 import type { ThreadRunSummary, ThreadRuntimeSummary } from "@t3tools/client-runtime/state/shell";
 import { threadRuntimeHasInterruptibleRun } from "@t3tools/client-runtime/state/thread-execution";
-import { turnItemIsWorkspacePreparation } from "@t3tools/client-runtime/state/turn-item-presentation";
+import {
+  turnItemIsWithdrawnReply,
+  turnItemIsWorkspacePreparation,
+} from "@t3tools/client-runtime/state/turn-item-presentation";
 
 import {
   isImageAttachment,
@@ -53,15 +56,12 @@ import {
   type SessionPhase,
   type TurnDiffSummary,
 } from "./types";
+import type { MessageResolver } from "./i18n/messages";
 import * as DateTime from "effect/DateTime";
 import * as Equal from "effect/Equal";
 import { shallow } from "zustand/vanilla/shallow";
 
-export { formatDuration } from "@t3tools/shared/orchestrationTiming";
-export {
-  workEntryDisplayIndicatesToolFailure,
-  workEntryIndicatesToolFailure,
-} from "@t3tools/client-runtime/work-log/presentation";
+export { workEntryDisplayIndicatesToolFailure } from "@t3tools/client-runtime/work-log/presentation";
 
 export type WorkLogToolLifecycleStatus =
   | "idle"
@@ -103,15 +103,6 @@ export interface WorkLogEntry {
 export type PendingApproval = ThreadPendingApproval;
 export type PendingUserInput = ThreadPendingUserInput;
 
-export interface LatestProposedPlanState {
-  readonly id: PlanId;
-  readonly createdAt: string;
-  readonly updatedAt: string;
-  readonly runId: RunId | null;
-  readonly planMarkdown: string;
-  readonly status: OrchestrationV2PlanArtifact["status"];
-}
-
 export type TimelineAttempt = Pick<
   OrchestrationV2RunAttempt,
   "id" | "runId" | "attemptOrdinal" | "rootNodeId" | "status" | "completedAt"
@@ -151,6 +142,20 @@ export type TimelineEntry = (
     }
   | {
       readonly id: string;
+      readonly kind: "home-widget";
+      readonly createdAt: string;
+      readonly runId: RunId | null;
+      readonly widgetId: string;
+    }
+  | {
+      readonly id: string;
+      readonly kind: "sent-message";
+      readonly createdAt: string;
+      readonly runId: RunId | null;
+      readonly text: string;
+    }
+  | {
+      readonly id: string;
       readonly kind: "mcp-app";
       readonly createdAt: string;
       readonly runId: RunId | null;
@@ -173,6 +178,7 @@ export type TimelineEntry = (
     }
 ) & {
   readonly attempt?: TimelineAttempt;
+  readonly historyOrdinal?: number;
 };
 
 export function workLogEntryIsToolLike(entry: WorkLogEntry): boolean {
@@ -255,59 +261,48 @@ export function derivePendingUserInputs(
   return [...inputs].toSorted((left, right) => left.createdAt.localeCompare(right.createdAt));
 }
 
-function planItemTime(
-  projection: ThreadStructure,
-  plan: Pick<OrchestrationV2PlanArtifact, "id" | "runId">,
-): string {
-  const item = projection.turnItems.findLast(
-    (candidate) =>
-      (candidate.type === "proposed_plan" || candidate.type === "todo_list") &&
-      candidate.planId === plan.id,
-  );
-  if (item?.type === "proposed_plan" || item?.type === "todo_list") {
-    return DateTime.formatIso(item.updatedAt);
-  }
-  // Without a plan item, the plan's run dates it; the thread's own timestamps move while a reply streams.
-  const run = projection.runs.find((candidate) => candidate.id === plan.runId);
-  return DateTime.formatIso(
-    run?.completedAt ?? run?.startedAt ?? run?.requestedAt ?? projection.thread.createdAt,
-  );
-}
+export type TaskListPlan = Extract<OrchestrationV2PlanArtifact, { readonly kind: "todo_list" }>;
 
-function toLatestProposedPlanState(
-  projection: ThreadStructure,
-  plan: Extract<OrchestrationV2PlanArtifact, { readonly kind: "proposed_plan" }>,
-): LatestProposedPlanState {
-  const updatedAt = planItemTime(projection, plan);
-  return {
-    id: plan.id,
-    createdAt: updatedAt,
-    updatedAt,
-    runId: plan.runId,
-    planMarkdown: plan.markdown,
-    status: plan.status,
-  };
-}
+const TASK_LIST_LIVE_RUN_STATUSES = new Set<OrchestrationV2RunStatus>([
+  "preparing",
+  "queued",
+  "starting",
+  "running",
+  "waiting",
+]);
 
-export function findLatestProposedPlan(
-  projection: ThreadStructure | null,
-  latestRunId: RunId | string | null | undefined,
-): LatestProposedPlanState | null {
+// Snapshots do not load plans in run order, so the run ordinal decides which list is newest.
+// The server never closes a todo list when its run ends, so a step of an ended run that was
+// still running is shown as not started. A later turn can update a list an earlier run wrote;
+// lists from older servers do not name that run, so they count as live while any run is.
+export function findLatestTaskList(projection: ThreadStructure | null): TaskListPlan | null {
   if (projection === null) return null;
-  const plans = projection.plans.filter((plan) => plan.kind === "proposed_plan");
-  const candidates = latestRunId ? plans.filter((plan) => plan.runId === latestRunId) : plans;
-  const plan = [...(candidates.length > 0 ? candidates : plans)]
-    .toSorted(
-      (left, right) =>
-        planItemTime(projection, left).localeCompare(planItemTime(projection, right)) ||
-        left.id.localeCompare(right.id),
-    )
-    .at(-1);
-  return plan === undefined ? null : toLatestProposedPlanState(projection, plan);
-}
-
-export function hasActionableProposedPlan(plan: LatestProposedPlanState | null): boolean {
-  return plan?.status === "active";
+  const runOrdinals = new Map<RunId | null, number>(
+    projection.runs.map((run) => [run.id, run.ordinal]),
+  );
+  let latest: TaskListPlan | null = null;
+  for (const plan of projection.plans) {
+    if (plan.kind !== "todo_list" || plan.status === "superseded") continue;
+    if (
+      latest === null ||
+      (runOrdinals.get(plan.runId) ?? -1) >= (runOrdinals.get(latest.runId) ?? -1)
+    ) {
+      latest = plan;
+    }
+  }
+  if (latest === null || latest.steps.length === 0) return null;
+  const isLive = (run: { readonly status: OrchestrationV2RunStatus }) =>
+    TASK_LIST_LIVE_RUN_STATUSES.has(run.status);
+  const reporterId = latest.reportedByRunId ?? latest.runId;
+  const reporter = projection.runs.find((run) => run.id === reporterId);
+  if (reporter === undefined || isLive(reporter)) return latest;
+  if (latest.reportedByRunId === undefined && projection.runs.some(isLive)) return latest;
+  return {
+    ...latest,
+    steps: latest.steps.map((step) =>
+      step.status === "running" ? { ...step, status: "pending" } : step,
+    ),
+  };
 }
 
 const STANDALONE_V2_ITEM_TYPES = new Set<OrchestrationV2ProjectedTurnItem["item"]["type"]>([
@@ -320,6 +315,7 @@ const STANDALONE_V2_ITEM_TYPES = new Set<OrchestrationV2ProjectedTurnItem["item"
   "run_interrupt_request",
   "run_interrupt_result",
   "secret_request",
+  "feedback_request",
   "subagent",
 ]);
 
@@ -328,6 +324,7 @@ const PERSISTENT_RESOURCE_V2_ITEM_TYPES = new Set<OrchestrationV2TurnItem["type"
   "thread_created",
   // Still answerable after a steer supersedes the attempt that asked.
   "secret_request",
+  "feedback_request",
 ]);
 
 export function timelineEntryIsPersistentResourceCard(entry: TimelineEntry): boolean {
@@ -356,7 +353,7 @@ function projectedWorkEntryStatus(
       return "failed";
     case "cancelled":
     case "interrupted":
-      return "stopped";
+      return item.toolNonExecutionKind === "declined" ? "declined" : "stopped";
   }
 }
 
@@ -379,15 +376,17 @@ function projectedWorkEntryTone(item: OrchestrationV2TurnItem): WorkLogEntry["to
   }
 }
 
-export function providerErrorPresentation(
+function providerErrorPresentation(
   item: Extract<OrchestrationV2TurnItem, { readonly type: "error" }>,
+  resolve: MessageResolver = mSource,
+  locale?: string,
 ): { readonly label: string; readonly detail: string } {
   if (item.retry === undefined) {
     return {
       label:
         item.failure.class === "usage_limit"
-          ? "Usage limit reached"
-          : item.title?.trim() || "Provider error",
+          ? resolve(msg("Usage limit reached"))
+          : item.title?.trim() || resolve(msg("Provider error")),
       detail: item.failure.message,
     };
   }
@@ -395,19 +394,48 @@ export function providerErrorPresentation(
     item.retry.maxAttempts === null
       ? `${item.retry.attempt}`
       : `${item.retry.attempt}/${item.retry.maxAttempts}`;
+  const counts = { progress, attempt: item.retry.attempt };
   const label =
     item.status === "running"
-      ? `Retrying provider (${progress})`
+      ? resolve(msg`Retrying provider (${{ progress }})`)
       : item.status === "completed"
-        ? `Provider recovered (${progress} retries)`
+        ? resolve(
+            msg`${plural(
+              { attempt: counts.attempt },
+              {
+                one: part`Provider recovered (${{ progress: counts.progress }} retries)`,
+                other: part`Provider recovered (${{ progress: counts.progress }} retries)`,
+              },
+            )}`,
+          )
         : item.status === "failed"
-          ? `${item.failure.class === "usage_limit" ? "Usage limit reached" : "Provider error"} after ${progress} retries`
-          : `Provider retry stopped (${progress})`;
+          ? item.failure.class === "usage_limit"
+            ? resolve(
+                msg`${plural(
+                  { attempt: counts.attempt },
+                  {
+                    one: part`Usage limit reached after ${{ progress: counts.progress }} retries`,
+                    other: part`Usage limit reached after ${{ progress: counts.progress }} retries`,
+                  },
+                )}`,
+              )
+            : resolve(
+                msg`${plural(
+                  { attempt: counts.attempt },
+                  {
+                    one: part`Provider error after ${{ progress: counts.progress }} retries`,
+                    other: part`Provider error after ${{ progress: counts.progress }} retries`,
+                  },
+                )}`,
+              )
+          : resolve(msg`Provider retry stopped (${{ progress }})`);
   const retryDelay =
     item.status === "running" && item.retry.retryDelayMs !== null && item.retry.retryDelayMs > 0
       ? item.retry.retryDelayMs < 1_000
-        ? ` Retrying in ${item.retry.retryDelayMs}ms.`
-        : ` Retrying in ${(item.retry.retryDelayMs / 1_000).toFixed(1).replace(/\.0$/u, "")}s.`
+        ? ` ${resolve(msg`Retrying in ${{ delay: item.retry.retryDelayMs }}ms.`)}`
+        : ` ${resolve(
+            msg`Retrying in ${{ delay: new Intl.NumberFormat(locale ?? "en-US", { maximumFractionDigits: 1, useGrouping: false }).format(item.retry.retryDelayMs / 1_000) }}s.`,
+          )}`
       : "";
   return {
     label,
@@ -415,7 +443,11 @@ export function providerErrorPresentation(
   };
 }
 
-function projectedWorkEntry(row: OrchestrationV2ProjectedTurnItem): WorkLogEntry {
+function projectedWorkEntry(
+  row: OrchestrationV2ProjectedTurnItem,
+  resolve: MessageResolver,
+  locale?: string,
+): WorkLogEntry {
   const { item } = row;
   const title = item.title?.trim() || null;
   const common = {
@@ -434,28 +466,28 @@ function projectedWorkEntry(row: OrchestrationV2ProjectedTurnItem): WorkLogEntry
     case "thread_created":
       return {
         ...common,
-        label: "Created thread",
+        label: resolve(msg("Created thread")),
       };
     case "compaction":
       return {
         ...common,
-        label: contextCompactionLabel(item),
+        label: contextCompactionLabel(item, resolve, locale),
         sourceActivityKind: "context-compaction",
         ...(item.summary ? { detail: item.summary } : {}),
       };
     case "reasoning":
       return {
         ...common,
-        label: title ?? "Thinking",
+        label: title ?? resolve(msg({ context: "status of an agent reasoning" })`Thinking`),
         ...(item.text ? { detail: item.text } : {}),
       };
     case "command_execution":
       return {
         ...common,
-        label: title ?? "Ran command",
+        label: title ?? resolve(msg("Ran command")),
         command: item.input,
         rawCommand: item.input,
-        toolTitle: title ?? "Command",
+        toolTitle: title ?? resolve(msg({ context: "noun, a shell command tool" })`Command`),
         toolData: item,
       };
     case "file_change": {
@@ -464,33 +496,43 @@ function projectedWorkEntry(row: OrchestrationV2ProjectedTurnItem): WorkLogEntry
         label:
           title ??
           (item.changes !== undefined && item.changes.length > 1
-            ? `Changed ${item.changes.length} files`
-            : `Changed ${item.fileName}`),
-        changedFiles: item.changes?.map((change) => change.path) ?? [item.fileName],
-        toolTitle: title ?? "File change",
+            ? resolve(
+                msg`${plural(
+                  { count: item.changes.length },
+                  {
+                    one: part`Changed ${{ count: item.changes.length }} file`,
+                    other: part`Changed ${{ count: item.changes.length }} files`,
+                  },
+                )}`,
+              )
+            : resolve(msg`Changed ${{ fileName: item.fileName }}`)),
+        changedFiles: item.changes?.length
+          ? item.changes.map((change) => change.path)
+          : [item.fileName],
+        toolTitle: title ?? resolve(msg({ context: "noun, a tool title" })`File change`),
         toolData: item,
       };
     }
     case "file_search":
       return {
         ...common,
-        label: title ?? formatSearchToolLabel(item) ?? "Searched files",
+        label: title ?? formatSearchToolLabel(item, resolve) ?? resolve(msg("Searched files")),
         ...(item.pattern ? { detail: item.pattern } : {}),
-        toolTitle: title ?? "File search",
+        toolTitle: title ?? resolve(msg({ context: "noun, a tool title" })`File search`),
         toolData: item,
       };
     case "web_search":
       return {
         ...common,
-        label: title ?? "Searched the web",
+        label: title ?? resolve(msg("Searched the web")),
         ...(item.patterns?.length ? { detail: item.patterns.join(", ") } : {}),
-        toolTitle: title ?? "Web search",
+        toolTitle: title ?? resolve(msg({ context: "noun, a tool title" })`Web search`),
         toolData: item,
       };
     case "checkpoint":
       return {
         ...common,
-        label: title ?? "Checkpoint captured",
+        label: title ?? resolve(msg("Checkpoint captured")),
         changedFiles: item.files.map((file) => file.path),
         toolData: item,
       };
@@ -498,10 +540,10 @@ function projectedWorkEntry(row: OrchestrationV2ProjectedTurnItem): WorkLogEntry
       return {
         ...common,
         label: item.message,
-        sourceActivityKind: "runtime.warning",
+        ...(item.level === "info" ? {} : { sourceActivityKind: "runtime.warning" }),
       };
     case "error": {
-      const presentation = providerErrorPresentation(item);
+      const presentation = providerErrorPresentation(item, resolve, locale);
       return {
         ...common,
         ...presentation,
@@ -524,11 +566,13 @@ function projectedWorkEntry(row: OrchestrationV2ProjectedTurnItem): WorkLogEntry
         label:
           title ??
           (classified === "read"
-            ? formatReadToolLabel(readPath ?? "")
+            ? formatReadToolLabel(readPath ?? "", 0, resolve)
             : classified === "search"
-              ? (formatSearchToolLabel({ input: item.input }) ?? item.toolName ?? "Tool call")
-              : (item.toolName ?? "Tool call")),
-        toolTitle: title ?? item.toolName ?? "Tool",
+              ? (formatSearchToolLabel({ input: item.input }, resolve) ??
+                item.toolName ??
+                resolve(msg({ context: "noun" })`Tool call`))
+              : (item.toolName ?? resolve(msg({ context: "noun" })`Tool call`))),
+        toolTitle: title ?? item.toolName ?? resolve(msg({ context: "noun, a tool title" })`Tool`),
         toolData: { input: item.input, output: item.output },
       };
     }
@@ -540,20 +584,28 @@ function projectedWorkEntry(row: OrchestrationV2ProjectedTurnItem): WorkLogEntry
         item.steps.find((step) => step.status === "pending");
       return {
         ...common,
-        label: `Tasks ${done}/${item.steps.length}${current ? ` · ${current.text}` : ""}`,
+        label: current
+          ? resolve(
+              msg`Tasks ${{ done }}/${{ total: item.steps.length }} · ${{ current: current.text }}`,
+            )
+          : resolve(msg`Tasks ${{ done }}/${{ total: item.steps.length }}`),
       };
     }
     case "approval_request":
       return {
         ...common,
-        label: title ?? "Approval requested",
+        label: title ?? resolve(msg("Approval requested")),
         detail: item.prompt ?? item.requestKind,
         toolData: item,
       };
     case "user_input_request":
       return {
         ...common,
-        label: title ?? (item.questionAnswer ? "Answered questions" : "Input requested"),
+        label:
+          title ??
+          (item.questionAnswer
+            ? resolve(msg("Answered questions"))
+            : resolve(msg("Input requested"))),
         ...(item.questionAnswer ? { questionAnswer: item.questionAnswer } : {}),
         toolData: item,
       };
@@ -575,6 +627,8 @@ export interface TimelineEntriesInput {
   readonly attempts?: ReadonlyArray<OrchestrationV2RunAttempt>;
   readonly nodes?: ReadonlyArray<OrchestrationV2ExecutionNode>;
   readonly plans?: ReadonlyArray<OrchestrationV2PlanArtifact>;
+  readonly resolve?: MessageResolver;
+  readonly locale?: string;
 }
 
 export interface TimelineEntriesProjection {
@@ -622,6 +676,7 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
     const { item } = row;
     if (turnItemIsWorkspacePreparation(item) && !item.deferredWork) continue;
     if (item.type === "checkpoint") continue;
+    if (turnItemIsWithdrawnReply(item)) continue;
     if (
       item.type === "user_message" &&
       item.inputIntent === "queued_turn" &&
@@ -669,6 +724,9 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
               }),
             }
           : {}),
+        ...(item.type === "assistant_message" && item.mediaSizes
+          ? { mediaSizes: item.mediaSizes }
+          : {}),
         runId: item.runId,
         streaming: item.type === "assistant_message" && item.streaming,
         ...(item.type === "user_message"
@@ -712,6 +770,7 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         id: item.id,
         kind: "proposed-plan",
         createdAt,
+        historyOrdinal: item.ordinal,
         proposedPlan,
         ...attemptMetadata,
       });
@@ -727,6 +786,7 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         id: item.id,
         kind: "html-render",
         createdAt,
+        historyOrdinal: item.ordinal,
         runId: item.runId,
         htmlRender,
         ...attemptMetadata,
@@ -745,6 +805,7 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         id: item.id,
         kind: "theme-proposal",
         createdAt,
+        historyOrdinal: item.ordinal,
         runId: item.runId,
         themeProposal,
         sourceThreadId: row.sourceThreadId,
@@ -755,17 +816,35 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
       continue;
     }
 
-    const mcpApp = item.type === "dynamic_tool" ? mcpAppFromToolItem(item) : undefined;
-    if (mcpApp !== undefined) {
+    const homeWidgetId =
+      item.type === "dynamic_tool" && item.status === "completed"
+        ? homeWidgetIdFromToolItem(item)
+        : undefined;
+    if (homeWidgetId !== undefined) {
       entries.push({
         id: item.id,
-        kind: "mcp-app",
+        kind: "home-widget",
         createdAt,
+        historyOrdinal: item.ordinal,
         runId: item.runId,
-        sourceThreadId: row.sourceThreadId,
-        itemId: row.sourceItemId,
-        revision: turnItemDetailRevision(item),
-        mcpApp,
+        widgetId: homeWidgetId,
+        ...attemptMetadata,
+      });
+      continue;
+    }
+
+    const sentMessage =
+      item.type === "dynamic_tool" && item.status === "completed"
+        ? sentMessageFromToolItem(item)
+        : undefined;
+    if (sentMessage !== undefined) {
+      entries.push({
+        id: item.id,
+        kind: "sent-message",
+        createdAt,
+        historyOrdinal: item.ordinal,
+        runId: item.runId,
+        text: sentMessage,
         ...attemptMetadata,
       });
       continue;
@@ -786,9 +865,25 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
       id: item.id,
       kind: "work",
       createdAt,
-      entry: projectedWorkEntry(row),
+      entry: projectedWorkEntry(row, input.resolve ?? mSource, input.locale),
       ...attemptMetadata,
     });
+
+    const mcpApp = item.type === "dynamic_tool" ? mcpAppFromToolItem(item) : undefined;
+    if (mcpApp !== undefined) {
+      entries.push({
+        id: `mcp-app:${item.id}`,
+        kind: "mcp-app",
+        createdAt,
+        historyOrdinal: item.ordinal,
+        runId: item.runId,
+        sourceThreadId: row.sourceThreadId,
+        itemId: row.sourceItemId,
+        revision: turnItemDetailRevision(item),
+        mcpApp,
+        ...attemptMetadata,
+      });
+    }
   }
 
   const retainedMessageIds = new Set([
@@ -849,7 +944,7 @@ export function selectMessageImageResources(
 
 export function selectHandoffImageResources(
   messages: ReadonlyArray<Pick<ChatMessage, "id" | "role" | "attachments">> | undefined,
-  handoffs: Readonly<Record<string, ReadonlyArray<string>>>,
+  handoffs: Readonly<Record<string, ReadonlyArray<string | null>>>,
 ): ReadonlyArray<AttachmentResource> {
   if (Object.keys(handoffs).length === 0) return EMPTY_IMAGE_RESOURCES;
   const attachmentIds = new Set<string>();
@@ -973,6 +1068,9 @@ function canRederiveInPlace(
     item.item.type !== "user_message" &&
     item.item.type !== "assistant_message" &&
     item.item.type !== "user_input_request" &&
+    // An app call projects two entries; in-place reuse replaces one.
+    (previousItem.item.type !== "dynamic_tool" ||
+      mcpAppFromToolItem(previousItem.item) === undefined) &&
     ((input.anchoredMessages?.length ?? 0) === 0 ||
       projectedItemCreatedAt(item) === projectedItemCreatedAt(previousItem))
   );
@@ -1003,7 +1101,8 @@ function reuseTimelineEntries(
     !shallow(input.attachmentUrlById, before.attachmentUrlById) ||
     !shallow(input.attempts, before.attempts) ||
     !shallow(input.nodes, before.nodes) ||
-    !samePlanStatuses(input.plans, before.plans)
+    !samePlanStatuses(input.plans, before.plans) ||
+    input.resolve !== before.resolve
   ) {
     return null;
   }
@@ -1131,18 +1230,22 @@ export function deriveTimelineEntriesFromVisibleTurnItemsWithState(
 export function deriveRevertTurnCountByUserMessageId(input: {
   readonly timelineEntries: ReadonlyArray<TimelineEntry>;
   readonly checkpoints: ReadonlyArray<ThreadCheckpointSummary>;
-  readonly threadStartCheckpointReady: boolean;
-  readonly availableRevertTurnCounts?: ReadonlySet<number> | undefined;
+  readonly historyGaps?: ReadonlyArray<ThreadHistoryGapSeam> | undefined;
+  readonly threadStartCheckpointAvailable: boolean;
+  readonly availableRevertTurnCounts?: ReadonlyMap<RunId | null, number> | undefined;
   readonly unsettledRunId?: RunId | null;
 }): Map<ChatMessage["id"], number> {
-  const readyTurnCountByRunId = new Map<RunId, number>();
-  for (const checkpoint of input.checkpoints) {
-    if (checkpoint.status === "ready") {
-      readyTurnCountByRunId.set(checkpoint.runId, checkpoint.checkpointTurnCount);
-    }
-  }
+  const turnCountByRunId =
+    input.availableRevertTurnCounts ??
+    new Map(
+      input.checkpoints
+        .filter(isRewindableCheckpoint)
+        .map((checkpoint) => [checkpoint.runId, checkpoint.checkpointTurnCount]),
+    );
   const targetByRunId = new Map<RunId, number | undefined>();
   const byUserMessageId = new Map<ChatMessage["id"], number>();
+  const historyGaps = input.historyGaps ?? [];
+  let nextGap = 0;
   let previousRunId: RunId | null = null;
   for (const entry of input.timelineEntries) {
     // Inherited history belongs to the source thread, not our checkpoint scope.
@@ -1150,6 +1253,16 @@ export function deriveRevertTurnCountByUserMessageId(input: {
     const projectedItem =
       entry.kind === "message" ? entry.projectedItem : entry.entry.projectedItem;
     if (projectedItem?.visibility === "inherited") continue;
+    const ordinal = projectedItem?.item.ordinal;
+    if (
+      ordinal !== undefined &&
+      nextGap < historyGaps.length &&
+      ordinal >= historyGaps[nextGap]!.ordinal
+    ) {
+      while (nextGap < historyGaps.length && ordinal >= historyGaps[nextGap]!.ordinal) nextGap += 1;
+      previousRunId = null;
+      targetByRunId.clear();
+    }
     const runId =
       entry.kind === "message"
         ? entry.message.runId
@@ -1161,10 +1274,12 @@ export function deriveRevertTurnCountByUserMessageId(input: {
       targetByRunId.set(
         runId,
         previousRunId === null
-          ? input.threadStartCheckpointReady
+          ? nextGap === 0 &&
+            input.threadStartCheckpointAvailable &&
+            (input.availableRevertTurnCounts?.has(null) ?? true)
             ? 0
             : undefined
-          : readyTurnCountByRunId.get(previousRunId),
+          : turnCountByRunId.get(previousRunId),
       );
       previousRunId = runId;
     }
@@ -1173,26 +1288,15 @@ export function deriveRevertTurnCountByUserMessageId(input: {
     if (message.role !== "user" || message.runId === input.unsettledRunId) continue;
     if (message.inputIntent !== "turn_start" && message.inputIntent !== "queued_turn") continue;
     const target = targetByRunId.get(runId);
-    if (
-      target !== undefined &&
-      (input.availableRevertTurnCounts === undefined || input.availableRevertTurnCounts.has(target))
-    )
-      byUserMessageId.set(message.id, target);
+    if (target !== undefined) byUserMessageId.set(message.id, target);
   }
   return byUserMessageId;
 }
 
-export function findRevertCheckpoint(
-  checkpoints: ReadonlyArray<OrchestrationV2Checkpoint>,
-  turnCount: number,
-): OrchestrationV2Checkpoint | undefined {
-  return checkpoints.findLast(
-    (checkpoint) =>
-      checkpoint.status === "ready" &&
-      (turnCount === 0
-        ? checkpoint.ordinalWithinScope === 0 && checkpoint.appRunOrdinal === null
-        : checkpoint.appRunOrdinal === turnCount),
-  );
+// A missing or failed snapshot (no git, a side chat, a capture error) still pins a
+// conversation position; only restoring files needs a ready one.
+function isRewindableCheckpoint(checkpoint: Pick<OrchestrationV2Checkpoint, "status">) {
+  return checkpoint.status !== "stale";
 }
 
 export function derivePhase(runtime: ThreadStructureRuntime | null): SessionPhase {

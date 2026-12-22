@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - lstat (no symlink followed) and the folder's name hash.
+// oxlint-disable effecttsgo/node-builtin-import -- lstat (no symlink followed) and the folder's name hash.
 /**
  * Where the plaintext of a `file` answer of request_secret goes for the agent's own shell: an
  * owner-only folder in memory (`$XDG_RUNTIME_DIR`, else `/dev/shm`), never a symlink, never one

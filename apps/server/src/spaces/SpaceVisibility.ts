@@ -265,7 +265,7 @@ const make = Effect.gen(function* () {
   // exist yet when the layer is built).
   const hubReals =
     baseDir === undefined
-      ? Effect.succeed(undefined)
+      ? Effect.undefined
       : yield* Effect.cached(DirectoryRoots.hubFolderReals(directories, baseDir));
 
   // Whether `directory` is inside a recorded root today's rule trusts (`directoryRoots`), so rows

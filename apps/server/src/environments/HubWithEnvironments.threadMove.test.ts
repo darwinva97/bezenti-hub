@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the tests read and write files on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- the tests read and write files on disk.
 import * as NodeFSP from "node:fs/promises";
 
 import { assert, describe, it } from "@effect/vitest";
@@ -357,38 +357,33 @@ const recordMove = Effect.fn(function* (
     readonly actor: UserId;
   },
 ) {
-  const thread = yield* hub
-    .service(ProjectionStore.ProjectionStoreV2)
-    .getThread(input.threadId)
-    .pipe(Effect.orDie);
+  const thread = yield* hub.service(ProjectionStore.ProjectionStoreV2).getThread(input.threadId);
   const at = "2026-01-01T00:00:00.000Z";
-  yield* hub.server.eventSink
-    .write({
-      events: [
-        {
-          id: EventId.make(`event:recorded-move:${input.step}`),
-          type: "thread.move-updated",
-          threadId: input.threadId,
-          occurredAt: thread.updatedAt,
-          payload: {
-            ...thread,
-            move: {
-              id: `command:recorded-move:${input.step}`,
-              sourceEnvironmentId: input.source,
-              targetEnvironmentId: input.target,
-              ifRunning: "wait",
-              actorUserId: input.actor,
-              step: input.step,
-              status: "running",
-              startedAt: at,
-              updatedAt: at,
-            },
+  yield* hub.server.eventSink.write({
+    events: [
+      {
+        id: EventId.make(`event:recorded-move:${input.step}`),
+        type: "thread.move-updated",
+        threadId: input.threadId,
+        occurredAt: thread.updatedAt,
+        payload: {
+          ...thread,
+          move: {
+            id: `command:recorded-move:${input.step}`,
+            sourceEnvironmentId: input.source,
+            targetEnvironmentId: input.target,
+            ifRunning: "wait",
+            actorUserId: input.actor,
+            step: input.step,
+            status: "running",
+            startedAt: at,
+            updatedAt: at,
           },
         },
-      ],
-    })
-    .pipe(Effect.orDie);
-});
+      },
+    ],
+  });
+}, Effect.orDie);
 
 const refusalOf = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<string> =>
   effect.pipe(

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetchInEffect:off globalTimers:off globalJsonInEffect:off - a client on the real port over the fake CLIProxyAPI.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch-in-effect, effecttsgo/global-json-in-effect -- a client on the real port over the fake CLIProxyAPI.
 /**
  * The AI gateway layer on a real port over the fake CLIProxyAPI, with Ada (Admin), Grace (Member)
  * and Linus (Guest) of Acme and Gus of Globex (shared by the gateway layer's and usage's tests).

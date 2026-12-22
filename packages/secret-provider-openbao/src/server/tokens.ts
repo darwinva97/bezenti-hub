@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- a token's identity is a hash of its sign-in.
+// oxlint-disable effecttsgo/node-builtin-import -- a token's identity is a hash of its sign-in.
 /**
  * OpenBao tokens, held in memory only, one per sign-in identity. A sign-in in flight is shared;
  * at two thirds of its lease a token is renewed (or replaced) in the background, and an expired

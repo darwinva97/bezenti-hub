@@ -11,17 +11,17 @@ import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"
 import * as Effect from "effect/Effect";
 
 import * as EnvironmentExecutor from "../environment/EnvironmentExecutor.ts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 
 const driver = ProviderDriverKind.make("codex");
 const instanceId = ProviderInstanceId.make("codex");
 const modelSelection = { instanceId, model: "test-model" };
 
 // A remote Environment answers from its snapshot; the adapter must not be asked while deciding.
-const adapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
+const adapter: ProviderAdapter.ProviderAdapter["Service"] = {
   instanceId,
   driver,
   getCapabilities: () => Effect.die("The Orchestrator asked the adapter while deciding"),
@@ -41,7 +41,7 @@ const snapshotCapabilities = EnvironmentExecutor.EnvironmentCapabilityCache.of({
         provider: driver,
         enabled: true,
         continuationKey: "codex:remote",
-        capabilities: CodexProviderCapabilitiesV2,
+        capabilities: CodexProviderCapabilities,
       };
     }),
 });

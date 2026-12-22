@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- pins the machine's address; reads the Hub's own.
 /**
  * «Add a machine over SSH»: after the Owner confirms the host key, the Hub runs four steps there
  * and keeps their output; a failure or cancel stops there and undoes the grant and registration.
@@ -655,15 +654,13 @@ const make = Effect.gen(function* () {
         );
         return viewOf(run);
       }).pipe(
-        Effect.onExit((exit) =>
-          Exit.isSuccess(exit)
-            ? Effect.void
-            : finish(
-                run,
-                Cause.hasInterrupts(exit.cause)
-                  ? { _tag: "cancelled", message: "The run stopped before its host key was shown." }
-                  : { _tag: "failed", message: "The run could not start." },
-              ),
+        Effect.onError((cause) =>
+          finish(
+            run,
+            Cause.hasInterrupts(cause)
+              ? { _tag: "cancelled", message: "The run stopped before its host key was shown." }
+              : { _tag: "failed", message: "The run could not start." },
+          ),
         ),
         Effect.ensuring(Effect.sync(() => (run.starting = false))),
       );
@@ -912,27 +909,28 @@ const make = Effect.gen(function* () {
       const service = yield* runStep(run, connected, "service", serviceScript(), undefined);
       yield* awaitReached(run, service, environmentId);
       yield* keep(run, environmentId).pipe(
+        Effect.tapError((cause) =>
+          Effect.logError("The Hub could not record a machine added over SSH", { cause }),
+        ),
         Effect.mapError(() => new StepFailed({ message: "The Hub could not record the machine." })),
       );
       service.state = "succeeded";
     });
     yield* work.pipe(
-      Effect.onExit((exit) =>
-        Exit.isSuccess(exit)
-          ? Effect.void
-          : Effect.gen(function* () {
-              const interrupted = Cause.hasInterrupts(exit.cause);
-              // Where it stopped: the step running, or (stopped between two) the next one.
-              const step =
-                run.steps.find((entry) => entry.state === "running") ??
-                run.steps.find((entry) => entry.state === "pending") ??
-                run.steps[run.steps.length - 1]!;
-              if (step.state === "running" || step.state === "pending") {
-                step.state = interrupted ? "cancelled" : "failed";
-              }
-              yield* undo(run, session, step);
-              if (run.didInstall) say(run, step, leftoverNote(policy.version));
-            }),
+      Effect.onError((cause) =>
+        Effect.gen(function* () {
+          const interrupted = Cause.hasInterrupts(cause);
+          // Where it stopped: the step running, or (stopped between two) the next one.
+          const step =
+            run.steps.find((entry) => entry.state === "running") ??
+            run.steps.find((entry) => entry.state === "pending") ??
+            run.steps[run.steps.length - 1]!;
+          if (step.state === "running" || step.state === "pending") {
+            step.state = interrupted ? "cancelled" : "failed";
+          }
+          yield* undo(run, session, step);
+          if (run.didInstall) say(run, step, leftoverNote(policy.version));
+        }),
       ),
       Effect.scoped,
     );

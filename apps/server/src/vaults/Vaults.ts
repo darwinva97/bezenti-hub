@@ -465,9 +465,9 @@ const unavailable = Vaults.of({
   putEntry: refuse,
   deleteEntry: refuse,
   dismissUnlinked: Effect.fail(UNAVAILABLE),
-  variableValue: Effect.fn("Vaults.unavailableVariableValue")(function* (_entry: unknown) {
-    return undefined;
-  }),
+  variableValue: Effect.fn("Vaults.unavailableVariableValue")(
+    (_entry: unknown) => Effect.undefined,
+  ),
   choices: refuse,
   setSpaceDefaults: refuse,
   setProjectChoice: refuse,
@@ -489,7 +489,7 @@ const make = Effect.gen(function* () {
   const providerReads = yield* Effect.serviceOption(ProviderReads.ProviderReads);
   const providerStatus = (providerId: string | null) =>
     providerId === null || Option.isNone(providerReads)
-      ? Effect.succeed(undefined)
+      ? Effect.undefined
       : providerReads.value.status(providerId);
   /**
    * A Provider entry's provider as Settings says, broken too when its scope (ticket 03) no
@@ -905,7 +905,7 @@ const make = Effect.gen(function* () {
       Effect.all([
         readsVariables && classOf(row) === "variable" && valueIdOf(row) !== null
           ? readValue(valueIdOf(row)).pipe(Effect.orElseSucceed(() => undefined))
-          : Effect.succeed(undefined),
+          : Effect.undefined,
         providerStatusOf(row),
       ]).pipe(
         Effect.map(([value, provider]) =>
@@ -1812,10 +1812,8 @@ const make = Effect.gen(function* () {
           });
         }),
       ).pipe(
-        Effect.catch((error) =>
-          // A name taken meanwhile says so; anything else stays storage's.
-          nameTaken(row.vaultId, input.name).pipe(Effect.andThen(Effect.fail(error))),
-        ),
+        // A name taken meanwhile says so; anything else stays storage's.
+        Effect.tapError(() => nameTaken(row.vaultId, input.name)),
       );
       return yield* result(can, resource, row.vaultId, entryId, [
         ...warningsFor(entryClass, true),

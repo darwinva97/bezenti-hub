@@ -4,7 +4,7 @@
  * in windows (`files.streamAsset`) each time the URL is fetched; the machine resolves the path
  * inside the Thread's workspace, symlinks followed, on every call.
  */
-// @effect-diagnostics nodeBuiltinImport:off - the window is read from the validated descriptor.
+// oxlint-disable effecttsgo/node-builtin-import -- the window is read from the validated descriptor.
 import * as NodePath from "node:path";
 
 import type { EnvironmentId } from "@t3tools/contracts";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - a real tmpfs folder, links planted in it and modes read back.
+// oxlint-disable effecttsgo/node-builtin-import -- a real tmpfs folder, links planted in it and modes read back.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

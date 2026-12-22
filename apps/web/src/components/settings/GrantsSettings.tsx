@@ -210,9 +210,8 @@ export function LendMachineDialog({
       onClose();
     } catch (cause) {
       setError(errorMessageOf(cause, "The loan did not go through."));
-    } finally {
-      setPending(false);
     }
+    setPending(false);
   };
   const loadTargets = useEffectEvent((target: EnvironmentId) =>
     Promise.all([
@@ -275,17 +274,15 @@ export function LendMachineDialog({
       if (environmentId === null) return;
       setPending(true);
       setError(null);
-      try {
-        const made = await createOffer({
-          environmentId,
-          input: { resource: { kind: "environment", environmentId: machine.id }, limits },
-        });
-        if (made._tag !== "Success") throw squashAtomCommandFailure(made);
+      const made = await createOffer({
+        environmentId,
+        input: { resource: { kind: "environment", environmentId: machine.id }, limits },
+      });
+      setPending(false);
+      if (made._tag === "Success") {
         setLink(offerLinkOf(made.value, readHubLinkOrigin() ?? window.location.origin));
-      } catch (cause) {
-        setError(errorMessageOf(cause, "The link was not made."));
-      } finally {
-        setPending(false);
+      } else {
+        setError(errorMessageOf(squashAtomCommandFailure(made), "The link was not made."));
       }
       return;
     }
@@ -301,9 +298,8 @@ export function LendMachineDialog({
         setStepUp(emptyStepUp(read));
       } catch (cause) {
         setError(errorMessageOf(cause, "Could not read your account."));
-      } finally {
-        setPending(false);
       }
+      setPending(false);
       return;
     }
     if (stepUp.viaKeycloak) {
@@ -591,9 +587,8 @@ function GrantsSection({ environmentId }: { readonly environmentId: EnvironmentI
       void loadSpaces(environmentId);
     } catch (cause) {
       setError(errorMessageOf(cause, "That change did not go through."));
-    } finally {
-      setPending(false);
     }
+    setPending(false);
   };
   /** Accepting a machine asks for a strong factor (the account says which one); an AI account not. */
   const openAccept = async (grant: Grant) => {
@@ -612,9 +607,8 @@ function GrantsSection({ environmentId }: { readonly environmentId: EnvironmentI
       setAccepting({ grant, account, stepUp: emptyStepUp(account) });
     } catch (cause) {
       setError(errorMessageOf(cause, "Could not read your account."));
-    } finally {
-      setPending(false);
     }
+    setPending(false);
   };
   const acceptMachine = async (target: NonNullable<typeof accepting>) => {
     if (!target.stepUp.viaKeycloak) {

@@ -182,6 +182,7 @@ const layerThreadReads = Layer.effect(
       listOlderSettledThreads: store.listOlderSettledThreads,
       listActiveSubagentThreadIds: store.listActiveSubagentThreadIds,
       getThreadShell: store.getThreadShell,
+      getThreadRecords: store.getThreadRecords,
       getThreadSnapshot: store.getThreadSnapshot,
       getThreadSnapshotWindow: store.getThreadSnapshotWindow,
       ensureLegacyTranscript: () => Effect.void,
@@ -205,6 +206,7 @@ const layerThreads = Layer.mergeAll(
 // Pull Request reads are not under test; one that reaches the service says so.
 const layerPullRequests = Layer.mock(PullRequestService.PullRequestService)({
   diff: () => Effect.die("the diff was read"),
+  pollsChecks: () => false,
 });
 
 /** A Sandbox runtime for the testkit Hub; without one, Sandboxes are listed but never made. */
@@ -284,6 +286,7 @@ const makeLayerServices = (
           MembershipService.layer,
           InstallationUserService.layer,
           SpaceVisibility.layer,
+          // oxlint-disable-next-line effecttsgo/layer-merge-all-with-dependencies -- its siblings take the same layer from the base below
           AuditLog.layer,
           // The Hub machine runs Threads here unless a test says otherwise (the dev setting). The
           // Owner's SSH installs register machines with it, by the test's policy if it has one.

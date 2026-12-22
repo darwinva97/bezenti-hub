@@ -241,7 +241,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-chromium-shell-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+          key: playwright-chromium-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
 
       - name: Chromium
         if: matrix.shard.chromium
@@ -249,10 +249,16 @@ jobs:
           CLI: ${{ steps.playwright.outputs.cli }}
           CACHED: ${{ steps.chromium_cache.outputs.cache-hit }}
         run: |
-          if [ "$CACHED" != true ]; then node "$CLI" install --only-shell chromium; fi
+          # Playwright 1.64 launches full Chromium for persistent contexts (server preview tests).
+          if [ "$CACHED" != true ]; then node "$CLI" install chromium; fi
           browser=$(find "$HOME/.cache/ms-playwright" -name chrome-headless-shell -type f -print -quit)
           test -n "$browser"
           if ldd "$browser" | grep '=> not found'; then node "$CLI" install-deps chromium; fi
+          # Ubuntu 24.04 blocks the unprivileged user namespaces Chrome's sandbox needs; the
+          # server's persistent preview profiles launch with the sandbox on.
+          if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
 
       # Dependencias optimizadas de Vite: si no, las pruebas de navegador las rehacen en cada ejecución.
       - name: Cache Vite dependencies

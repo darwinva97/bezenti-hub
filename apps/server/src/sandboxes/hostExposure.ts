@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- reads the host's listening sockets from /proc.
+// oxlint-disable effecttsgo/node-builtin-import -- reads the host's listening sockets from /proc.
 /**
  * What a dedicated machine's container could reach of its host. Its network has no host loopback,
  * but every other address of the host is a route away, and rootless Podman cannot firewall it: a

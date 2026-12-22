@@ -1,15 +1,12 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
-  AuthMcpClientAccess,
   AuthStandardClientScopes,
   type AuthCreatePairingCredentialInput,
   EnvironmentHttpApi,
-  mcpClientScopes,
 } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
-import * as Context from "effect/Context";
-import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Etag from "effect/http/Etag";
@@ -22,6 +19,7 @@ import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ServerHttp from "../http.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
@@ -72,6 +70,7 @@ const makeLayerRoutes = (
       ),
       Layer.provide(AuthHttp.layerAuthenticatedAuth),
       Layer.provide(layerTestPeer),
+      Layer.provide(ServerHttp.layerApiBodyLimit),
     ),
   ).pipe(
     Layer.provideMerge(layerEnvironmentAuth),
@@ -82,7 +81,6 @@ const makeLayerRoutes = (
         Layer.provideMerge(Etag.layerWeak),
       ),
     ),
-    Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -118,8 +116,7 @@ const withRoutes = <A, E>(
   ) => Effect.Effect<A, E>,
 ) =>
   Effect.gen(function* () {
-    const random = yield* SecureRandom.SecureRandom;
-    const context = Context.make(SecureRandom.SecureRandom, random);
+    const clock = yield* Clock.Clock;
     let routerAuth: EnvironmentAuth.EnvironmentAuth["Service"] | undefined;
     let routerSecrets: ServerSecretStore.ServerSecretStore["Service"] | undefined;
     const layerRoutes = makeLayerRoutes(
@@ -129,25 +126,35 @@ const withRoutes = <A, E>(
       (secrets) => {
         routerSecrets = secrets;
       },
-    );
+    ).pipe(Layer.provideMerge(Layer.succeed(Clock.Clock, clock)));
     return yield* Effect.acquireUseRelease(
       Effect.sync(() => HttpRouter.toWebHandler(layerRoutes, { disableLogger: true })),
       (web) =>
         Effect.gen(function* () {
-          const handler: Handler = (request) => Effect.promise(() => web.handler(request, context));
+          const handler: Handler = (request) => Effect.promise(() => web.handler(request));
           yield* handler(at("/.well-known/oauth-authorization-server"));
           return yield* use(handler, routerAuth!, routerSecrets!);
         }),
       (web) => Effect.promise(() => web.dispose()),
     );
-  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
+  });
 
 const json = <A>(response: Response) => Effect.promise(() => response.json() as Promise<A>);
 
-const postJson = (path: string, body: unknown, cookie?: string) =>
+/** `credential` is a browser cookie, `Bearer <token>`, or the headers of a DPoP request. */
+const postJson = (path: string, body: unknown, credential?: string | Record<string, string>) =>
   at(path, {
     method: "POST",
-    headers: { "content-type": "application/json", ...(cookie ? { cookie } : {}) },
+    headers: {
+      "content-type": "application/json",
+      ...(credential === undefined
+        ? {}
+        : typeof credential !== "string"
+          ? credential
+          : credential.startsWith("Bearer ")
+            ? { authorization: credential }
+            : { cookie: credential }),
+    },
     body: encodeJson(body),
   });
 
@@ -155,7 +162,7 @@ const decide = (
   handler: Handler,
   authorization: Record<string, string>,
   decision: Record<string, string>,
-  cookie?: string,
+  cookie?: string | Record<string, string>,
 ) =>
   handler(postJson("/oauth/mcp/decision", { authorization, decision }, cookie)).pipe(
     Effect.flatMap((response) =>
@@ -195,7 +202,7 @@ const authorizeParams = (clientId: string, redirect = "http://localhost:51234/ca
   resource: `${ORIGIN}/mcp`,
 });
 
-it.live("derives discovery metadata from the origin the client reached", () =>
+it.effect("derives discovery metadata from the origin the client reached", () =>
   withRoutes((handler) =>
     Effect.gen(function* () {
       const resource = yield* handler(at("/.well-known/oauth-protected-resource/mcp"));
@@ -211,13 +218,34 @@ it.live("derives discovery metadata from the origin the client reached", () =>
         authorization_endpoint: `${ORIGIN}/oauth/mcp/authorize`,
         token_endpoint: `${ORIGIN}/oauth/mcp/token`,
         registration_endpoint: `${ORIGIN}/oauth/mcp/register`,
+        revocation_endpoint: `${ORIGIN}/oauth/mcp/revoke`,
         code_challenge_methods_supported: ["S256"],
       });
     }),
   ),
 );
 
-it.live("registers loopback and https clients and never redirects for an unverified client", () =>
+it.effect("answers 413 to a body over the API limit", () =>
+  withRoutes((handler) =>
+    Effect.gen(function* () {
+      const body = "x".repeat(ServerHttp.API_MAX_BODY_BYTES + 1);
+      for (const [path, contentType] of [
+        ["/api/auth/browser-session", "application/json"],
+        ["/oauth/token", "application/x-www-form-urlencoded"],
+        ["/oauth/mcp/register", "application/json"],
+      ]) {
+        const init = { method: "POST", headers: { "content-type": contentType! } };
+        expect((yield* handler(at(path!, { ...init, body }))).status, path).toBe(413);
+        // A chunked body declares no length, so the reader itself has to stop.
+        const chunked = new Blob([body]).stream();
+        const streamed = at(path!, { ...init, body: chunked, duplex: "half" } as RequestInit);
+        expect((yield* handler(streamed)).status, `${path} chunked`).toBe(413);
+      }
+    }),
+  ),
+);
+
+it.effect("registers loopback and https clients and never redirects for an unverified client", () =>
   withRoutes((handler) =>
     Effect.gen(function* () {
       for (const refused of [
@@ -230,6 +258,46 @@ it.live("registers loopback and https clients and never redirects for an unverif
         const response = yield* register(handler, refused);
         expect(response.status).toBe(400);
         expect(yield* json<unknown>(response)).toMatchObject({ error: "invalid_redirect_uri" });
+      }
+      // JSON escaping can inflate the signed client_id past what an authorize URL can carry.
+      const oversized = yield* handler(
+        at("/oauth/mcp/register", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: encodeJson({
+            redirect_uris: Array.from(
+              { length: 10 },
+              (_, index) => `https://bot.example/${index}/${'"'.repeat(480)}`,
+            ),
+          }),
+        }),
+      );
+      expect(oversized.status).toBe(400);
+      const fiveLongCallbacks = yield* handler(
+        at("/oauth/mcp/register", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: encodeJson({
+            client_name: "A".repeat(100),
+            redirect_uris: Array.from(
+              { length: 5 },
+              (_, index) => `https://a.co/${index}/${"界".repeat(497)}`,
+            ),
+          }),
+        }),
+      );
+      expect(fiveLongCallbacks.status).toBe(201);
+
+      for (const malformed of [
+        { client_name: 42, redirect_uris: [REDIRECT] },
+        { redirect_uris: REDIRECT },
+      ]) {
+        const response = yield* handler(postJson("/oauth/mcp/register", malformed));
+        expect(response.status).toBe(400);
+        expect(response.headers.get("content-type")).toMatch(/^application\/json/);
+        expect(yield* json<{ error: string }>(response)).toMatchObject({
+          error: expect.stringMatching(/^invalid_(client_metadata|redirect_uri)$/),
+        });
       }
 
       const registered = yield* register(handler);
@@ -287,7 +355,7 @@ it.live("registers loopback and https clients and never redirects for an unverif
   ),
 );
 
-it.live("refuses Peer Links: their registration and the client ids they were issued", () =>
+it.effect("refuses Peer Links: their registration and the client ids they were issued", () =>
   withRoutes((handler, _auth, secrets) =>
     Effect.gen(function* () {
       const registration = yield* handler(
@@ -333,7 +401,7 @@ it.live("refuses Peer Links: their registration and the client ids they were iss
   ),
 );
 
-it.live("signs in with a pairing code and issues a token only /mcp accepts", () =>
+it.effect("signs in with a pairing code and issues a token only /mcp accepts", () =>
   withRoutes((handler, auth) =>
     Effect.gen(function* () {
       const clientId = yield* registeredClientId(handler);
@@ -414,11 +482,27 @@ it.live("signs in with a pairing code and issues a token only /mcp accepts", () 
         }),
       );
       expect(ticket.status).toBe(401);
+
+      // Revocation ends only an MCP client's own session; any other token is answered alike and kept.
+      const owner = yield* auth.exchangeBootstrapCredentialForAccessToken(
+        (yield* auth.issuePairingCredential()).credential,
+        undefined,
+        { deviceType: "desktop", ipAddress: "127.0.0.1" },
+      );
+      const bearer = (token: string) =>
+        HttpServerRequest.fromWeb(at("/api", { headers: { authorization: `Bearer ${token}` } }));
+      for (const other of ["not-a-token", owner.access_token]) {
+        expect((yield* handler(at("/oauth/mcp/revoke", form({ token: other })))).status).toBe(200);
+      }
+      yield* auth.authenticateHttpRequest(bearer(owner.access_token));
+      const revoked = yield* handler(at("/oauth/mcp/revoke", form({ token: token.access_token })));
+      expect(revoked.status).toBe(200);
+      yield* auth.authenticateMcpClient(bearer(token.access_token)).pipe(Effect.flip);
     }),
   ),
 );
 
-it.live("signs in a hosted agent with an https callback that asked for a client secret", () =>
+it.effect("signs in a hosted agent with an https callback that asked for a client secret", () =>
   withRoutes((handler, auth) =>
     Effect.gen(function* () {
       const callbackUrl = "https://bot.example/oauth/callback";
@@ -480,7 +564,50 @@ it.live("signs in a hosted agent with an https callback that asked for a client 
   ),
 );
 
-it.live("rejects a wrong PKCE verifier and spends the code", () =>
+it.effect("issues no session for a sign-in approved before all other sessions were revoked", () =>
+  withRoutes((handler, auth) =>
+    Effect.gen(function* () {
+      const clientId = yield* registeredClientId(handler);
+      const params = authorizeParams(clientId);
+      const approved = yield* decide(handler, params, {
+        _tag: "pairing-code",
+        access: "approval-required",
+        code: (yield* auth.issuePairingCredential()).credential,
+      });
+      const code = new URL(approved.redirectTo!).searchParams.get("code")!;
+      const issuedOwner = yield* auth.issueSession();
+      const owner = yield* auth.authenticateHttpRequest(
+        HttpServerRequest.fromWeb(
+          at("/api", { headers: { authorization: `Bearer ${issuedOwner.token}` } }),
+        ),
+      );
+      yield* auth.revokeOtherClientSessions(owner);
+
+      const response = yield* handler(
+        at(
+          "/oauth/mcp/token",
+          form({
+            grant_type: "authorization_code",
+            code,
+            redirect_uri: params.redirect_uri,
+            client_id: clientId,
+            code_verifier: verifier,
+          }),
+        ),
+      );
+      expect(response.status).toBe(400);
+      expect(yield* json<unknown>(response)).toEqual({
+        error: "invalid_grant",
+        error_description: "The authorization code is invalid or expired.",
+      });
+      expect((yield* auth.listSessions()).map((session) => session.sessionId)).toEqual([
+        owner.sessionId,
+      ]);
+    }),
+  ),
+);
+
+it.effect("rejects a wrong PKCE verifier and spends the code", () =>
   withRoutes((handler, auth) =>
     Effect.gen(function* () {
       const clientId = yield* registeredClientId(handler);
@@ -513,7 +640,7 @@ it.live("rejects a wrong PKCE verifier and spends the code", () =>
   ),
 );
 
-it.live(
+it.effect(
   "denies and refuses codes bound to another client's key or without the scopes it grants",
   () =>
     withRoutes((handler, auth) =>
@@ -590,24 +717,76 @@ it.live(
     ),
 );
 
-it.live("a code minted with an access level's scopes approves that access", () =>
+it.effect("an app approval code approves only an app sign-in, at its own level", () =>
   withRoutes((handler, auth) =>
     Effect.gen(function* () {
-      const params = authorizeParams(yield* registeredClientId(handler));
-      for (const access of AuthMcpClientAccess.literals) {
-        const code = yield* auth.issuePairingCredential({ scopes: [...mcpClientScopes(access)] });
-        const approval = yield* decide(handler, params, {
+      const clientId = yield* registeredClientId(handler);
+      const params = authorizeParams(clientId);
+      const issued = yield* auth.issuePairingCredential({ access: "approval-required" });
+      expect(issued.access).toBe("approval-required");
+      const code = issued.credential;
+      expect(code).toMatch(/^SUPERVISED-[2-9A-HJ-NP-Z]{12}$/);
+
+      // Signing in a browser and a token exchange refuse it and leave it unspent.
+      const browser = yield* handler(
+        at("/api/auth/browser-session", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: encodeJson({ credential: code }),
+        }),
+      );
+      expect(browser.status).toBe(401);
+      const exchanged = yield* auth
+        .exchangeBootstrapCredentialForAccessToken(code, undefined, {
+          deviceType: "bot",
+          ipAddress: "127.0.0.1",
+        })
+        .pipe(Effect.flip);
+      expect(exchanged._tag).toBe("ServerAuthInvalidCredentialError");
+      // Supervised and Auto share scopes, so only the code's own level may spend it.
+      const otherLevel = yield* decide(handler, params, {
+        _tag: "pairing-code",
+        access: "auto",
+        code,
+      });
+      expect(otherLevel.status).toBe(400);
+
+      const approved = yield* decide(handler, params, {
+        _tag: "pairing-code",
+        access: "approval-required",
+        code: code.toLowerCase(),
+      });
+      expect(approved.status).toBe(200);
+      const token = yield* handler(
+        at(
+          "/oauth/mcp/token",
+          form({
+            grant_type: "authorization_code",
+            code: new URL(approved.redirectTo!).searchParams.get("code")!,
+            redirect_uri: params.redirect_uri,
+            client_id: clientId,
+            code_verifier: verifier,
+          }),
+        ),
+      ).pipe(Effect.flatMap(json<{ access_token: string }>));
+      const signedIn = yield* auth.authenticateMcpClient(
+        HttpServerRequest.fromWeb(
+          at("/mcp", { headers: { authorization: `Bearer ${token.access_token}` } }),
+        ),
+      );
+      expect(signedIn.access).toBe("approval-required");
+      expect(
+        (yield* decide(handler, params, {
           _tag: "pairing-code",
-          access,
-          code: code.credential,
-        });
-        expect(approval.status, access).toBe(200);
-      }
+          access: "approval-required",
+          code,
+        })).status,
+      ).toBe(400);
     }),
   ),
 );
 
-it.live("one-click approves only access the browser session holds the scopes for", () =>
+it.effect("one-click approves only access the browser session holds the scopes for", () =>
   withRoutes((handler, auth) =>
     Effect.gen(function* () {
       const clientId = yield* registeredClientId(handler);

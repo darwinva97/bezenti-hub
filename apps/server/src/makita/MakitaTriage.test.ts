@@ -1,4 +1,3 @@
-// @effect-diagnostics globalJsonInEffect:off - the audit rows as stored.
 /**
  * Makita tickets 23 and 24: a task's agent searches its own repository only (never another, its
  * qualifiers gone, results framed and bounded, the rate-limit hold shared), sees the other live

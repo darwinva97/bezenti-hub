@@ -11,6 +11,8 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 
@@ -22,7 +24,14 @@ import {
 } from "../linuxSecretStorage.ts";
 import { isValidDistroName } from "../wsl/wslPathParsing.ts";
 
+const CustomFrontend = Schema.Union([
+  Schema.Struct({ directory: Schema.NonEmptyString }),
+  Schema.Struct({ server: Schema.NonEmptyString, publicKey: Schema.NonEmptyString }),
+]);
+export type CustomFrontend = typeof CustomFrontend.Type;
+
 export interface DesktopSettings {
+  readonly customFrontend: CustomFrontend | null;
   readonly localEnvironmentEnabled: boolean;
   readonly linuxPasswordStore: LinuxPasswordStorePreference;
   readonly mainWindowBounds: DesktopWindowBounds | null;
@@ -46,9 +55,12 @@ export interface DesktopSettingsChange {
 }
 
 const DEFAULT_TAILSCALE_SERVE_PORT = 443;
-const MIN_MAIN_WINDOW_SIZE = {
-  width: 840,
-  height: 620,
+// Fits half and third tiles of common scaled displays (down to 480x432 DIP) on
+// Wayland, where Electron's client-side frame adds 32x42 DIP to the enforced
+// minimum. The web layout already handles phone widths.
+export const MIN_MAIN_WINDOW_SIZE = {
+  width: 400,
+  height: 360,
 } as const;
 export const DesktopWindowBoundsSchema = Schema.Struct({
   x: Schema.Int,
@@ -63,6 +75,7 @@ export const DEFAULT_MAIN_WINDOW_SIZE = {
 } as const;
 
 export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
+  customFrontend: null,
   localEnvironmentEnabled: true,
   linuxPasswordStore: DEFAULT_LINUX_PASSWORD_STORE,
   mainWindowBounds: null,
@@ -84,20 +97,26 @@ const DesktopWindowBoundsDocument = Schema.Struct({
   height: Schema.Number,
 });
 
+// A value this build cannot read drops only its own key, so the rest of the file
+// still loads and is written back instead of every setting resetting to defaults.
+const optionalReadableKey = <S extends Schema.Top>(schema: S) =>
+  Schema.optionalKey(schema.pipe(Schema.catchDecoding(() => Effect.succeedNone)));
+
 const DesktopSettingsDocument = Schema.Struct({
-  localEnvironmentEnabled: Schema.optionalKey(Schema.Boolean),
-  linuxPasswordStore: Schema.optionalKey(Schema.Unknown),
-  mainWindowBounds: Schema.optionalKey(Schema.NullOr(DesktopWindowBoundsDocument)),
-  mainWindowMaximized: Schema.optionalKey(Schema.Boolean),
-  serverExposureMode: Schema.optionalKey(DesktopServerExposureModeSchema),
-  tailscaleServeEnabled: Schema.optionalKey(Schema.Boolean),
-  tailscaleServePort: Schema.optionalKey(Schema.Number),
-  wslBackendEnabled: Schema.optionalKey(Schema.Boolean),
-  wslMode: Schema.optionalKey(Schema.Literals(["local", "wsl"])),
-  wslDistro: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  wslOnly: Schema.optionalKey(Schema.Boolean),
-  joinedEnvironmentEnabled: Schema.optionalKey(Schema.Boolean),
-  joinedEnvironmentKeepRunning: Schema.optionalKey(Schema.Boolean),
+  customFrontend: optionalReadableKey(CustomFrontend),
+  localEnvironmentEnabled: optionalReadableKey(Schema.Boolean),
+  linuxPasswordStore: optionalReadableKey(Schema.Unknown),
+  mainWindowBounds: optionalReadableKey(Schema.NullOr(DesktopWindowBoundsDocument)),
+  mainWindowMaximized: optionalReadableKey(Schema.Boolean),
+  serverExposureMode: optionalReadableKey(DesktopServerExposureModeSchema),
+  tailscaleServeEnabled: optionalReadableKey(Schema.Boolean),
+  tailscaleServePort: optionalReadableKey(Schema.Number),
+  wslBackendEnabled: optionalReadableKey(Schema.Boolean),
+  wslMode: optionalReadableKey(Schema.Literals(["local", "wsl"])),
+  wslDistro: optionalReadableKey(Schema.NullOr(Schema.String)),
+  wslOnly: optionalReadableKey(Schema.Boolean),
+  joinedEnvironmentEnabled: optionalReadableKey(Schema.Boolean),
+  joinedEnvironmentKeepRunning: optionalReadableKey(Schema.Boolean),
 });
 
 type DesktopSettingsDocument = typeof DesktopSettingsDocument.Type;
@@ -142,6 +161,9 @@ export class DesktopAppSettings extends Context.Service<
   {
     readonly load: Effect.Effect<DesktopSettings>;
     readonly get: Effect.Effect<DesktopSettings>;
+    readonly setCustomFrontend: (
+      frontend: CustomFrontend | null,
+    ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
     readonly setLocalEnvironmentEnabled: (
       enabled: boolean,
     ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
@@ -199,6 +221,7 @@ function normalizeDesktopSettingsDocument(parsed: DesktopSettingsDocument): Desk
     (parsed.wslBackendEnabled === undefined && parsed.wslMode === "wsl");
 
   return {
+    customFrontend: parsed.customFrontend ?? null,
     localEnvironmentEnabled: parsed.localEnvironmentEnabled !== false,
     linuxPasswordStore: normalizeLinuxPasswordStorePreference(parsed.linuxPasswordStore),
     mainWindowBounds,
@@ -221,6 +244,7 @@ function toDesktopSettingsDocument(
 ): DesktopSettingsDocument {
   const document: Mutable<DesktopSettingsDocument> = {};
 
+  if (settings.customFrontend) document.customFrontend = settings.customFrontend;
   if (settings.localEnvironmentEnabled !== defaults.localEnvironmentEnabled) {
     document.localEnvironmentEnabled = settings.localEnvironmentEnabled;
   }
@@ -357,13 +381,18 @@ function applyWslWindowsFallback(settings: DesktopSettings): DesktopSettings {
   return setWslOnly(setWslBackendEnabled(settings, false), false);
 }
 
+// Fails only when the file may exist but could not be read; a missing file means defaults.
 function readSettings(
   fileSystem: FileSystem.FileSystem,
   settingsPath: string,
   defaultSettings: DesktopSettings,
-): Effect.Effect<DesktopSettings> {
+): Effect.Effect<DesktopSettings, PlatformError.PlatformError> {
   return fileSystem.readFileString(settingsPath).pipe(
-    Effect.option,
+    Effect.asSome,
+    Effect.catchIf(
+      (cause) => cause.reason._tag === "NotFound",
+      () => Effect.succeed(Option.none<string>()),
+    ),
     Effect.flatMap(
       Option.match({
         onNone: () => Effect.succeed(defaultSettings),
@@ -452,6 +481,8 @@ export const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const random = yield* SecureRandom.SecureRandom;
   const settingsRef = yield* SynchronizedRef.make(environment.defaultDesktopSettings);
+  // Writing over a settings file we could not read would erase the preferences it holds.
+  const persistenceEnabled = yield* Ref.make(true);
 
   const updateInMemory = (update: (settings: DesktopSettings) => DesktopSettings) =>
     SynchronizedRef.modify(settingsRef, (settings) => {
@@ -468,17 +499,23 @@ export const make = Effect.gen(function* () {
         return Effect.succeed([settingsChange(settings, false), settings] as const);
       }
 
-      return random.uuidV4().pipe(
-        Effect.map((uuid) => uuid.replace(/-/g, "")),
-        Effect.flatMap((suffix) =>
-          writeSettings({
-            fileSystem,
-            path,
-            settingsPath: environment.desktopSettingsPath,
-            settings: nextSettings,
-            defaultSettings: environment.defaultDesktopSettings,
-            suffix,
-          }),
+      return Ref.get(persistenceEnabled).pipe(
+        Effect.flatMap((enabled) =>
+          enabled
+            ? random.uuidV4().pipe(
+                Effect.map((uuid) => uuid.replace(/-/g, "")),
+                Effect.flatMap((suffix) =>
+                  writeSettings({
+                    fileSystem,
+                    path,
+                    settingsPath: environment.desktopSettingsPath,
+                    settings: nextSettings,
+                    defaultSettings: environment.defaultDesktopSettings,
+                    suffix,
+                  }),
+                ),
+              )
+            : Effect.void,
         ),
         Effect.as([settingsChange(nextSettings, true), nextSettings] as const),
       );
@@ -491,6 +528,17 @@ export const make = Effect.gen(function* () {
         fileSystem,
         environment.desktopSettingsPath,
         environment.defaultDesktopSettings,
+      ).pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning(
+            "Could not read desktop settings; using defaults without saving changes.",
+            cause,
+          ).pipe(
+            Effect.annotateLogs({ settingsPath: environment.desktopSettingsPath }),
+            Effect.andThen(Ref.set(persistenceEnabled, false)),
+            Effect.as(environment.defaultDesktopSettings),
+          ),
+        ),
       );
       return yield* SynchronizedRef.setAndGet(settingsRef, settings);
     }).pipe(Effect.withSpan("desktop.settings.load")),
@@ -532,6 +580,9 @@ export const make = Effect.gen(function* () {
 
       return yield* persist((settings) => setWslOnly(settings, enabled));
     }),
+    setCustomFrontend: Effect.fn("desktop.settings.setCustomFrontend")((customFrontend) =>
+      persist((settings) => ({ ...settings, customFrontend })),
+    ),
     setLocalEnvironmentEnabled: Effect.fn("desktop.settings.setLocalEnvironmentEnabled")(
       function* (enabled) {
         yield* Effect.annotateCurrentSpan({ enabled });
@@ -599,6 +650,9 @@ export const layerTest = (initialSettings: DesktopSettings = DEFAULT_DESKTOP_SET
         setWslOnly: Effect.fn("DesktopAppSettings.setWslOnly")(function (enabled) {
           return update((settings) => setWslOnly(settings, enabled));
         }),
+        setCustomFrontend: Effect.fn("DesktopAppSettings.setCustomFrontend")((customFrontend) =>
+          update((settings) => ({ ...settings, customFrontend })),
+        ),
         setLocalEnvironmentEnabled: Effect.fn("DesktopAppSettings.setLocalEnvironmentEnabled")(
           function (enabled) {
             return update((settings) => setLocalEnvironmentEnabled(settings, enabled));

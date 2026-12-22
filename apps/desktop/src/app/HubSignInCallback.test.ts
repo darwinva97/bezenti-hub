@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off - Tests exercise the real native loopback listener.
+// oxlint-disable effecttsgo/global-fetch -- Tests exercise the real native loopback listener.
 import * as NodeNet from "node:net";
 import { describe, expect, it } from "vite-plus/test";
 

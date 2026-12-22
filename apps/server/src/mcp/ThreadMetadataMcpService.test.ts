@@ -50,14 +50,17 @@ it.effect("answers a rename of a Thread the caller cannot see exactly like a mis
           code: failure.code,
           message: failure.message.replaceAll(threadId, "<id>"),
         })),
-        Effect.provide(layer),
         Effect.provide(
-          Layer.succeed(
-            SpaceVisibility.SpaceVisibility,
-            SpaceVisibility.SpaceVisibility.of({
-              of: () => Effect.succeed({ all: false, spaceIds: [] }),
-              visibleThreadIds: () => Effect.succeed(new Set()),
-            } as never),
+          layer.pipe(
+            Layer.provideMerge(
+              Layer.succeed(
+                SpaceVisibility.SpaceVisibility,
+                SpaceVisibility.SpaceVisibility.of({
+                  of: () => Effect.succeed({ all: false, spaceIds: [] }),
+                  visibleThreadIds: () => Effect.succeed(new Set()),
+                } as never),
+              ),
+            ),
           ),
         ),
       );

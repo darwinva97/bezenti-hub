@@ -159,7 +159,7 @@ export const makeEncoded = (encoded: Encoded) =>
       const results: Array<[Runner, boolean]> = []
       for (let i = 0; i < runners.length; i++) {
         const [runner, healthy] = runners[i]
-        // @effect-diagnostics-next-line tryCatchInEffectGen:off
+        // oxlint-disable-next-line effecttsgo/try-catch-in-effect-gen -- the platform API is used directly here.
         try {
           results.push([Runner.decodeSync(runner), healthy])
         } catch {

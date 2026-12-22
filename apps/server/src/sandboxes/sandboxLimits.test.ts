@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- checks the processes a measurement leaves.
 import * as NodeNet from "node:net";
 
 import { assert, describe, it } from "@effect/vitest";

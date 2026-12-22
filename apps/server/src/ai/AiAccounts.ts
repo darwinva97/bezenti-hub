@@ -474,7 +474,7 @@ const holdsNothing = Effect.fn("AiAccounts.holdsNothing")(function* (
   _accountId: string,
   _key: Redacted.Redacted<string>,
 ) {
-  return false;
+  return yield* Effect.succeed(false);
 });
 
 /** A joined machine: no AI accounts, nothing written. */
@@ -1446,7 +1446,7 @@ const make = Effect.fn("AiAccounts.make")(function* (options: AiAccountsOptions)
       })
       .pipe(
         Effect.timeoutOption(Duration.seconds(10)),
-        Effect.map(Option.getOrElse(() => [])),
+        Effect.map(Option.match({ onNone: () => [], onSome: ({ accounts: held }) => held })),
         // A credential list it cannot read (field names changed in a newer CLIProxyAPI) is said.
         Effect.tapError((error) =>
           Effect.logWarning("AiAccounts: could not read the subscriptions' quota windows", {
@@ -1796,10 +1796,8 @@ const make = Effect.fn("AiAccounts.make")(function* (options: AiAccountsOptions)
         });
       }),
     ).pipe(
-      Effect.catch((error) =>
-        // A name taken meanwhile says so; anything else stays as it was.
-        nameTaken(owner, input.name).pipe(Effect.andThen(Effect.fail(error))),
-      ),
+      // A name taken meanwhile says so; anything else stays as it was.
+      Effect.tapError(() => nameTaken(owner, input.name)),
     );
     yield* syncNow;
     return yield* managedSummaryOf(accountId);
@@ -2176,7 +2174,7 @@ const make = Effect.fn("AiAccounts.make")(function* (options: AiAccountsOptions)
   /** The sealed token of an account, when the store has one the Hub can read. */
   const sealedOf = (tokenId: string | null) =>
     tokenId === null
-      ? Effect.succeed(undefined)
+      ? Effect.undefined
       : tokens.get(tokenId).pipe(
           Effect.map((stored) => (Option.isSome(stored) ? parseToken(stored.value) : undefined)),
           Effect.orElseSucceed(() => undefined),

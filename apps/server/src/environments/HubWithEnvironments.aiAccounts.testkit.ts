@@ -3,7 +3,7 @@
  * and Users, a fake agent CLI that calls the gateway with its session's key as it opens, and calls
  * to the gateway as an agent makes them (one held mid-stream, too).
  */
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off globalFetchInEffect:off -- a fake CLI on the relay's real port.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch-in-effect -- a fake CLI on the relay's real port.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
@@ -125,7 +125,7 @@ export const fakeGatewayCli = (
           Effect.map((adapter) => ({
             ...adapter,
             usesAiGateway: true as const,
-            openSession: (input: ProviderAdapter.ProviderAdapterV2OpenSessionInput) =>
+            openSession: (input: ProviderAdapter.ProviderAdapterOpenSessionInput) =>
               Effect.gen(function* () {
                 const gateway = input.aiGateway;
                 const answer =

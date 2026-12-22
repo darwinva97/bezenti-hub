@@ -1,11 +1,14 @@
 import * as Dialog from "../components/ui/Dialog";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
+import { getMessages, useMessages, msg, type M } from "gt-react-native";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 
 import { useConnectionController } from "../features/connection/useConnectionController";
+import { useRetryEnvironment } from "../features/connection/useRetryEnvironment";
 import { environmentPresentations } from "./presentation";
 import { useWorkspaceConnectionState, useWorkspaceEnvironments } from "./workspace";
 import type { SavedRemoteConnection } from "../lib/connection";
@@ -13,7 +16,10 @@ import { appAtomRegistry } from "./atom-registry";
 import type { ConnectedEnvironmentSummary, EnvironmentRuntimeState } from "./remote-runtime-types";
 import { environmentSession } from "./session";
 import { environmentCatalog } from "../connection/catalog";
-import { createRemoteEnvironmentProjectionAtoms } from "./remote-environment-projections";
+import {
+  createRemoteEnvironmentProjectionAtoms,
+  createSavedEnvironmentLabelsAtom,
+} from "./remote-environment-projections";
 import { serverEnvironment } from "./server";
 import {
   connectAppSignIn as connectAppSignInCommand,
@@ -22,12 +28,13 @@ import {
 import { signInToHubInBrowser } from "../features/connection/hubSignIn";
 import { hubState } from "../connection/singleHub";
 
-const pendingConnectionErrorAtom = Atom.make<string | null>(null).pipe(
+type PendingConnectionError = string | { readonly resolve: (m: M) => string } | null;
+const pendingConnectionErrorAtom = Atom.make<PendingConnectionError>(null).pipe(
   Atom.keepAlive,
   Atom.withLabel("mobile:pending-connection-error"),
 );
 
-export function setPendingConnectionError(message: string | null): void {
+export function setPendingConnectionError(message: PendingConnectionError): void {
   appAtomRegistry.set(pendingConnectionErrorAtom, message);
 }
 
@@ -45,6 +52,7 @@ export async function pairEnvironment(
   pairingUrl: string,
   expectedEnvironmentId?: EnvironmentId,
 ): Promise<PairingOutcome> {
+  const m = await getMessages();
   const result = await runAtomCommand(
     appAtomRegistry,
     connectPairingUrlCommand,
@@ -52,18 +60,22 @@ export async function pairEnvironment(
     { reportFailure: false },
   );
   if (AsyncResult.isSuccess(result)) return { ok: true, error: null };
-  return pairingFailure(Cause.squash(result.cause), "Failed to pair with the environment.");
+  return pairingFailure(
+    Cause.squash(result.cause),
+    m(msg("Failed to pair with the environment.")),
+    m,
+  );
 }
 
-function pairingFailure(error: unknown, fallback: string): PairingOutcome {
-  const message = error instanceof Error ? error.message : fallback;
+function pairingFailure(error: unknown, fallback: string, m: M): PairingOutcome {
+  const message = errorDisplayMessage(error, m) ?? fallback;
   if (
     error !== null &&
     typeof error === "object" &&
     "reason" in error &&
     error.reason === "unsupported"
   ) {
-    Dialog.alert("Client not supported", message);
+    Dialog.alert(m(msg("Client not supported")), message);
     return { ok: false, error: null };
   }
   return { ok: false, error: message };
@@ -77,11 +89,12 @@ export async function signInToHub(
   hubAddress: string,
   expectedEnvironmentId?: EnvironmentId,
 ): Promise<PairingOutcome & { readonly cancelled?: boolean }> {
+  const m = await getMessages();
   let outcome: Awaited<ReturnType<typeof signInToHubInBrowser>>;
   try {
     outcome = await signInToHubInBrowser(hubAddress);
   } catch (error) {
-    return pairingFailure(error, "Could not open the Hub's sign-in.");
+    return pairingFailure(error, m(msg("Could not open the Hub's sign-in.")), m);
   }
   if (outcome._tag === "cancelled") return { ok: false, error: null, cancelled: true };
   const result = await runAtomCommand(
@@ -98,7 +111,7 @@ export async function signInToHub(
   );
   return AsyncResult.isSuccess(result)
     ? { ok: true, error: null }
-    : pairingFailure(Cause.squash(result.cause), "Could not add the Hub.");
+    : pairingFailure(Cause.squash(result.cause), m(msg("Could not add the Hub.")), m);
 }
 
 const remoteEnvironmentProjections = createRemoteEnvironmentProjectionAtoms({
@@ -123,7 +136,15 @@ const EMPTY_RUNTIME_STATE_ATOM = Atom.make<EnvironmentRuntimeState | null>(null)
   Atom.withLabel("mobile:environment-runtime-state:empty"),
 );
 
-const savedConnectionsByIdAtom = Atom.make((get) => {
+export const savedEnvironmentLabelsAtom = createSavedEnvironmentLabelsAtom(
+  environmentCatalog.catalogValueAtom,
+);
+
+export function useSavedEnvironmentLabels(): ReadonlyMap<EnvironmentId, string> {
+  return useAtomValue(savedEnvironmentLabelsAtom);
+}
+
+export const savedConnectionsByIdAtom = Atom.make((get) => {
   const catalog = get(environmentCatalog.catalogValueAtom);
   return Object.fromEntries(
     [...catalog.entries.keys()].flatMap((environmentId) => {
@@ -185,7 +206,9 @@ export function useRemoteConnectionStatus() {
   const state = useWorkspaceConnectionState();
   const connectedEnvironments: ReadonlyArray<ConnectedEnvironmentSummary> =
     useWorkspaceEnvironments();
-  const pendingConnectionError = useAtomValue(pendingConnectionErrorAtom);
+  const pending = useAtomValue(pendingConnectionErrorAtom);
+  const m = useMessages();
+  const pendingConnectionError = typeof pending === "string" ? pending : pending?.resolve(m);
 
   return {
     connectedEnvironments,
@@ -195,16 +218,18 @@ export function useRemoteConnectionStatus() {
 }
 
 export function useRemoteConnections() {
+  const m = useMessages();
   const controller = useConnectionController();
   const { connectedEnvironments, connectionError, connectionState } = useRemoteConnectionStatus();
 
-  const onReconnectEnvironment = (environmentId: EnvironmentId) =>
-    controller.retryEnvironment(environmentId);
+  const onReconnectEnvironment = useRetryEnvironment();
   const onSetEnvironmentEnabled = (environmentId: EnvironmentId, enabled: boolean) =>
     controller.setEnvironmentEnabled(environmentId, enabled);
+  const onSetEnvironmentPinned = (environmentId: EnvironmentId, pinned: boolean) =>
+    controller.setEnvironmentPinned(environmentId, pinned);
   const onUpdateEnvironment = (
     environmentId: EnvironmentId,
-    updates: { readonly label: string; readonly displayUrl: string },
+    updates: { readonly displayUrl: string },
   ) => controller.updateEnvironment(environmentId, updates);
 
   const onRemoveEnvironmentPress = (environmentId: EnvironmentId) => {
@@ -215,16 +240,18 @@ export function useRemoteConnections() {
       return;
     }
     const remove = {
-      text: "Remove",
+      text: m(msg("Remove")),
       style: "destructive",
       onPress: () => {
         void controller.removeEnvironment(environmentId);
       },
     } as const;
     Dialog.alert(
-      "Remove from this device?",
-      `Sign out of ${environment.environmentLabel} and forget its cached threads on this device. Switch it off instead to keep it saved.`,
-      [{ text: "Cancel", style: "cancel" }, remove],
+      m(msg("Remove from this device?")),
+      m(
+        msg`Sign out of ${{ name: environment.environmentLabel }} and forget its cached threads on this device. Switch it off instead to keep it saved.`,
+      ),
+      [{ text: m(msg("Cancel")), style: "cancel" }, remove],
     );
   };
 
@@ -235,6 +262,7 @@ export function useRemoteConnections() {
     connectedEnvironmentCount: connectedEnvironments.length,
     onReconnectEnvironment,
     onSetEnvironmentEnabled,
+    onSetEnvironmentPinned,
     onUpdateEnvironment,
     onRemoveEnvironmentPress,
   };

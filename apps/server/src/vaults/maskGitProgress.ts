@@ -76,7 +76,7 @@ export const maskingServiceFailures = <S extends object>(
         : (...args: ReadonlyArray<unknown>) => {
             const answer = (method as (...args: ReadonlyArray<unknown>) => unknown)(...args);
             return Effect.isEffect(answer)
-              ? // @effect-diagnostics-next-line anyUnknownInErrorContext:off -- any method's own.
+              ? // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- any method's own.
                 maskFailure(masker, answer as Effect.Effect<unknown, unknown, unknown>)
               : answer;
           };

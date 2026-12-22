@@ -14,35 +14,37 @@ export function useConnectionController() {
     signOutAndRemoveEnvironment,
     "environment remove",
   );
-  const retryEnvironmentMutation = useAtomCommand(environmentCatalog.retryNow, "environment retry");
   const setEnvironmentEnabledMutation = useAtomCommand(
     environmentCatalog.setEnabled,
     "environment toggle",
+  );
+  const setEnvironmentPinnedMutation = useAtomCommand(
+    environmentCatalog.setPinned,
+    "environment pin",
   );
 
   const removeEnvironment = (environmentId: EnvironmentId) => {
     forgetSpaces(environmentId);
     return removeEnvironmentMutation(environmentId);
   };
-  const retryEnvironment = (environmentId: EnvironmentId) =>
-    retryEnvironmentMutation(environmentId);
   const setEnvironmentEnabled = (environmentId: EnvironmentId, enabled: boolean) =>
     setEnvironmentEnabledMutation({ environmentId, enabled });
+  const setEnvironmentPinned = (environmentId: EnvironmentId, pinned: boolean) =>
+    setEnvironmentPinnedMutation({ environmentId, pinned });
   const updateEnvironment = (
     environmentId: EnvironmentId,
-    updates: { readonly label: string; readonly displayUrl: string },
+    updates: { readonly displayUrl: string },
   ) =>
     updateBearer({
       environmentId,
-      label: updates.label,
       httpBaseUrl: updates.displayUrl,
     });
 
   return {
     connectedEnvironments,
     removeEnvironment,
-    retryEnvironment,
     setEnvironmentEnabled,
+    setEnvironmentPinned,
     updateEnvironment,
   };
 }

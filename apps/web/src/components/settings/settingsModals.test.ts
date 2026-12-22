@@ -17,11 +17,6 @@ import {
 import { LEGACY_MACHINE_PAGES } from "./machineSettings";
 import { projectSectionForAnchor, resolveOldSettingsUrl } from "./settingsSearch";
 
-vi.mock("~/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("~/env")>()),
-  isSecretsFeatureEnabled: false,
-}));
-
 /** Every old link, with its anchor, and the place it leads to. A new old URL is a new row. */
 const OLD_URLS: ReadonlyArray<readonly [pathname: string, hash: string, to: string]> = [
   ["/settings", "", "/settings/user/general"],
@@ -169,7 +164,7 @@ describe("old settings URLs", () => {
         const section = findSettingsSection(modal, sectionId ?? "");
         expect(section, `${to} (${hash})`).toBeDefined();
         const space = { kind: "organization", isOwn: false, canInvite: true } as const;
-        // Secret providers are behind a feature flag, off in tests: the section exists, hidden.
+        // Secret providers are behind a server feature flag, off here: the section exists, hidden.
         const behindFlag = to === "/settings/platform/secret-providers";
         expect(isSettingsSectionVisible(modal, section!, { ...OWNER_ON_DESKTOP, space }), to).toBe(
           !behindFlag,
@@ -301,6 +296,7 @@ describe("settings modal sections", () => {
       "chat",
       "diffs",
       "keybindings",
+      "voice",
       "vault",
       "machines",
       "ai-accounts",
@@ -316,6 +312,7 @@ describe("settings modal sections", () => {
       "chat",
       "diffs",
       "keybindings",
+      "voice",
       "snap-shot",
       "vault",
       "machines",

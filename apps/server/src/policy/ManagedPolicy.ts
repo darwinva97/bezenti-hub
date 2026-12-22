@@ -69,16 +69,33 @@ export const loadedPolicy = Effect.fn("ManagedPolicy.loadedPolicy")(function* (
  */
 export function deniedBy(
   policy: Pick<ManagedPolicy["Service"], "document">,
-  capability: "webhookTasks",
+  capability: "webhookTasks" | "previewTunnel" | "worktreeLayoutCommands",
 ): string | undefined {
   return policy.document?.limits?.[capability] === false ? policy.document.organization : undefined;
 }
 
+/** Settings of features the Hub dropped (ADR 0007): a policy that still names one loads. */
+const RETIRED_SETTINGS: ReadonlySet<string> = new Set([
+  "linkedEnvironmentsEnabled",
+  "requireConnectDeviceApproval",
+]);
+
+const withoutRetiredSettings = (document: ManagedPolicyDocument): ManagedPolicyDocument =>
+  document.settings === undefined
+    ? document
+    : {
+        ...document,
+        settings: Object.fromEntries(
+          Object.entries(document.settings).filter(([key]) => !RETIRED_SETTINGS.has(key)),
+        ),
+      };
+
 /** Build the service from a decoded document; fails when the document cannot be enforced. */
 export const fromDocument = Effect.fn("ManagedPolicy.fromDocument")(function* (
   path: string,
-  document: ManagedPolicyDocument | undefined,
+  input: ManagedPolicyDocument | undefined,
 ) {
+  const document = input === undefined ? undefined : withoutRetiredSettings(input);
   if (document === undefined) {
     return ManagedPolicy.of({
       path,
@@ -128,13 +145,23 @@ function summarizeLimits(
   document: ManagedPolicyDocument,
   lockedInstanceFields: Readonly<Record<string, ReadonlyArray<string>>>,
 ): LimitsSummary {
-  const { maxRuntimeMode, clients, webhookTasks, browserCookieImport, providers, updates } =
-    document.limits ?? {};
+  const {
+    maxRuntimeMode,
+    clients,
+    webhookTasks,
+    browserCookieImport,
+    previewTunnel,
+    worktreeLayoutCommands,
+    providers,
+    updates,
+  } = document.limits ?? {};
   return {
     ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
     ...(clients === undefined ? {} : { clients }),
     ...(webhookTasks === undefined ? {} : { webhookTasks }),
     ...(browserCookieImport === undefined ? {} : { browserCookieImport }),
+    ...(previewTunnel === undefined ? {} : { previewTunnel }),
+    ...(worktreeLayoutCommands === undefined ? {} : { worktreeLayoutCommands }),
     ...(providers?.allowedDrivers === undefined && Object.keys(lockedInstanceFields).length === 0
       ? {}
       : {

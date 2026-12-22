@@ -84,6 +84,15 @@ import * as TerminalManager from "../terminal/Manager.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as JoinedWorkspaceRoots from "../workspace/JoinedWorkspaceRoots.ts";
 import * as KnownWorkspaces from "../workspace/KnownWorkspaces.ts";
+import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
+import * as TaskFolders from "../workspace/TaskFolders.ts";
+import * as LayoutCommandApprovals from "../workspace/LayoutCommandApprovals.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as ModelManifest from "../provider/ModelManifest.ts";
+import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspaceEntries from "../workspace/WorkspaceEntries.ts";
 import * as WorkspaceFileSystem from "../workspace/WorkspaceFileSystem.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
@@ -101,6 +110,7 @@ import * as JoinedHub from "./JoinedHub.ts";
 import * as LentSandboxHost from "./LentSandboxHost.ts";
 import type * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import type { Authenticator, HubServices, Server } from "../auth/UserAuth.testkit.ts";
+import * as AgentSourceControlEnvironment from "../sourceControl/AgentSourceControlEnvironment.ts";
 import * as EnvironmentAgent from "./EnvironmentAgent.ts";
 import * as ThreadSecretFiles from "../secrets/ThreadSecretFiles.ts";
 import * as AuditLog from "../audit/AuditLog.ts";
@@ -135,7 +145,7 @@ const HOST_RESOURCES = {
 
 // Providers run on the Environments: the Hub machine has none of its own.
 const layerNoProviders = Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
-  getInstance: () => Effect.succeed(undefined),
+  getInstance: () => Effect.undefined,
   listInstances: Effect.succeed([]),
   listUnavailable: Effect.succeed([]),
   streamChanges: Effect.never as never,
@@ -184,7 +194,7 @@ const echoingPty = (spawns: Array<PtySpawn>): PtyAdapter.PtyAdapter["Service"] =
           const half = Math.floor(value.length / 2);
           emit(`out: ${value.slice(0, half)}`);
           // A later write of the PTY, as a real shell's second half would arrive.
-          // @effect-diagnostics-next-line globalTimers:off
+          // oxlint-disable-next-line effecttsgo/global-timers -- the callback is outside any Effect.
           setTimeout(() => emit(`${value.slice(half)}\r\n`), 20);
         },
         resize: () => undefined,
@@ -242,7 +252,28 @@ const layerHubOrchestration = CheckpointDiffQuery.layer.pipe(
   Layer.provide(RuntimeLayer.layerCheckpointStoreProvided),
   Layer.provideMerge(RuntimeLayer.layer),
   Layer.provideMerge(ProjectStore.layer),
+  // What starting a turn and restoring a worktree need. These tests make no worktree on the Hub
+  // machine, so no setup script runs there.
+  Layer.provide(
+    Layer.mergeAll(
+      ModelManifest.layerTest,
+      Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({}),
+      TaskFolders.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            TaskFolderStore.layer,
+            LayoutCommandApprovals.layer,
+            ManagedPolicy.layerTest(),
+            ProjectStore.layer,
+            ProjectionStore.layer,
+            GitVcsDriver.layer,
+          ),
+        ),
+      ),
+    ),
+  ),
   Layer.provide(McpSessionRegistryTestkit.layer),
+  Layer.provide(FetchHttpClient.layer),
   Layer.provide(McpProviderSessions.layer),
   Layer.provide(layerCheckpoints),
   Layer.provide(layerNoProviders),
@@ -516,7 +547,18 @@ const startEnvironment = Effect.fn("HubWithEnvironments.startEnvironment")(funct
     Layer.provide(
       Layer.mergeAll(
         input.adapters,
-        RuntimePolicy.layer,
+        // The machine's own policy, as a server's; the Hub sends each turn the one it resolved.
+        RuntimePolicy.layerFromProjectStore.pipe(
+          Layer.provide(
+            WorkspaceFolders.layer.pipe(
+              Layer.provide(Layer.mergeAll(TaskFolderStore.layer, GitVcsDriver.layer)),
+            ),
+          ),
+          Layer.provide(AgentSourceControlEnvironment.layerNone),
+          Layer.provide(
+            Layer.mergeAll(ProjectStore.layer, layerNoProviders, ServerSettings.layerTest()),
+          ),
+        ),
         layerCheckpoints,
         layerNoProviders,
         ProjectStore.layer,

@@ -20,6 +20,7 @@ import * as ServerConfig from "../config.ts";
 import { createExclusively, writeAtomically } from "./atomicFile.ts";
 import * as MasterKeyFile from "./MasterKeyFile.ts";
 import * as SecretCipher from "./SecretCipher.ts";
+import { routineSpan } from "@t3tools/shared/observability";
 
 const secretStoreErrorContext = {
   resource: Schema.String,
@@ -34,6 +35,17 @@ export class SecretStoreSecureError extends Schema.TaggedError<SecretStoreSecure
 ) {
   override get message(): string {
     return `Failed to secure ${this.resource}.`;
+  }
+}
+
+export class SecretStoreNameError extends Schema.TaggedError<SecretStoreNameError>()(
+  "SecretStoreNameError",
+  {
+    resource: Schema.String,
+  },
+) {
+  override get message(): string {
+    return `Refused ${this.resource}: a secret name cannot contain a path separator.`;
   }
 }
 
@@ -127,6 +139,7 @@ export class SecretStoreEncodeError extends Schema.TaggedError<SecretStoreEncode
 
 export const SecretStoreError = Schema.Union([
   SecretStoreSecureError,
+  SecretStoreNameError,
   SecretStoreReadError,
   SecretStoreTemporaryPathError,
   SecretStorePersistError,
@@ -408,11 +421,16 @@ const makeWith = Effect.fn("ServerSecretStore.make")(function* (mode: StoreMode)
       ? effect
       : Effect.fail(new SecretStoreReadError({ resource: `secret ${name}`, cause: unavailable }));
 
-  /** A name is one file of the store's own folder: never a path into another namespace. */
+  /**
+   * A name is one file of the store's own folder: never a path into another namespace. Some names
+   * carry text from outside the server, so a separator is refused rather than followed.
+   */
   const validName = (name: string) =>
-    /^[^/\\]+$/u.test(name) && name !== "." && name !== ".."
+    /^[^/\\\0]+$/u.test(name) && name !== "." && name !== ".."
       ? Effect.void
-      : Effect.fail(notReadable(name.slice(0, 40), "not a secret's name"));
+      : Effect.fail(
+          new SecretStoreNameError({ resource: `secret ${JSON.stringify(name.slice(0, 40))}` }),
+        );
   const named = <A, E>(name: string, effect: Effect.Effect<A, E>) =>
     Effect.andThen(validName(name), effect);
 
@@ -420,7 +438,7 @@ const makeWith = Effect.fn("ServerSecretStore.make")(function* (mode: StoreMode)
     named(
       name,
       whenOpen(name, keyring === undefined ? getPlain(name) : getSealed(keyring, name)),
-    ).pipe(Effect.withSpan("ServerSecretStore.get"));
+    ).pipe(Effect.withSpan("ServerSecretStore.get", { attributes: routineSpan }));
 
   const sealFor = (name: string, value: Uint8Array, ns: Namespace = TOP) =>
     keyring === undefined ? value : SecretCipher.seal(keyring.current, ns.purpose, name, value);
@@ -432,28 +450,28 @@ const makeWith = Effect.fn("ServerSecretStore.make")(function* (mode: StoreMode)
     );
 
   const set: ServerSecretStore["Service"]["set"] = (name, value) =>
+    // A refused name stays a SecretStoreNameError; only the write's own failure is wrapped.
     named(
       name,
-      whenOpen(name, withFiles(writeAtomically(entryPath(name), sealFor(name, value)))),
-    ).pipe(
-      Effect.mapError(
-        (cause) => new SecretStorePersistError({ resource: `secret ${name}`, cause }),
+      whenOpen(name, withFiles(writeAtomically(entryPath(name), sealFor(name, value)))).pipe(
+        Effect.mapError(
+          (cause) => new SecretStorePersistError({ resource: `secret ${name}`, cause }),
+        ),
       ),
-      Effect.withSpan("ServerSecretStore.set"),
-    );
+    ).pipe(Effect.withSpan("ServerSecretStore.set"));
 
   // `link` publishes the fully written temp file under the final name, or fails with
   // AlreadyExists, so a concurrent reader never observes a partially written secret.
   const create: ServerSecretStore["Service"]["create"] = (name, value) =>
+    // A refused name stays a SecretStoreNameError; only the write's own failure is wrapped.
     named(
       name,
-      whenOpen(name, withFiles(createExclusively(entryPath(name), sealFor(name, value)))),
-    ).pipe(
-      Effect.mapError(
-        (cause) => new SecretStorePersistError({ resource: `secret ${name}`, cause }),
+      whenOpen(name, withFiles(createExclusively(entryPath(name), sealFor(name, value)))).pipe(
+        Effect.mapError(
+          (cause) => new SecretStorePersistError({ resource: `secret ${name}`, cause }),
+        ),
       ),
-      Effect.withSpan("ServerSecretStore.create"),
-    );
+    ).pipe(Effect.withSpan("ServerSecretStore.create"));
 
   const emptySecretRepair = yield* Semaphore.make(1);
   const isMissingOrNonEmpty = (secret: Option.Option<Uint8Array>) =>
@@ -461,9 +479,9 @@ const makeWith = Effect.fn("ServerSecretStore.make")(function* (mode: StoreMode)
 
   const getOrCreateRandom: ServerSecretStore["Service"]["getOrCreateRandom"] = (name, bytes) =>
     get(name).pipe(
-      // Older builds could persist a 0-byte secret, which is never a usable key (an empty HMAC
-      // key is public). Re-read under the permit, and keep it until an interrupted removal
-      // settles, so a caller that saw the empty secret cannot remove a key another one created.
+      // Older builds could persist a 0-byte secret, which is never a usable key. Re-read under
+      // the permit, and keep it until an interrupted removal settles, so a caller that saw the
+      // empty file cannot remove a key another caller created.
       Effect.filterOrElse(isMissingOrNonEmpty, () =>
         emptySecretRepair.withPermits(1)(
           get(name).pipe(

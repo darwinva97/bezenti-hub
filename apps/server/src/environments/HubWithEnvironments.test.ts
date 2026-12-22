@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the tests read and write files on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- the tests read and write files on disk.
 import * as NodeFSP from "node:fs/promises";
 
 import { assert, describe, it } from "@effect/vitest";
@@ -31,7 +31,7 @@ import { resolveAttachmentPath } from "../attachmentStore.ts";
 import { addMember } from "../auth/UserAuth.testkit.ts";
 import * as ServerConfig from "../config.ts";
 import * as EnvironmentExecutor from "../environment/EnvironmentExecutor.ts";
-import { ClaudeProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as EnvironmentRegistry from "./EnvironmentRegistry.ts";
 import { connectProtocolEnvironment, makeHub, seedProject } from "./HubWithEnvironments.testkit.ts";
@@ -94,7 +94,7 @@ describe("Hub con Environments", () => {
           environmentId,
           instanceId,
           driver: CLAUDE,
-          capabilities: ClaudeProviderCapabilitiesV2,
+          capabilities: ClaudeProviderCapabilities,
         });
         const threadId = ThreadId.make("thread:protocol");
         const modelSelection = { instanceId, model: "claude-sonnet-4-6" };
@@ -153,7 +153,7 @@ describe("Hub con Environments", () => {
         const runtime = yield* Fiber.join(opening);
 
         const encodeEvent = Schema.encodeEffect(
-          Schema.toCodecJson(ProviderAdapter.ProviderAdapterV2Event),
+          Schema.toCodecJson(ProviderAdapter.ProviderAdapterEvent),
         );
         const send = (seq: number, turn: string) =>
           encodeEvent({
@@ -312,7 +312,7 @@ describe("Hub con Environments", () => {
           environmentId,
           instanceId: ProviderInstanceId.make("claudeAgent"),
           driver: CLAUDE,
-          capabilities: ClaudeProviderCapabilitiesV2,
+          capabilities: ClaudeProviderCapabilities,
         });
       const first = yield* fake();
       const registry = hub.service(EnvironmentExecutor.EnvironmentExecutorRegistry);
@@ -373,7 +373,7 @@ describe("Hub con Environments", () => {
         environmentId: opened.environmentId,
         instanceId: opened.instanceId,
         driver: CLAUDE,
-        capabilities: ClaudeProviderCapabilitiesV2,
+        capabilities: ClaudeProviderCapabilities,
       });
       const ended = yield* opened.runtime.events.pipe(Stream.runCollect, Effect.flip);
       assert.equal(ended._tag, "ProviderAdapterEventStreamError");

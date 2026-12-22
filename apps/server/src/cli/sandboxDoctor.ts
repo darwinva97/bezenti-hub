@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- reads /proc and sshd's config, which has no Effect API.
+// oxlint-disable effecttsgo/node-builtin-import -- reads /proc and sshd's config, which has no Effect API.
 /**
  * `t3 sandbox doctor`: what keeps this machine from lending its Sandbox, in words, and `--fix` for
  * what needs no root. The report is the Hub's (`lentHostReport`); the steps for root are printed,

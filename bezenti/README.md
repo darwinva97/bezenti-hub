@@ -15,10 +15,10 @@ README de `darwinva97/infra-contabo`.
 
 ## Qué hay aquí
 
-- `Dockerfile`: dos etapas. `compilar` (Debian 12 + Vite+ con Node 26.12.1 + Rust) compila servidor y web y
+- `Dockerfile`: dos etapas. `compilar` (Debian 12 + Vite+ con Node 26.14.0 + Rust) compila servidor y web y
   empaqueta la CLI `t3` autocontenida para Linux x64 igual que la Release del original
   (`scripts/build-cli-archive.ts`, con su prueba `scripts/smoke-cli-archive.ts`). `hub` es Debian 12 slim con
-  ese mismo árbol en `/opt/t3` (el ejecutable lleva Node 26.12.1 dentro), git, ssh, certificados,
+  ese mismo árbol en `/opt/t3` (el ejecutable lleva Node 26.14.0 dentro), git, ssh, certificados,
   util-linux y tini; usuario 1000:1000; sin Chromium. `archivo` solo sirve para sacar el `.tar.gz`.
 - `arranque.sh`: punto de entrada de la imagen. Ejecuta `t3 <args>` y quita de su salida el token de
   emparejamiento que `t3 serve` imprime en cada arranque (con su QR): vale 5 minutos y, aun con el Owner

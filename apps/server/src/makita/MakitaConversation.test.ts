@@ -1,4 +1,3 @@
-// @effect-diagnostics globalJsonInEffect:off - the stored rows, searched for comment text.
 /**
  * Makita ticket 14: on Makita's own pull request, allowed people's comments, review comments and
  * reviews wake the task's Thread without a mention; strangers, bots, Makita itself, edited

@@ -3,6 +3,7 @@ import { ProjectId, SpaceId, UserId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
 import { type ProjectCloneHookDeps, projectCloneHooks } from "./projectCloneHooks.ts";
+import { ProjectConflictError } from "./ProjectService.ts";
 
 /** What `ProjectService.create` was asked for. */
 const recording = () => {
@@ -15,8 +16,6 @@ const recording = () => {
           return {} as never;
         }),
     },
-    repositoryIdentityResolver: {},
-    projectEnrichment: {},
     refreshGitStatus: () => Effect.void,
     verifyDestination: () => Effect.void,
   } as unknown as ProjectCloneHookDeps;
@@ -52,4 +51,59 @@ it.effect(
       }).createProject(project);
       assert.include(makita.created[0], { spaceId: "org-acme", actorUserId: "grace" });
     }),
+);
+
+it.effect(
+  "reports a folder another Project holds only to a clone that names no Space, so a clone never fills another Space's Project",
+  () =>
+    Effect.gen(function* () {
+      const deps = {
+        ...recording().deps,
+        projectService: {
+          create: () =>
+            Effect.fail(
+              new ProjectConflictError({
+                projectId: project.projectId,
+                workspaceRoot: project.workspaceRoot,
+                conflictingProjectId: ProjectId.make("held-1"),
+              }),
+            ),
+        },
+      } as unknown as ProjectCloneHookDeps;
+      const session = yield* projectCloneHooks(deps).createProject(project).pipe(Effect.flip);
+      assert.equal(session._tag, "ProjectConflictError");
+      const named = yield* projectCloneHooks(deps, {
+        spaceId: SpaceId.make("org-acme"),
+        actorUserId: UserId.make("grace"),
+      })
+        .createProject(project)
+        .pipe(Effect.flip);
+      assert.equal(named._tag, "OrchestrationDispatchCommandError");
+    }),
+);
+
+it.effect("settles a cloned Project on the subdirectory asked for and refreshes its status", () =>
+  Effect.gen(function* () {
+    const finished: Array<unknown> = [];
+    const refreshed: string[] = [];
+    const deps = {
+      ...recording().deps,
+      projectService: {
+        finishClone: (clone: { readonly workspaceRoot: string }) =>
+          Effect.sync(() => {
+            finished.push(clone);
+            return { workspaceRoot: `${clone.workspaceRoot}/app` };
+          }),
+      },
+      refreshGitStatus: (cwd: string) => Effect.sync(() => void refreshed.push(cwd)),
+    } as unknown as ProjectCloneHookDeps;
+    const clone = {
+      projectId: project.projectId,
+      workspaceRoot: project.workspaceRoot,
+      subdirectory: "app",
+    };
+    yield* projectCloneHooks(deps).onCloned(clone);
+    assert.deepEqual(finished, [clone]);
+    assert.deepEqual(refreshed, ["/hub/projects/widgets/app"]);
+  }),
 );

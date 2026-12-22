@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- an unpredictable frame tag per answer.
+// oxlint-disable effecttsgo/node-builtin-import -- an unpredictable frame tag per answer.
 /**
  * Makita tickets 23 and 24: a task's agent looks around before working (`makita_search`, its own
  * repository only, with the other live Makita tasks there) and labels its own issue or pull

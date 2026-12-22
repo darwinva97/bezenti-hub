@@ -2,7 +2,7 @@ import { Platform } from "react-native";
 
 import { useSpaceSelections } from "../../state/spaces";
 import { useHubConnection } from "../../state/use-remote-environment-registry";
-import { navigationCustomizationAvailable } from "../workspace/navigation-tab-order";
+import { navigationCustomizationAvailable } from "../layout/workspace/navigation-tab-order";
 import { spaceSubject, type SettingsModalContext } from "./settings-modals";
 
 /**

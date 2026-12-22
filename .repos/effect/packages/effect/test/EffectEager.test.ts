@@ -24,7 +24,7 @@ describe("Effect Eager Operations", () => {
       it("computes failures immediately", () => {
         const fn = Effect.fnUntracedEager(function*() {
           yield* Effect.succeed(1)
-          // @effect-diagnostics-next-line missingReturnYieldStar:off
+          // oxlint-disable-next-line effecttsgo/missing-return-yield-star -- the platform API is used directly here.
           yield* Effect.fail("error")
           return "unreachable"
         })
@@ -94,7 +94,7 @@ describe("Effect Eager Operations", () => {
     it.effect("handles failures", () =>
       Effect.gen(function*() {
         const fn = Effect.fnUntracedEager(function*() {
-          // @effect-diagnostics-next-line missingReturnYieldStar:off
+          // oxlint-disable-next-line effecttsgo/missing-return-yield-star -- the platform API is used directly here.
           yield* Effect.fail("error")
           return "unreachable"
         })

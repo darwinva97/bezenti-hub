@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetchInEffect:off globalTimers:off - a client on the real port over the fake CLIProxyAPI.
 /**
  * Grants ticket 05: AI usage at the list price in force each day (only `api-key`, the cache priced
  * as cache whatever the shape), and a lent subscription's approximate share of its quota windows.

@@ -73,19 +73,16 @@ export function ApplyLoanLink(props: { readonly environmentId: EnvironmentId }) 
       return;
     }
     setPending(true);
-    try {
-      const result = await readOffer({ environmentId, input: { token } });
-      if (result._tag !== "Success") {
-        setError(commandFailureMessage(result, "Could not read this link."));
-        return;
-      }
-      // The token now lives only in `read`; the field is cleared.
-      setLink("");
-      if (result.value.status === "invalid") setDead(true);
-      else setRead({ token, offer: result.value });
-    } finally {
-      setPending(false);
+    const result = await readOffer({ environmentId, input: { token } });
+    setPending(false);
+    if (result._tag !== "Success") {
+      setError(commandFailureMessage(result, "Could not read this link."));
+      return;
     }
+    // The token now lives only in `read`; the field is cleared.
+    setLink("");
+    if (result.value.status === "invalid") setDead(true);
+    else setRead({ token, offer: result.value });
   };
 
   const offer = read?.offer ?? null;
@@ -96,21 +93,18 @@ export function ApplyLoanLink(props: { readonly environmentId: EnvironmentId }) 
     if (read === null || chosen === undefined || chosen.alreadyGranted || machine) return;
     setPending(true);
     setError(null);
-    try {
-      const result = await claimOffer({
-        environmentId,
-        input: { token: read.token, spaceId: chosen.spaceId },
-      });
-      if (result._tag !== "Success") {
-        setError(commandFailureMessage(result, "The link did not apply."));
-        return;
-      }
-      setRead(null);
-      setSpaceId(null);
-      setDone(`Lent to ${spaceLabel(chosen)}: its Threads can use it now.`);
-    } finally {
-      setPending(false);
+    const result = await claimOffer({
+      environmentId,
+      input: { token: read.token, spaceId: chosen.spaceId },
+    });
+    setPending(false);
+    if (result._tag !== "Success") {
+      setError(commandFailureMessage(result, "The link did not apply."));
+      return;
     }
+    setRead(null);
+    setSpaceId(null);
+    setDone(`Lent to ${spaceLabel(chosen)}: its Threads can use it now.`);
   };
 
   return (

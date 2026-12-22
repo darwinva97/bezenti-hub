@@ -535,6 +535,9 @@ const make = Effect.gen(function* () {
             { resource: { kind: isMcp ? "space-mcp" : "space-skill", id: row.id } },
             isMcp ? "space_mcp.delete" : "space_skill.delete",
           ).pipe(
+            Effect.tapError((cause) =>
+              Effect.logError("SpaceTools: could not end a removed tool's loans", { cause }),
+            ),
             Effect.mapError(
               () => new SpaceToolError({ reason: "storage", message: "Could not end its loans." }),
             ),

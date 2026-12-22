@@ -369,7 +369,7 @@ const relayHttp = Effect.fnUntraced(function* (
       }),
     );
     const answered = yield* pull.pipe(
-      Pull.catchDone(() => Effect.succeed(undefined)),
+      Pull.catchDone(() => Effect.undefined),
       Effect.timeoutOrElse({
         duration: ANSWER_TIMEOUT,
         orElse: () => Effect.fail(timedOut(input.port)),
@@ -450,7 +450,7 @@ const relaySocket = Effect.fnUntraced(function* (
       );
       // The dev server answers the handshake before the browser's is accepted.
       const answered = yield* pull.pipe(
-        Pull.catchDone(() => Effect.succeed(undefined)),
+        Pull.catchDone(() => Effect.undefined),
         Effect.timeoutOrElse({
           duration: ANSWER_TIMEOUT,
           orElse: () => Effect.fail(timedOut(input.port)),

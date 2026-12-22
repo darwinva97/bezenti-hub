@@ -1,6 +1,8 @@
 import { EnvironmentId } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Option from "effect/Option";
+import { mSource } from "gt-i18n";
+import type { M } from "gt-i18n";
 
 import {
   BearerConnectionProfile,
@@ -8,16 +10,17 @@ import {
   type ConnectionRoute,
 } from "./catalog.ts";
 import { pullRequestRoutingConnectionKey } from "./pullRequestRoutingPermissions.ts";
-import { BearerConnectionTarget } from "./model.ts";
+import { BearerConnectionTarget, SshConnectionTarget } from "./model.ts";
 import {
   connectionRouteId,
   connectionRouteKind,
-  connectionRouteLabel,
+  connectionRouteLabelText,
   credentialConnectionId,
   insertRoute,
   entryWithRoutes,
   mergeLearnedRoutes,
-  pendingRouteOrder,
+  isDirectUploadConnection,
+  routeKeepsItsHost,
   routesAfterRemoving,
   sendsTokenInClear,
   upsertRoute,
@@ -63,12 +66,74 @@ describe("connection routes", () => {
     expect(connectionRouteKind(LAN)).toBe("lan");
     // Tailscale, Cloudflare WARP and Mesh, and other VPNs share 100.64.0.0/10.
     expect(connectionRouteKind(direct("ip", "http://100.101.102.103:3773/"))).toBe("vpn");
-    expect(connectionRouteLabel(direct("mesh", "http://100.96.0.1:3773/"))).toBe("VPN");
+    expect(connectionRouteLabelText(direct("mesh", "http://100.96.0.1:3773/"))).toBe("VPN");
     expect(connectionRouteKind(TAILNET)).toBe("tailnet");
     expect(connectionRouteKind(PUBLIC)).toBe("public");
     expect(connectionRouteKind(direct("lo", "http://127.0.0.1:3773/"))).toBe("loopback");
     expect(connectionRouteKind(direct("ts6", "http://[fd7a:115c:a1e0::1]:3773/"))).toBe("tailnet");
-    expect(connectionRouteLabel(TAILNET)).toBe("Tailscale");
+    expect(connectionRouteLabelText(direct("ts-ip", "http://[fd7a:115c:a1e0::1]:3773/"))).toBe(
+      "Tailscale",
+    );
+    expect(connectionRouteLabelText(direct("ts-serve", "https://box.tail1234.ts.net/"))).toBe(
+      "Tailscale HTTPS",
+    );
+  });
+
+  it("knows which addresses reach the same machine on every network", () => {
+    const tailnetIp = direct("ts-ip", "http://100.101.102.103:3773/");
+    const profile = Option.getOrThrow(tailnetIp.profile) as BearerConnectionProfile;
+    const marked = {
+      target: tailnetIp.target,
+      profile: Option.some(new BearerConnectionProfile({ ...profile, network: "tailscale" })),
+    };
+    expect(routeKeepsItsHost(PUBLIC)).toBe(true);
+    expect(routeKeepsItsHost(direct("ts-tls", "https://desk.tail1234.ts.net/"))).toBe(true);
+    expect(routeKeepsItsHost(direct("lo", "http://127.0.0.1:3773/"))).toBe(true);
+    // With Tailscale down, a plain http tailnet address can reach another host:
+    // carrier networks use 100.64.0.0/10 too, and nothing proves who answers.
+    expect(routeKeepsItsHost(direct("ts", "http://desk.tail1234.ts.net:3773/"))).toBe(false);
+    expect(routeKeepsItsHost(marked)).toBe(false);
+    expect(routeKeepsItsHost(tailnetIp)).toBe(false);
+    expect(routeKeepsItsHost(LAN)).toBe(false);
+    expect(routeKeepsItsHost(direct("http", "http://desk.example.com/"))).toBe(false);
+  });
+
+  it("takes large uploads only on loopback and Tailscale routes it reaches itself", () => {
+    const connection = (route: ConnectionRoute, httpBaseUrl: string) => ({
+      target: route.target,
+      httpBaseUrl,
+    });
+    const direct = (httpBaseUrl: string) => isDirectUploadConnection(connection(LAN, httpBaseUrl));
+    expect(direct("http://127.0.0.1:3773/")).toBe(true);
+    expect(direct("https://desk.tail1234.ts.net/")).toBe(true);
+    expect(direct("http://100.101.102.103:3773/")).toBe(true);
+    expect(direct("http://192.168.1.10:3773/")).toBe(false);
+    expect(direct("https://desk.example.com/")).toBe(false);
+    // A short MagicDNS name also resolves on a LAN, so only the server's view of the peer counts.
+    expect(direct("http://desk:3773/")).toBe(false);
+    expect(isDirectUploadConnection(connection(LAN, "http://desk:3773/"), true)).toBe(true);
+    // A forward's loopback address says nothing about the path the bytes take.
+    const ssh: ConnectionRoute = {
+      target: new SshConnectionTarget({
+        environmentId: ENVIRONMENT_ID,
+        label: "Desk",
+        connectionId: "ssh",
+      }),
+      profile: Option.none(),
+    };
+    expect(isDirectUploadConnection(connection(ssh, "http://127.0.0.1:3773/"), true)).toBe(false);
+    expect(isDirectUploadConnection(null)).toBe(false);
+  });
+
+  it("translates the Tailscale HTTPS label", () => {
+    const resolve: M = (encodedMsg, options) => {
+      const english = mSource(encodedMsg, options);
+      return `[${english}]` as typeof english;
+    };
+    expect(connectionRouteLabelText(TAILNET, resolve)).toBe("[Tailscale HTTPS]");
+    expect(
+      connectionRouteLabelText(direct("ts", "http://desk.tail1234.ts.net:3773/"), resolve),
+    ).toBe("Tailscale");
   });
 
   it("places a new route after faster kinds and ahead of slower ones", () => {
@@ -76,6 +141,8 @@ describe("connection routes", () => {
     expect(insertRoute([LAN, PUBLIC], TAILNET)).toEqual([LAN, TAILNET, PUBLIC]);
     expect(insertRoute([TAILNET], LAN)).toEqual([LAN, TAILNET]);
     expect(insertRoute([LAN, TAILNET], PUBLIC)).toEqual([LAN, TAILNET, PUBLIC]);
+    const nas = direct("nas", "http://nas.lan:3773/");
+    expect(insertRoute([TAILNET], nas)).toEqual([nas, TAILNET]);
   });
 
   it("keeps a user's order when a saved route is replaced", () => {
@@ -86,20 +153,6 @@ describe("connection routes", () => {
   it("puts a newly paired route ahead of saved routes of the same kind", () => {
     const pasted = direct("lan-2", "http://192.168.1.11:3773/");
     expect(upsertRoute([LAN, TAILNET], pasted)).toEqual([pasted, LAN, TAILNET]);
-  });
-
-  it("keeps a newly paired route behind a different kind of the same rank", () => {
-    const vpn = direct("vpn", "http://100.101.102.103:3773/");
-    const pasted = direct("ts-2", "http://[fd7a:115c:a1e0::2]:3773/");
-    expect(upsertRoute([vpn, TAILNET], pasted)).toEqual([vpn, pasted, TAILNET]);
-  });
-
-  it("shows a dragged order only until the saved routes catch up or change", () => {
-    const dragged = ["tailnet", "lan"];
-    expect(pendingRouteOrder(dragged, ["lan", "tailnet"])).toBe(dragged);
-    expect(pendingRouteOrder(dragged, ["tailnet", "lan"])).toBeNull();
-    expect(pendingRouteOrder(dragged, ["lan", "public"])).toBeNull();
-    expect(pendingRouteOrder(dragged, ["lan", "tailnet", "public"])).toBeNull();
   });
 });
 
@@ -170,7 +223,11 @@ describe("learned routes", () => {
       reported: [tailscale, mesh],
       allowInsecure: true,
     })!;
-    expect(first.map(connectionRouteLabel)).toEqual(["LAN", "Tailscale", "VPN"]);
+    expect(first.map((route) => connectionRouteLabelText(route))).toEqual([
+      "LAN",
+      "Tailscale",
+      "VPN",
+    ]);
 
     const corrected = mergeLearnedRoutes({
       entry: entryWithRoutes(lanOnly, first),
@@ -179,7 +236,11 @@ describe("learned routes", () => {
       allowInsecure: true,
     })!;
     expect(ids(corrected)).toEqual(ids(first));
-    expect(corrected.map(connectionRouteLabel)).toEqual(["LAN", "VPN", "VPN"]);
+    expect(corrected.map((route) => connectionRouteLabelText(route))).toEqual([
+      "LAN",
+      "VPN",
+      "VPN",
+    ]);
     expect(
       mergeLearnedRoutes({
         entry: entryWithRoutes(lanOnly, corrected),

@@ -498,7 +498,7 @@ export const make = Effect.gen(function* () {
     target: Target,
   ): Effect.Effect<SecretDelivery.SecretPlan | undefined, TerminalError> =>
     Option.isNone(secretDelivery)
-      ? Effect.succeed(undefined)
+      ? Effect.undefined
       : secretDelivery.value
           .plan({ threadId: ThreadId.make(threadId), actingUserId: caller.userId, target })
           .pipe(Effect.mapError(secretsUnavailable(threadId)));
@@ -758,11 +758,7 @@ export const make = Effect.gen(function* () {
   });
 
   /** Ends when the caller may no longer use the Environment, checked whenever executors change. */
-  const untilUnusable = (
-    environmentId: EnvironmentId,
-    caller: WorkspaceCaller,
-    threadId: string,
-  ) =>
+  const untilUnusable = (environmentId: EnvironmentId, caller: WorkspaceCaller, threadId: string) =>
     Option.isNone(registry) || Option.isNone(environments)
       ? Effect.never
       : Effect.scoped(
@@ -1195,12 +1191,20 @@ export const make = Effect.gen(function* () {
               );
         },
       ),
-    terminalWrite: (input: TerminalWriteInput, caller: WorkspaceCaller) =>
+    terminalWrite: (
+      input: TerminalWriteInput,
+      viewerId: string | undefined,
+      caller: WorkspaceCaller,
+    ) =>
       openTerminalCall(
         input,
         acting(caller),
-        (terminals) => terminals.write(input),
-        (forward) => forward.call("terminal.write", input),
+        (terminals) => terminals.write(input, viewerId),
+        (forward) =>
+          forward.call("terminal.write", {
+            ...input,
+            ...(viewerId === undefined ? {} : { viewerId }),
+          }),
       ),
     terminalResize: (
       input: TerminalResizeInput,
@@ -1335,12 +1339,10 @@ export const make = Effect.gen(function* () {
         // `ws.ts` lets only a caller who may write files ask for one.
         input.forCopy === true
           ? calls.readFile(input, caller)
-          : Effect.flatMap(calls.readFile(input, caller), (result) =>
-              Effect.map(viewerOf(caller), (found) =>
-                Option.isSome(found)
-                  ? maskReadFile(found.value, result)
-                  : { ...result, contents: HIDDEN_CONTENT, masked: true },
-              ),
+          : Effect.zipWith(calls.readFile(input, caller), viewerOf(caller), (result, found) =>
+              Option.isSome(found)
+                ? maskReadFile(found.value, result)
+                : { ...result, contents: HIDDEN_CONTENT, masked: true },
             ),
       ),
     searchContents: (input: ProjectSearchContentsInput, caller: WorkspaceCaller) =>

@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { Fragment } from "react";
 
 import {
@@ -66,6 +67,7 @@ function settingsBreadcrumbTrail(
 }
 
 export function SettingsBreadcrumb({ pathname }: { pathname: string }) {
+  const gt = useGT();
   const scope = useOptionalSettingsScope();
   // A Project's modal names its Project, read from the scope; a Space's names its Space.
   const objectName =
@@ -81,7 +83,7 @@ export function SettingsBreadcrumb({ pathname }: { pathname: string }) {
   const current = trail.at(-1) ?? "Settings";
 
   return (
-    <WorkspaceBreadcrumb ariaLabel="Settings breadcrumb">
+    <WorkspaceBreadcrumb ariaLabel={gt`Settings breadcrumb`}>
       {trail.slice(0, -1).map((label) => (
         <Fragment key={label}>
           <WorkspaceBreadcrumbItem>{label}</WorkspaceBreadcrumbItem>

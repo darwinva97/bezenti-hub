@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetchInEffect:off globalTimers:off - a client on the real port over the fake CLIProxyAPI.
 /**
  * Owned-resources 08 at the AI gateway: a User's own AI account reaches their Personal space and
  * nothing else, whatever path asks for it (a Thread key, a pin, a local CLI key, failover), and

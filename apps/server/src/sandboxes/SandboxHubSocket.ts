@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- a raw HTTP proxy on a UNIX socket, upgrades included.
+// oxlint-disable effecttsgo/node-builtin-import -- a raw HTTP proxy on a UNIX socket, upgrades included.
 /**
  * A container's only way to its Hub: a UNIX socket per Sandbox, forwarding the Environment
  * connection, git, MCP and the AI gateway (`/api/ai/*`) to the Hub's loopback listener (or, on a dedicated machine, to the

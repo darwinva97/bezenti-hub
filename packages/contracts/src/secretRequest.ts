@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { ThreadId, TrimmedNonEmptyString, TurnItemId } from "./baseSchemas.ts";
+import { SecretReference } from "./secretReference.ts";
 import { VaultGroupId } from "./vaults.ts";
 
 /**
@@ -13,6 +14,17 @@ export const SecretRequestSaveToVault = Schema.Struct({
 });
 export type SecretRequestSaveToVault = typeof SecretRequestSaveToVault.Type;
 
+/** The http(s) page a secret card may open, or null for anything else. */
+export function secretRequestPageUrl(value: string): URL | null {
+  // React Native's URL has no `canParse`.
+  try {
+    const url = new URL(value);
+    return (url.protocol === "https:" || url.protocol === "http:") && url.host !== "" ? url : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Server stores the value under a one-use SecretRef; the thread learns only status. */
 export const SecretRequestAnswerInput = Schema.Struct({
   threadId: ThreadId,
@@ -23,7 +35,14 @@ export const SecretRequestAnswerInput = Schema.Struct({
       secret: TrimmedNonEmptyString,
       saveToVault: Schema.optionalKey(SecretRequestSaveToVault),
     }),
+    /** A request with `fields`: one value per field name; an optional field left empty is omitted. */
+    Schema.Struct({
+      type: Schema.Literal("save"),
+      values: Schema.Record(Schema.String, TrimmedNonEmptyString),
+    }),
     Schema.Struct({ type: Schema.Literal("decline") }),
+    /** Read once through a configured secret provider; only servers advertising `secretRequestReferences` accept it. */
+    Schema.Struct({ type: Schema.Literal("reference"), reference: SecretReference }),
   ]),
 });
 export type SecretRequestAnswerInput = typeof SecretRequestAnswerInput.Type;
@@ -45,6 +64,16 @@ export const SecretRequestVaultTargets = Schema.Struct({
 });
 export type SecretRequestVaultTargets = typeof SecretRequestVaultTargets.Type;
 
+/** A key pasted into the composer, kept out of chat in an owner-only file like a `file` answer. */
+export const SecretStorePastedInput = Schema.Struct({
+  threadId: ThreadId,
+  value: TrimmedNonEmptyString.check(Schema.isMaxLength(4096)),
+});
+export type SecretStorePastedInput = typeof SecretStorePastedInput.Type;
+
+export const SecretStorePastedResult = Schema.Struct({ file: Schema.String });
+export type SecretStorePastedResult = typeof SecretStorePastedResult.Type;
+
 /** What the agent reads when its card ends without a secret. */
 export const SECRET_REQUEST_UNSAVED_NOTE = {
   declined:
@@ -59,9 +88,11 @@ const SECRET_REQUEST_FAILURE_MESSAGES = {
   load_failed: "Could not load the secret request.",
   not_found: "This secret request no longer exists.",
   already_answered: "This secret request was already answered.",
+  fields_mismatch: "This request asks for different values. Update the app and try again.",
   agent_stopped: "The agent that asked has stopped, so this secret can't be used.",
   not_permitted: "Only the person who started this Thread can answer its requests.",
   store_failed: "Could not store the secret.",
+  reference_unreadable: "Could not read the secret from the secret provider.",
   record_failed: "Saved the secret, but could not update the request.",
   invalid_ref: "That secretRef is not valid.",
   read_failed: "Could not read the secret.",
@@ -93,10 +124,15 @@ export class SecretRequestError extends Schema.TaggedError<SecretRequestError>()
   "SecretRequestError",
   {
     reason: SecretRequestFailureReason,
+    /** The secret provider a `reference_unreadable` answer named. */
+    provider: Schema.optionalKey(Schema.String),
     cause: Schema.optionalKey(Schema.Defect()),
   },
 ) {
   override get message(): string {
+    if (this.reason === "reference_unreadable" && this.provider !== undefined) {
+      return `Could not read the secret from the secret provider "${this.provider}". Unlock it and try again, or enter the value.`;
+    }
     return SECRET_REQUEST_FAILURE_MESSAGES[this.reason];
   }
 }

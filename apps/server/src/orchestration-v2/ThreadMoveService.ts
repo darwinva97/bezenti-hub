@@ -171,7 +171,7 @@ export const layer: Layer.Layer<
     const secretMasker = yield* Effect.serviceOption(SecretMasker.SecretMasker);
     const scratchOf = (thread: OrchestrationV2AppThread) =>
       Option.isNone(repositories)
-        ? Effect.succeed(undefined)
+        ? Effect.undefined
         : repositories.value.threads
             .scratchWorkspaceOf(thread.id)
             .pipe(Effect.mapError((error) => new MoveStepFailure({ message: error.message })));

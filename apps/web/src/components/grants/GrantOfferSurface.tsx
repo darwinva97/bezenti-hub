@@ -118,9 +118,8 @@ function GrantOffer({
       );
     } catch (cause) {
       setError(errorMessageOf(cause, "The link did not apply."));
-    } finally {
-      setPending(false);
     }
+    setPending(false);
   };
   // Over HTTP, with the strong factor: applying a machine's link makes the loan active.
   const claimMachine = (into: OfferSpace, proof: StepUp) =>

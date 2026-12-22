@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- random keys and their SHA-256, synchronous and small.
+// oxlint-disable effecttsgo/node-builtin-import -- random keys and their SHA-256, synchronous and small.
 /**
  * Gateway keys (spec 4 ticket 04) and the one check of an `/api/ai/*` request (`authorize`): the
  * key, its User, its Thread's Space and owner, and AllowedAiAccounts, all read again per request.

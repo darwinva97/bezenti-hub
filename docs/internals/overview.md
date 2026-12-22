@@ -31,7 +31,7 @@ fields, projection column, and replay support.
 
 Provider-specific behavior belongs behind an adapter. Orchestration works with normalized commands
 and events, so adding a provider should not require branches throughout the domain or clients.
-See [provider constraints](./providers.md).
+See [provider constraints](./03_providers.md).
 
 ## Settings ownership
 
@@ -626,5 +626,5 @@ lazily inside `WindowsForeground.ts` for a handful of Win32 calls. macOS window 
 to `osascript` instead of a native addon. A crash or stall in any of these must not take the app
 down, so new native capability goes in a child with a deadline, not an `import` in main.
 
-See the [glossary](./glossary.md) for shared terms and the
+See the [glossary](./00_glossary.md) for shared terms and the
 [development runbook](../operations/development.md) for setup and checks.

@@ -26,7 +26,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { readError, readValue } from "@t3tools/secret-provider-core/server/driver";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- a plain sha256, to show the fingerprint is not one.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- a plain sha256, to show the fingerprint is not one.
 import * as NodeCrypto from "node:crypto";
 
 import * as CommandActor from "../auth/CommandActor.ts";

@@ -161,7 +161,7 @@ export function AiGatewaySettingsPanel() {
         {on && !status.credentialsInMemory ? (
           <SettingsRow
             title="No folder in memory"
-            description="This machine has no folder in memory ($XDG_RUNTIME_DIR or /dev/shm). The gateway's config (with its keys) is on the disk, readable only by the Hub's user, and subscriptions are not loaded or signed in: their tokens would sit on the disk in clear. API keys still work."
+            description="No folder in memory ($XDG_RUNTIME_DIR or /dev/shm): the gateway's config and keys are on disk, readable only by the Hub's user. Subscriptions stay off so their tokens never sit on disk. API keys work."
           />
         ) : null}
         {on ? (

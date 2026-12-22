@@ -1,19 +1,33 @@
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import { ORCHESTRATION_V2_WS_METHODS, OrchestratorMcpFailure } from "@t3tools/contracts";
 import { OrchestratorToolkit } from "./tools.ts";
 import * as Effect from "effect/Effect";
 
 import { readCaller } from "../../threadAccess.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import { visibilityOf } from "../../mcpVisibility.ts";
+import { authorizeAsRpc } from "../../rpcAccess.ts";
+import * as ToolFailures from "../../ToolFailures.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as ThreadMetadataMcpService from "../../ThreadMetadataMcpService.ts";
+
+const UNMATCHED_WAIT_CODES = {
+  finished: "task_not_found_finished",
+  never_listed: "task_not_found_never_listed",
+} as const;
 
 const handlers = {
   orchestrator_capabilities: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-      return yield* service.capabilities(scope, input);
+      // A refresh runs the Hub's provider CLIs for everyone, so only the Owner's callers get one.
+      const { refresh, ...read } = input;
+      const owner = (yield* visibilityOf(scope)).all;
+      return yield* service.capabilities(
+        scope,
+        owner && refresh !== undefined ? { ...read, refresh } : read,
+      );
     }),
   ),
   delegate_task: McpToolAccess.actsAsCaller((input) =>
@@ -42,6 +56,7 @@ const handlers = {
     (input) =>
       Effect.gen(function* () {
         const { threads } = yield* readCaller();
+        yield* authorizeAsRpc(ORCHESTRATION_V2_WS_METHODS.stopWorkflow, input);
         return yield* threads.stopWorkflow(input).pipe(
           Effect.as({}),
           Effect.mapError(
@@ -57,7 +72,8 @@ const handlers = {
         );
       }),
   ),
-  t3_background_wait: McpToolAccess.actsAsCaller((input) =>
+  // Claude can start a turn by itself before T3 starts its run, so a live-run check would refuse the mark.
+  t3_background_wait: McpToolAccess.readsAsCaller((input) =>
     Effect.gen(function* () {
       const { scope, threads } = yield* readCaller();
       const caller = yield* McpInvocationContext.requireThreadScope(scope, "t3_background_wait");
@@ -66,15 +82,26 @@ const handlers = {
           threadId: caller.thread.threadId,
           taskIds: input.taskIds,
           awaited: input.waiting ?? true,
+          needsUserAction: input.needsUserAction === true,
         })
         .pipe(
-          Effect.mapError(
-            (cause) =>
-              new OrchestratorMcpFailure({
-                code: cause.reason === "unsupported" ? "invalid_request" : "orchestration_error",
-                message: cause.message,
-              }),
-          ),
+          Effect.mapError((cause) => {
+            const failure = new OrchestratorMcpFailure({
+              code:
+                cause.reason === "unmatched"
+                  ? "task_not_found"
+                  : cause.reason === "unsupported" || cause.reason === "user_action_unsupported"
+                    ? "invalid_request"
+                    : "orchestration_error",
+              message: cause.message,
+            });
+            // The agent reads one failure; a feedback report also learns whether the id was ever a task.
+            return cause.unmatchedKind === undefined
+              ? failure
+              : Object.defineProperty(failure, ToolFailures.FailureCode, {
+                  value: UNMATCHED_WAIT_CODES[cause.unmatchedKind],
+                });
+          }),
         );
     }),
   ),
@@ -96,7 +123,16 @@ const handlers = {
         }),
     ),
     McpToolAccess.writes(
-      ({ scheduledTaskId, prompt, title, schedule, enabled, bindToCurrentThread }) =>
+      ({
+        scheduledTaskId,
+        prompt,
+        title,
+        schedule,
+        enabled,
+        freshSession,
+        bindToCurrentThread,
+        sendMode,
+      }) =>
         Effect.gen(function* () {
           if (scheduledTaskId === undefined) return yield* Effect.die("unreachable");
           const scope = yield* McpInvocationContext.McpInvocationContext;
@@ -107,7 +143,9 @@ const handlers = {
             title,
             schedule,
             enabled,
+            freshSession,
             bindToCurrentThread,
+            sendMode,
           });
         }),
     ),
@@ -200,6 +238,15 @@ const handlers = {
         const scope = yield* McpInvocationContext.McpInvocationContext;
         const service = yield* OrchestratorMcpService.OrchestratorMcpService;
         return yield* service.interruptThread(scope, input);
+      }),
+  ),
+  t3_thread_force_stop: McpToolAccess.writesThreads(
+    (input) => [input.threadId],
+    (input) =>
+      Effect.gen(function* () {
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        return yield* service.forceStopThread(scope, input);
       }),
   ),
 } satisfies McpToolAccess.Handlers<typeof OrchestratorToolkit.tools>;

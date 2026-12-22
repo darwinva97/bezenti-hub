@@ -92,9 +92,8 @@ export function LendVaultGroupDialog({
       onLent?.();
     } catch (cause) {
       setError(errorMessageOf(cause, "The loan did not go through."));
-    } finally {
-      setPending(false);
     }
+    setPending(false);
   };
 
   const loadTargets = useEffectEvent((target: EnvironmentId) =>
@@ -142,9 +141,8 @@ export function LendVaultGroupDialog({
         setStepUp(emptyStepUp(read));
       } catch (cause) {
         setError(errorMessageOf(cause, "Could not read your account."));
-      } finally {
-        setPending(false);
       }
+      setPending(false);
       return;
     }
     if (!stepUp.viaKeycloak) return lend(target, toStepUp(account, stepUp));

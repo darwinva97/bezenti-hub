@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the fixture archive is built with the system tar.
+// oxlint-disable effecttsgo/node-builtin-import -- the fixture archive is built with the system tar.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -25,10 +25,10 @@ const serving = (body: Uint8Array) =>
     ),
   );
 const sha256 = (bytes: Uint8Array) => NodeCrypto.createHash("sha256").update(bytes).digest("hex");
-const tea = (sha: string): SourceControlClis.SourceControlCliRelease => ({
-  name: "tea",
-  version: "0.16.0",
-  url: "https://example.invalid/tea",
+const gt = (sha: string): SourceControlClis.SourceControlCliRelease => ({
+  name: "gt",
+  version: "2.3.0",
+  url: "https://example.invalid/gt",
   sha256: sha,
   archiveMember: null,
 });
@@ -40,12 +40,12 @@ it("pins every CLI from the manifest the images' script reads", () => {
     [
       ["gh", manifest.GH_VERSION, manifest.GH_SHA256_ARM64],
       ["glab", manifest.GLAB_VERSION, manifest.GLAB_SHA256_ARM64],
-      ["tea", manifest.TEA_VERSION, manifest.TEA_SHA256_ARM64],
+      ["gt", manifest.GT_VERSION, manifest.GT_SHA256_ARM64],
     ],
   );
   assert.strictEqual(
     SourceControlClis.sourceControlCliReleases("linux", "x64")[2]?.sha256,
-    manifest.TEA_SHA256_AMD64,
+    manifest.GT_SHA256_AMD64,
   );
   assert.deepStrictEqual(SourceControlClis.sourceControlCliReleases("darwin", "arm64"), []);
 });
@@ -55,7 +55,7 @@ it.effect("leaves nothing installed when the download fails its sha256", () =>
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const baseDir = yield* fs.makeTempDirectoryScoped();
-    const release = tea(sha256(new TextEncoder().encode("the real release")));
+    const release = gt(sha256(new TextEncoder().encode("the real release")));
     const error = yield* SourceControlClis.installSourceControlCli(baseDir, release).pipe(
       Effect.provide(serving(new TextEncoder().encode("something else"))),
       Effect.flip,
@@ -63,7 +63,7 @@ it.effect("leaves nothing installed when the download fails its sha256", () =>
     assert.strictEqual(error._tag, "SourceControlCliInstallError");
     assert.include(error.detail, "SHA-256");
     assert.deepStrictEqual(
-      yield* fs.readDirectory(path.join(baseDir, "tools", "source-control", "tea")),
+      yield* fs.readDirectory(path.join(baseDir, "tools", "source-control", "gt")),
       [],
     );
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

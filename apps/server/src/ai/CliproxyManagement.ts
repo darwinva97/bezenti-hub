@@ -109,6 +109,7 @@ export const makeCliproxyManagement = Effect.gen(function* () {
         ),
         Effect.timeout("15 seconds"),
         Effect.mapError(
+          // oxlint-disable-next-line t3code/require-error-cause -- the request's error can quote keys and tokens.
           () => new CliproxyManagementError({ message: "CLIProxyAPI did not answer." }),
         ),
       );
@@ -172,6 +173,7 @@ export const makeCliproxyManagement = Effect.gen(function* () {
           ),
           Effect.timeout("15 seconds"),
           Effect.mapError(
+            // oxlint-disable-next-line t3code/require-error-cause -- the request's error can quote keys and tokens.
             () => new CliproxyManagementError({ message: "CLIProxyAPI did not answer." }),
           ),
           Effect.withSpan("CliproxyManagement.setApiKeys"),
@@ -199,6 +201,7 @@ export const makeCliproxyManagement = Effect.gen(function* () {
           }),
           Effect.timeout("15 seconds"),
           Effect.mapError(
+            // oxlint-disable-next-line t3code/require-error-cause -- the request's error can quote keys and tokens.
             () => new CliproxyManagementError({ message: "CLIProxyAPI did not list its models." }),
           ),
           Effect.withSpan("CliproxyManagement.modelIds"),
@@ -309,6 +312,7 @@ export const makeCliproxyManagement = Effect.gen(function* () {
           Effect.timeout("15 seconds"),
           Effect.mapError(
             () =>
+              // oxlint-disable-next-line t3code/require-error-cause -- the request's error can quote keys and tokens.
               new CliproxyManagementError({ message: "CLIProxyAPI did not hand a credential." }),
           ),
           Effect.withSpan("CliproxyManagement.downloadCredential"),
@@ -331,6 +335,7 @@ export const makeCliproxyManagement = Effect.gen(function* () {
           Effect.timeout("15 seconds"),
           Effect.mapError(
             () =>
+              // oxlint-disable-next-line t3code/require-error-cause -- the request's error can quote keys and tokens.
               new CliproxyManagementError({ message: "CLIProxyAPI did not take a credential." }),
           ),
           Effect.withSpan("CliproxyManagement.uploadCredential"),
@@ -382,6 +387,7 @@ export const makeCliproxyManagement = Effect.gen(function* () {
         ),
         Effect.timeout("15 seconds"),
         Effect.mapError(
+          // oxlint-disable-next-line t3code/require-error-cause -- the request's error can quote keys and tokens.
           () => new CliproxyManagementError({ message: "CLIProxyAPI did not answer." }),
         ),
         Effect.withSpan("CliproxyManagement.importVertex"),

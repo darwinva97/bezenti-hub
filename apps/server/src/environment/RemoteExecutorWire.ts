@@ -94,7 +94,7 @@ import {
 import * as PreviewProxy from "../preview/PreviewProxy.ts";
 import * as MachineAssets from "../assets/MachineAssets.ts";
 
-const RuntimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy;
+const RuntimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy;
 const ProviderThread = OrchestrationV2ProviderThread;
 
 /** An attachment the turn carries, by the id the Hub stores it under and its content hash. */
@@ -197,7 +197,7 @@ const OpenSessionResult = Schema.Struct({
 const onSession = <S extends Schema.Top>(input: S) =>
   Schema.Struct({ providerSessionId: ProviderSessionId, input });
 
-const TurnMessage = ProviderAdapter.ProviderAdapterV2TurnMessage;
+const TurnMessage = ProviderAdapter.ProviderAdapterTurnMessage;
 
 const TurnInput = Schema.Struct({
   appThread: OrchestrationV2AppThread,
@@ -260,7 +260,7 @@ const Empty = Schema.Struct({});
 const provider = <I extends Schema.Top, O extends Schema.Top>(input: I, output: O) => ({
   input,
   output,
-  error: ProviderAdapter.ProviderAdapterV2Error,
+  error: ProviderAdapter.ProviderAdapterError,
 });
 
 const checkpoint = <I extends Schema.Top, O extends Schema.Top>(input: I, output: O) => ({
@@ -278,6 +278,46 @@ const workspace = <I extends Schema.Top, O extends Schema.Top, E extends Schema.
 /** A workspace call: the Thread's workspace root on the machine, and paths relative to it. */
 const rooted = <I extends Schema.Top>(input: I) => Schema.Struct({ root: Schema.String, input });
 
+/** A turn's range as its capture found it (`VcsCheckpointRange`). */
+const CheckpointRange = Schema.Struct({
+  from: Schema.String,
+  to: Schema.String,
+  fromCapturedAt: Schema.String,
+  startHead: Schema.String,
+  endHead: Schema.String,
+  unchanged: Schema.Boolean,
+});
+
+/**
+ * What `checkpoint.capture` answers. A machine of contract 19 asked `withRange` answers the range
+ * and skipped files; an older one (or one not asked) the bare skipped files, null before the size
+ * rule. `checkpointCaptureOf` reads either.
+ */
+export const CheckpointCaptureAnswer = Schema.Union([
+  Schema.Struct({
+    range: Schema.NullOr(CheckpointRange),
+    skipped: Schema.optionalKey(OrchestrationV2CheckpointSkipped),
+  }),
+  OrchestrationV2CheckpointSkipped,
+  Schema.Null,
+  Schema.Undefined,
+]);
+export type CheckpointCaptureAnswer = typeof CheckpointCaptureAnswer.Type;
+
+/** A capture as the Hub reads it, whichever answer the machine gave. */
+export const checkpointCaptureOf = (
+  answer: CheckpointCaptureAnswer,
+): {
+  readonly range: typeof CheckpointRange.Type | null;
+  readonly skipped?: OrchestrationV2CheckpointSkipped | undefined;
+} => {
+  if (answer === null || answer === undefined) return { range: null };
+  if ("range" in answer) return answer;
+  return { range: null, skipped: answer };
+};
+
+const ExcludePaths = Schema.optionalKey(Schema.Array(Schema.String));
+
 const DiffInput = Schema.Struct({
   cwd: Schema.String,
   fromCheckpointRef: CheckpointRef,
@@ -287,6 +327,8 @@ const DiffInput = Schema.Struct({
   format: Schema.optionalKey(Schema.Literals(["patch", "numstat"])),
   maxOutputBytes: Schema.optionalKey(Schema.Number),
   filePaths: Schema.optionalKey(Schema.Array(Schema.String)),
+  excludePaths: ExcludePaths,
+  range: Schema.optionalKey(CheckpointRange),
 });
 
 const HubRepositoryTransfer = Schema.Struct({
@@ -447,19 +489,61 @@ export const REMOTE_OPERATIONS = {
   },
   "checkpoint.isGitRepository": checkpoint(Schema.Struct({ cwd: Schema.String }), Schema.Boolean),
   "checkpoint.hasRef": checkpoint(
-    Schema.Struct({ cwd: Schema.String, checkpointRef: CheckpointRef }),
+    Schema.Struct({ cwd: Schema.String, checkpointRef: CheckpointRef, excludePaths: ExcludePaths }),
     Schema.Boolean,
   ),
-  // A machine from before the size rule answers null.
+  // Contract 19: `withRange` asks for `{ range, skipped }`. Without it (a Hub before 19) the
+  // machine answers the bare skipped files as before, which an older machine always does; a
+  // machine from before the size rule answers null. The Hub reads all with `checkpointCaptureOf`.
   "checkpoint.capture": checkpoint(
-    Schema.Struct({ cwd: Schema.String, checkpointRef: CheckpointRef }),
-    Schema.UndefinedOr(OrchestrationV2CheckpointSkipped),
+    Schema.Struct({
+      cwd: Schema.String,
+      checkpointRef: CheckpointRef,
+      previousCheckpointRef: Schema.optionalKey(CheckpointRef),
+      excludePaths: ExcludePaths,
+      withRange: Schema.optionalKey(Schema.Boolean),
+    }),
+    CheckpointCaptureAnswer,
+  ),
+  // Contract 19; the Hub asks an older machine neither (its HEAD is never taken as clean).
+  "checkpoint.resolveCleanHead": checkpoint(
+    Schema.Struct({ cwd: Schema.String }),
+    Schema.NullOr(Schema.String),
+  ),
+  "checkpoint.captureHeadCheckpoint": checkpoint(
+    Schema.Struct({
+      cwd: Schema.String,
+      checkpointRef: CheckpointRef,
+      head: Schema.String,
+      seenAt: Schema.optionalKey(Schema.Number),
+    }),
+    Schema.Void,
+  ),
+  // Contract 20; an older machine is asked none of the three (nothing prepared, nothing copied).
+  "checkpoint.prepare": checkpoint(Schema.Struct({ cwd: Schema.String }), Schema.Void),
+  "checkpoint.copyRef": checkpoint(
+    Schema.Struct({
+      cwd: Schema.String,
+      fromCheckpointRef: CheckpointRef,
+      toCheckpointRef: CheckpointRef,
+    }),
+    Schema.Boolean,
+  ),
+  "checkpoint.copyRefIfUnchanged": checkpoint(
+    Schema.Struct({
+      cwd: Schema.String,
+      fromCheckpointRef: CheckpointRef,
+      toCheckpointRef: CheckpointRef,
+      excludePaths: ExcludePaths,
+    }),
+    Schema.Boolean,
   ),
   "checkpoint.restore": checkpoint(
     Schema.Struct({
       cwd: Schema.String,
       checkpointRef: CheckpointRef,
       fallbackToHead: Schema.optionalKey(Schema.Boolean),
+      excludePaths: ExcludePaths,
     }),
     Schema.Boolean,
   ),
@@ -469,6 +553,7 @@ export const REMOTE_OPERATIONS = {
       cwd: Schema.String,
       fromCheckpointRef: CheckpointRef,
       toCheckpointRef: CheckpointRef,
+      range: Schema.optionalKey(CheckpointRange),
     }),
     Schema.NullOr(Schema.Array(Schema.String)),
   ),
@@ -565,7 +650,15 @@ export const REMOTE_OPERATIONS = {
     TerminalSessionSnapshot,
     TerminalError,
   ),
-  "terminal.write": workspace(TerminalWriteInput, Schema.Void, TerminalError),
+  // Contract 20: `viewerId`, which an older machine ignores (it then takes any viewer's replies).
+  "terminal.write": workspace(
+    Schema.Struct({
+      ...TerminalWriteInput.fields,
+      viewerId: Schema.optionalKey(Schema.String),
+    }),
+    Schema.Void,
+    TerminalError,
+  ),
   /** Contract 14: a held Secret files folder rewritten in place; `not-held` when no process is. */
   "secrets.refreshFiles": workspace(
     SecretFilesRefreshInput,
@@ -663,4 +756,4 @@ export const isRemoteOperation = (method: string): method is RemoteOperation =>
   Object.hasOwn(REMOTE_OPERATIONS, method);
 
 /** The provider event a session streams, in its JSON codec. */
-export const ProviderEventJson = Schema.toCodecJson(ProviderAdapter.ProviderAdapterV2Event);
+export const ProviderEventJson = Schema.toCodecJson(ProviderAdapter.ProviderAdapterEvent);

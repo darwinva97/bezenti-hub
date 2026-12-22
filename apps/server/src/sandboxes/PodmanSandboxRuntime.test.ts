@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- a stand-in Hub on loopback and checks run in containers.
+// oxlint-disable effecttsgo/node-builtin-import -- a stand-in Hub on loopback and checks run in containers.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeHttp from "node:http";

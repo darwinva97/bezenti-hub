@@ -4,7 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { createOwnerAccount } from "../../environments/primary/userAccounts";
-import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
+import { namedClipboardTarget, useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -94,7 +94,9 @@ function RecoveryCodesSurface({
   codes: ReadonlyArray<string>;
   onFinished: () => void;
 }) {
-  const { copyToClipboard, isCopied } = useCopyToClipboard({ target: "recovery codes" });
+  const { copyToClipboard, isCopied } = useCopyToClipboard({
+    target: namedClipboardTarget("recovery codes"),
+  });
   return (
     <StandalonePage>
       <StandalonePageHeader

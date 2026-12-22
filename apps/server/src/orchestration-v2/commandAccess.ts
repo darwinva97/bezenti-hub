@@ -48,6 +48,7 @@ export function threadAccessOf(command: OrchestrationV2ServerCommand): ReadonlyA
     case "thread.snooze":
     case "thread.unsnooze":
     case "thread.tag.set":
+    case "thread.group.set":
       return on(command.threadId, "thread.organize");
     case "thread.delete":
       // Discarding a Thread that never got a message is its owner's cleanup, not a deletion.

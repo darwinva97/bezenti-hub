@@ -3,7 +3,7 @@
  * only the Owner with a strong factor in the request downloads its backup, which is audited. The
  * key never reaches a log or a span.
  */
-// @effect-diagnostics nodeBuiltinImport:off - the test reads the key file the Hub wrote.
+// oxlint-disable effecttsgo/node-builtin-import -- the test reads the key file the Hub wrote.
 import * as NodeFS from "node:fs";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";

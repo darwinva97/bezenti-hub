@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the leak smoke reads the Hub's files and /proc.
+// oxlint-disable effecttsgo/node-builtin-import -- the leak smoke reads the Hub's files and /proc.
 /**
  * Keycloak ticket 11 over a fake realm: one walk calls every `IDENTITY_DOORS` door. No answer may
  * carry the client secret, a code, a PKCE verifier or an ID, access, refresh or logout token, nor
@@ -345,6 +345,9 @@ const walk = Effect.fn(function* () {
     },
   });
   assert.equal(mcp.status, 200, mcp.text);
+  yield* call("mcpOAuth.revoke", "/oauth/mcp/revoke", {
+    form: { token: String(mcp.body.access_token) },
+  });
 
   // Pairing links from the Keycloak session, redeemed into a browser and a bearer session.
   const pairing = yield* call("auth.pairingCredential", "/api/auth/pairing-token", {

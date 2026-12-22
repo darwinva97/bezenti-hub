@@ -627,8 +627,7 @@ const make = Effect.gen(function* () {
     const known = yield* targetsOf(rows);
     const owners = yield* personalOwnersOf(rows);
     const nowIso = yield* now;
-    const grants: Array<Grant> = [];
-    for (const row of rows) grants.push(yield* summaryOf(row, known, owners, who, nowIso));
+    const grants = yield* Effect.forEach(rows, (row) => summaryOf(row, known, owners, who, nowIso));
     return { grants };
   });
 

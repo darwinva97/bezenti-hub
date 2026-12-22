@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- synchronous fixture files for the fake CLI.
 import * as NodePath from "node:path";
 import * as NodeOS from "node:os";
 import * as NodeURL from "node:url";
@@ -18,7 +18,7 @@ import { GrokSettings } from "@t3tools/provider-grok/settings";
 import * as ServerConfig from "../config.ts";
 import * as TextGeneration from "./TextGeneration.ts";
 import { makeGrokTextGeneration } from "@t3tools/provider-grok/testing";
-import { execScriptSource, writeFakeCli } from "@t3tools/provider-testing/fakeCli";
+import { writeFakeCli } from "@t3tools/provider-testing/fakeCli";
 const decodeGrokSettings = Schema.decodeSync(GrokSettings);
 
 const __dirname = NodePath.dirname(NodeURL.fileURLToPath(import.meta.url));
@@ -33,10 +33,14 @@ function makeAcpGrokWrapper(dir: string, env: Record<string, string>): string {
     directory: NodePath.join(dir, "bin"),
     name: "grok",
     env,
-    source: execScriptSource({
-      scriptPath: mockAgentPath,
-      expectedArgs: ["agent", "stdio"],
-    }),
+    source: [
+      'const args = process.argv.slice(2).join(" ");',
+      'if (!args.startsWith("--permission-mode default agent stdio")) {',
+      "  process.stderr.write(`unexpected args: ${args}\\n`);",
+      "  process.exit(11);",
+      "}",
+      `await import(${JSON.stringify(NodeURL.pathToFileURL(mockAgentPath).href)});`,
+    ].join("\n"),
   });
 }
 
@@ -58,14 +62,19 @@ function withFakeAcpGrok<A, E, R>(
   }).pipe(Effect.scoped);
 }
 
-function readJsonRpcRequests(
-  filePath: string,
-): ReadonlyArray<{ readonly method?: string; readonly params?: Record<string, unknown> }> {
+function readJsonRpcRequests(filePath: string): ReadonlyArray<{
+  readonly id?: unknown;
+  readonly method?: string;
+  readonly params?: Record<string, unknown>;
+}> {
   return NodeFS.readFileSync(filePath, "utf8")
     .trim()
     .split("\n")
     .filter((line) => line.length > 0)
-    .map((line) => JSON.parse(line) as { method?: string; params?: Record<string, unknown> });
+    .map(
+      (line) =>
+        JSON.parse(line) as { id?: unknown; method?: string; params?: Record<string, unknown> },
+    );
 }
 
 it.layer(layerGrokTextGenerationTest)("GrokTextGeneration", (it) => {
@@ -78,6 +87,7 @@ it.layer(layerGrokTextGenerationTest)("GrokTextGeneration", (it) => {
     return withFakeAcpGrok(
       {
         T3_ACP_REQUEST_LOG_PATH: requestLogPath,
+        T3_ACP_REQUEST_PERMISSION: "1",
         T3_ACP_PROMPT_RESPONSE_TEXT: JSON.stringify({
           subject: "Add Grok provider",
           body: "Wire up the ACP runtime and headless text generation path.",
@@ -110,6 +120,9 @@ it.layer(layerGrokTextGenerationTest)("GrokTextGeneration", (it) => {
                 request.params?.modelId === "grok-mock-alt",
             ),
           ).toBe(true);
+          expect(requests.find((request) => request.id === 9001)).toMatchObject({
+            result: { outcome: { outcome: "cancelled" } },
+          });
         }),
     );
   });

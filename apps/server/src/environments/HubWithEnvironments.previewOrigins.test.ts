@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- a dev server on the machine's loopback, and a browser that names the host it asks for.
+// oxlint-disable effecttsgo/node-builtin-import -- a dev server on the machine's loopback, and a browser that names the host it asks for.
 import * as NodeCrypto from "node:crypto";
 import * as NodeHttp from "node:http";
 import type * as NodeNet from "node:net";
@@ -20,7 +20,7 @@ import * as Result from "effect/Result";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import { addMember, joinOrganization } from "../auth/UserAuth.testkit.ts";
-import { ClaudeProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as HubPreviews from "../preview/HubPreviews.ts";
@@ -38,7 +38,7 @@ const idleAdapters = ProviderAdapterRegistry.layerFromAdapters([
   {
     instanceId,
     driver: CLAUDE,
-    getCapabilities: () => Effect.succeed(ClaudeProviderCapabilitiesV2),
+    getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
     openSession: () => Effect.die("no turns run here"),
   },

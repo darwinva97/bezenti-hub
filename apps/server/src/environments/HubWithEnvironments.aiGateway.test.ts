@@ -3,9 +3,10 @@
  * for the Thread's owner, through its machine's relay, and loses it when it closes. A machine
  * before contract 11, a Thread without an allowed account, never runs on a login instead.
  */
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off globalFetchInEffect:off -- a fake CLI on the relay's real port.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch-in-effect -- a fake CLI on the relay's real port.
 import * as NodeFSP from "node:fs/promises";
 
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, describe, it } from "@effect/vitest";
 import {
   type AiAccountId,
@@ -105,7 +106,7 @@ const fakeCli = (
           Effect.map((adapter) => ({
             ...adapter,
             usesAiGateway: true as const,
-            openSession: (input: ProviderAdapter.ProviderAdapterV2OpenSessionInput) =>
+            openSession: (input: ProviderAdapter.ProviderAdapterOpenSessionInput) =>
               Effect.gen(function* () {
                 const gateway = input.aiGateway;
                 const answer =
@@ -469,7 +470,7 @@ describe("Hub con Environments: agents on the Hub's AI gateway", () => {
       });
       // The id every Thread of the instance shares.
       const ids = yield* Effect.service(IdAllocator.IdAllocatorV2).pipe(
-        Effect.provide(IdAllocator.layer),
+        Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom))),
       );
       const sharedId = ids.derive.providerSession({ providerInstanceId: instanceId });
       const exit = yield* Effect.exit(openSession(s.hub, adas, sharedId));

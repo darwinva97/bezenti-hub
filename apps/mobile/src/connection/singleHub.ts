@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off - The probe deadline runs while the platform lists its saved connections, outside an Effect runtime.
 import type { HubProbe } from "@t3tools/client-runtime/connection/single-hub";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useSyncExternalStore } from "react";

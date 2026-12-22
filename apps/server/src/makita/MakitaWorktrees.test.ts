@@ -1,4 +1,4 @@
-// @effect-diagnostics globalJsonInEffect:off nodeBuiltinImport:off - audit rows; folders on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- audit rows; folders on disk.
 /**
  * Makita ticket 28: a finished task's worktree removed from its machine once its pull request is
  * merged or closed (a person's merge also deletes its branch), or 7 days after it ended without

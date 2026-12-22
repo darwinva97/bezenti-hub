@@ -1,5 +1,7 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, type ExecutionEnvironmentDescriptor } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
+
+import { MarkedText } from "../errors/translatable.ts";
 
 const ConnectionTargetBase = {
   environmentId: EnvironmentId,
@@ -67,12 +69,21 @@ export type ConnectionBlockedReason = typeof ConnectionBlockedReason.Type;
 export const ConnectionHop = Schema.Literals(["device", "server"]);
 export type ConnectionHop = typeof ConnectionHop.Type;
 
+/** Why the host refused this device's sign-in, when it said so. */
+export const ConnectionFailureCause = Schema.Literals([
+  "session_expired",
+  "session_revoked",
+  "missing_credential",
+]);
+export type ConnectionFailureCause = typeof ConnectionFailureCause.Type;
+
 /**
  * Where a failure happened, when the code that saw it knows. See
  * `presentConnectionDiagnosis`.
  */
 const ConnectionFailureFields = {
   hop: Schema.optionalKey(ConnectionHop),
+  failureCause: Schema.optionalKey(ConnectionFailureCause),
 };
 
 export class ConnectionTransientError extends Schema.TaggedError<ConnectionTransientError>()(
@@ -80,6 +91,7 @@ export class ConnectionTransientError extends Schema.TaggedError<ConnectionTrans
   {
     reason: ConnectionTransientReason,
     detail: Schema.String,
+    i18nMessage: Schema.optionalKey(MarkedText),
     traceId: Schema.optionalKey(Schema.String),
     ...ConnectionFailureFields,
   },
@@ -94,6 +106,7 @@ export class ConnectionBlockedError extends Schema.TaggedError<ConnectionBlocked
   {
     reason: ConnectionBlockedReason,
     detail: Schema.String,
+    i18nMessage: Schema.optionalKey(MarkedText),
     traceId: Schema.optionalKey(Schema.String),
     ...ConnectionFailureFields,
   },
@@ -117,6 +130,8 @@ export interface PreparedConnection {
   readonly socketUrl: string;
   readonly httpAuthorization: PreparedHttpAuthorization | null;
   readonly target: ConnectionTarget;
+  /** What the server said about itself while this connection was prepared. */
+  readonly descriptor?: ExecutionEnvironmentDescriptor;
 }
 
 export type SupervisorConnectionPhase =
@@ -138,7 +153,16 @@ export interface SupervisorConnectionState {
   readonly generation: number;
   readonly lastFailure: ConnectionAttemptError | null;
   readonly retryAt: number | null;
+  /** While connected: saved routes whose host refused this device's credential on the way. */
+  readonly refusedRouteIds: ReadonlyArray<string>;
+  /**
+   * Counts returns of the app from the background after which the live socket answered its
+   * probe, so it had delivered every earlier update. Missing until the first.
+   */
+  readonly confirmedResumes?: number;
 }
+
+export const NO_REFUSED_ROUTES: ReadonlyArray<string> = Object.freeze([]);
 
 export type ConnectionProjectionPhase = "disconnected" | "synchronizing" | "ready";
 
@@ -167,4 +191,5 @@ export const AVAILABLE_CONNECTION_STATE: SupervisorConnectionState = Object.free
   generation: 0,
   lastFailure: null,
   retryAt: null,
+  refusedRouteIds: NO_REFUSED_ROUTES,
 });

@@ -28,7 +28,7 @@ import { Notice } from "../../components/ui/Notice";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { callHub, reasonOf, useSpaceMembers } from "../../state/space-admin";
 import { reloadSpaces } from "../../state/spaces";
-import { workspaceHasColumns } from "../workspace/workspace-selection-store";
+import { workspaceHasColumns } from "../layout/workspace/workspace-selection-store";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import { leaveSettingsPage } from "./settings-navigation";

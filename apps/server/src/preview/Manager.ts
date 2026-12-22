@@ -37,6 +37,7 @@ export class PreviewManager extends Context.Service<
         readonly automationOwner?: string;
         /** The User who opened it (WS `preview.open`); none for an agent's or a popup. */
         readonly openedBy?: string;
+        readonly openerTabId?: string;
         /** Runs before the `opened` event publishes, so subscribers find state keyed by the tab. */
         readonly beforePublish?: (snapshot: PreviewSessionSnapshot) => void;
       },
@@ -46,6 +47,10 @@ export class PreviewManager extends Context.Service<
     ) => Effect.Effect<void, PreviewError>;
     /** Records that a server tab runs headless. It stays headless until it closes. */
     readonly markHeadless: (
+      input: PreviewCloseInput & { readonly tabId: string },
+    ) => Effect.Effect<void, PreviewError>;
+    /** Publishes the tab's unchanged snapshot again, for clients that dropped the tab. */
+    readonly announce: (
       input: PreviewCloseInput & { readonly tabId: string },
     ) => Effect.Effect<void, PreviewError>;
     readonly requestReveal: (
@@ -60,6 +65,10 @@ export class PreviewManager extends Context.Service<
     readonly close: (input: PreviewCloseInput) => Effect.Effect<void, PreviewError>;
     /** The User who opened an open tab, as `open` was told; undefined for anyone else's. */
     readonly openerOf: (threadId: string, tabId: string) => Effect.Effect<string | undefined>;
+    /** Runs before closed events publish, while clients still own their page surfaces. */
+    readonly registerBeforeClose: (
+      handler: (snapshots: ReadonlyArray<PreviewSessionSnapshot>) => Effect.Effect<void>,
+    ) => Effect.Effect<void, never, Scope.Scope>;
     readonly list: (input: PreviewListInput) => Effect.Effect<PreviewListResult>;
     readonly events: Stream.Stream<PreviewEvent>;
     readonly subscribeEvents: Effect.Effect<PubSub.Subscription<PreviewEvent>, never, Scope.Scope>;
@@ -130,6 +139,14 @@ export const make = Effect.gen(function* PreviewManagerMake() {
   // Set before `opened` publishes, so a subscriber setting up the tab finds it.
   const openers = new Map<string, string>();
   const events: Stream.Stream<PreviewEvent> = Stream.fromPubSub(eventsPubSub);
+  const beforeClose = new Set<
+    (snapshots: ReadonlyArray<PreviewSessionSnapshot>) => Effect.Effect<void>
+  >();
+  const registerBeforeClose: PreviewManager["Service"]["registerBeforeClose"] = (handler) =>
+    Effect.acquireRelease(
+      Effect.sync(() => beforeClose.add(handler)),
+      () => Effect.sync(() => beforeClose.delete(handler)),
+    ).pipe(Effect.asVoid);
 
   /** Publish inside the lock to preserve state-transition order. */
   const mutateExistingSession = <R, E>(
@@ -195,10 +212,13 @@ export const make = Effect.gen(function* PreviewManagerMake() {
         viewport: input.viewport ?? FILL_PREVIEW_VIEWPORT,
         ...(input.profileId === undefined ? {} : { profileId: input.profileId }),
         ...(runtime === undefined ? {} : { runtime }),
+        ...(input.colorScheme === undefined ? {} : { colorScheme: input.colorScheme }),
+        ...(input.zoomFactor === undefined ? {} : { zoomFactor: input.zoomFactor }),
         ...(runtime === "server" && input.automationOwner !== undefined
           ? { automationOwner: input.automationOwner }
           : {}),
         ...(input.reveal === undefined ? {} : { reveal: input.reveal }),
+        ...(input.openerTabId === undefined ? {} : { openerTabId: input.openerTabId }),
         updatedAt,
       };
       yield* SynchronizedRef.modifyEffect(stateRef, (state) =>
@@ -262,6 +282,8 @@ export const make = Effect.gen(function* PreviewManagerMake() {
                 ...(input.navStatus.download === undefined
                   ? {}
                   : { download: input.navStatus.download }),
+                canGoBack: input.canGoBack,
+                canGoForward: input.canGoForward,
               }
             : {
                 type: "navigated",
@@ -306,6 +328,28 @@ export const make = Effect.gen(function* PreviewManagerMake() {
       }),
     );
   });
+
+  const announce: PreviewManager["Service"]["announce"] = Effect.fn("PreviewManager.announce")(
+    function* (input) {
+      return yield* mutateExistingSession(
+        input.threadId,
+        input.tabId,
+        Effect.fn("PreviewManager.announceSession")(function* (session) {
+          return {
+            next: session,
+            emit: {
+              type: "resized",
+              threadId: session.threadId,
+              tabId: session.tabId,
+              createdAt: yield* currentIsoTimestamp,
+              snapshot: session.snapshot,
+            },
+            result: undefined,
+          };
+        }),
+      );
+    },
+  );
 
   const resize: PreviewManager["Service"]["resize"] = Effect.fn("PreviewManager.resize")(
     function* (input) {
@@ -376,19 +420,26 @@ export const make = Effect.gen(function* PreviewManagerMake() {
 
   const close: PreviewManager["Service"]["close"] = Effect.fn("PreviewManager.close")(
     function* (input) {
+      // Unload runs outside the state lock; tabs opened meanwhile belong to a later close.
+      const current = yield* SynchronizedRef.get(stateRef);
+      const targets = input.tabId
+        ? [current.sessions.get(compositeKey(input.threadId, input.tabId))].filter(
+            (entry): entry is PreviewSessionState => entry !== undefined,
+          )
+        : sessionsForThread(current, input.threadId);
+      yield* Effect.forEach(
+        [...beforeClose],
+        (handler) => handler(targets.map((target) => target.snapshot)),
+        { discard: true },
+      );
       const createdAt = yield* currentIsoTimestamp;
       yield* SynchronizedRef.modifyEffect(stateRef, (state) => {
         const eventsToEmit: PreviewEvent[] = [];
         const sessions = new Map(state.sessions);
-        const targets = input.tabId
-          ? [state.sessions.get(compositeKey(input.threadId, input.tabId))].filter(
-              (entry): entry is PreviewSessionState => entry !== undefined,
-            )
-          : sessionsForThread(state, input.threadId);
         let revision = state.revision;
         for (const target of targets) {
+          if (!sessions.delete(compositeKey(target.threadId, target.tabId))) continue;
           revision += 1;
-          sessions.delete(compositeKey(target.threadId, target.tabId));
           openers.delete(compositeKey(target.threadId, target.tabId));
           eventsToEmit.push({
             type: "closed",
@@ -462,12 +513,14 @@ export const make = Effect.gen(function* PreviewManagerMake() {
     requestReveal,
     reportStatus,
     markHeadless,
+    announce,
     resize,
     adjust,
     close,
-    openerOf: Effect.fn("PreviewManager.openerOf")(function* (threadId: string, tabId: string) {
-      return openers.get(compositeKey(threadId, tabId));
-    }),
+    openerOf: Effect.fn("PreviewManager.openerOf")((threadId: string, tabId: string) =>
+      Effect.sync(() => openers.get(compositeKey(threadId, tabId))),
+    ),
+    registerBeforeClose,
     list,
     events,
     subscribeEvents: PubSub.subscribe(eventsPubSub),

@@ -4,10 +4,15 @@ import type {
   AuthClientPresentationMetadata,
 } from "@t3tools/contracts";
 import type * as HttpServerRequest from "effect/http/HttpServerRequest";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect's Digest is effectful; the cookie name stays a plain function.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's Digest is effectful; the cookie name stays a plain function.
 import * as NodeCrypto from "node:crypto";
 import * as NodeNet from "node:net";
-import { normalizeHostname } from "@t3tools/shared/hostClassification";
+import {
+  isLocalLoopbackHost,
+  isSharedAddressSpaceHost,
+  isTailnetHost,
+  normalizeHostname,
+} from "@t3tools/shared/hostClassification";
 import * as Mac from "effect/crypto/Mac";
 import * as Option from "effect/Option";
 
@@ -106,6 +111,8 @@ export function timingSafeEqualBase64Url(left: string, right: string): boolean {
   return (
     Result.isSuccess(leftBytes) &&
     Result.isSuccess(rightBytes) &&
+    Base64Url.encode(leftBytes.success) === left &&
+    Base64Url.encode(rightBytes.success) === right &&
     Mac.timingSafeEqual(leftBytes.success, rightBytes.success)
   );
 }
@@ -170,6 +177,34 @@ function inferOs(userAgent: string | undefined): string | undefined {
 export interface AuthRequestMetadata extends AuthClientMetadata {
   /** The client's own connection used HTTPS, directly or through a trusted proxy. */
   readonly secureTransport?: boolean;
+}
+
+/**
+ * Whether the client is on this machine or reaches it over Tailscale, with no tunnel between.
+ * Cloudflare marks every request it carries; without that mark a tunnel looks like loopback. The
+ * client-connection middleware already put the client a trusted proxy forwarded in the address.
+ */
+export function isDirectRouteRequest(request: HttpServerRequest.HttpServerRequest): boolean {
+  if (request.headers["cf-ray"] !== undefined) return false;
+  const address = normalizeClientAddress(Option.getOrUndefined(request.remoteAddress));
+  return (
+    address !== undefined &&
+    (isLocalLoopbackHost(address) || isTailnetHost(address) || isSharedAddressSpaceHost(address))
+  );
+}
+
+/**
+ * Whether the peer itself has a Tailscale address and nothing forwarded the request. The client
+ * is then on a direct Tailscale route whatever host name it dialed, such as a short MagicDNS name.
+ */
+export function isTailscalePeerRequest(request: HttpServerRequest.HttpServerRequest): boolean {
+  const peer = normalizeClientAddress(Option.getOrUndefined(request.peerAddress));
+  return (
+    peer !== undefined &&
+    (isTailnetHost(peer) || isSharedAddressSpaceHost(peer)) &&
+    request.headers["x-forwarded-for"] === undefined &&
+    request.headers["forwarded"] === undefined
+  );
 }
 
 /**

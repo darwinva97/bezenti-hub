@@ -11,6 +11,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -74,6 +75,7 @@ const onHubMachine = (path: string): WorkspaceLocation => ({
 
 const layer = it.layer(
   Layer.mergeAll(ProjectionStore.layer, ProjectCheckouts.layer).pipe(
+    Layer.provide(NodeCrypto.layerDigest),
     Layer.provideMerge(NodeSqliteClient.layer({ filename: ":memory:" })),
   ),
 );

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- reads the credential a Podman container mounts.
+// oxlint-disable effecttsgo/node-builtin-import -- reads the credential a Podman container mounts.
 /**
  * «Hub con Environments», spec 3 ticket 09: machines the Owner dedicates to an Organization. Its
  * joined server runs one Sandbox (process runtime here) whose server connects as the machine; only
@@ -27,7 +27,7 @@ import * as AuditLog from "../audit/AuditLog.ts";
 import * as CommandActor from "../auth/CommandActor.ts";
 import { addMember, joinOrganization, passkeyReauth } from "../auth/UserAuth.testkit.ts";
 import * as HubRepository from "../checkpointing/HubRepository.ts";
-import { ClaudeProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
@@ -65,7 +65,7 @@ const idleAdapters = ProviderAdapterRegistry.layerFromAdapters([
   {
     instanceId: INSTANCE,
     driver: CLAUDE,
-    getCapabilities: () => Effect.succeed(ClaudeProviderCapabilitiesV2),
+    getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
     openSession: () => Effect.die("no turns run here"),
   },
@@ -518,10 +518,9 @@ describe("Hub con Environments: a machine dedicated to a Space", () => {
         assert.equal(toPersonal.status, 200);
         assert.equal(toPersonal.body.mode, "personal");
         assert.equal(toPersonal.body.ownerUserId, owner);
-        assert.notEqual(
-          (yield* listEnvironments(hub.server, hub.owner)).find((entry) => entry.id === vps)
-            ?.status,
-          "online",
+        // The list still says online for the reconnect grace; the socket itself is gone.
+        assert.isFalse(
+          yield* hub.service(EnvironmentConnections.EnvironmentConnections).isConnected(vps),
         );
         // Welcomed as personal, the Sandbox's server refuses; its host deletes Globex's home and
         // serves as a personal machine from then on.

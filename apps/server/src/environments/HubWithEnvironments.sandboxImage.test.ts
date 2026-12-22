@@ -4,6 +4,7 @@
  * started with, a stopped one runs the newest at its next start, and a running one moves to it
  * only when the Owner asks and never mid-turn. Building it for real is SandboxImage.build.test.ts.
  */
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, describe, it } from "@effect/vitest";
 import {
   ProviderDriverKind,
@@ -37,17 +38,17 @@ import * as EnvironmentDemand from "../environment/EnvironmentDemand.ts";
 import {
   ClaudeOrchestratorReplayHarness,
   makeClaudeRestartReplayHarness,
-} from "../orchestration-v2/Adapters/ClaudeAdapterV2.testkit.ts";
+} from "../orchestration-v2/Adapters/ClaudeAdapter.testkit.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
-import { materializeFixtureInput } from "../orchestration-v2/testkit/fixtures/shared.ts";
+import { materializeFixtureInput } from "../../testkit/fixtures/shared.ts";
 import {
   findReplayFixture,
   readReplayFixtureTranscript,
-} from "../orchestration-v2/testkit/ProviderReplayFixtures.ts";
-import { materializeReplayTranscriptRuntimeInstructions } from "../orchestration-v2/testkit/ReplayRuntimeInstructions.ts";
+} from "../../testkit/ProviderReplayFixtures.ts";
+import { materializeReplayTranscriptRuntimeInstructions } from "../../testkit/ReplayRuntimeInstructions.ts";
 import type { SandboxImageFound } from "../sandboxes/PodmanSandboxRuntime.ts";
 import * as SandboxImage from "../sandboxes/SandboxImage.ts";
 import * as Sandboxes from "../sandboxes/Sandboxes.ts";
@@ -82,7 +83,7 @@ const loadFixture = Effect.fn(function* (name: string) {
     fixtureInput: fixture.buildInput(),
     driver: CLAUDE,
     modelSelection: variant.modelSelection,
-  }).pipe(Effect.provide(IdAllocator.layer));
+  }).pipe(Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom))));
   const adapters: Adapters = ClaudeOrchestratorReplayHarness.makeProviderAdapterRegistryLayer(
     transcript,
     { replayGate: makeProviderReplayGate([]) },
@@ -103,7 +104,7 @@ const holdingEvents = (adapters: Adapters, afterEvents: number) =>
           registry.get(instanceId).pipe(
             Effect.map((adapter) => ({
               ...adapter,
-              openSession: (open: ProviderAdapter.ProviderAdapterV2OpenSessionInput) =>
+              openSession: (open: ProviderAdapter.ProviderAdapterOpenSessionInput) =>
                 adapter.openSession(open).pipe(
                   Effect.map((runtime) => {
                     let seen = 0;
@@ -141,11 +142,11 @@ const refusingTurns = (adapters: Adapters): Adapters =>
         registry.get(instanceId).pipe(
           Effect.map((adapter) => ({
             ...adapter,
-            openSession: (open: ProviderAdapter.ProviderAdapterV2OpenSessionInput) =>
+            openSession: (open: ProviderAdapter.ProviderAdapterOpenSessionInput) =>
               adapter.openSession(open).pipe(
                 Effect.map((runtime) => ({
                   ...runtime,
-                  startTurn: (input: ProviderAdapter.ProviderAdapterV2TurnInput) =>
+                  startTurn: (input: ProviderAdapter.ProviderAdapterTurnInput) =>
                     Effect.fail(
                       new ProviderAdapter.ProviderAdapterTurnStartError({
                         driver: runtime.driver,
@@ -210,11 +211,8 @@ const awaitRunSettled = (hub: Hub, threadId: ThreadId, ordinal: number) =>
   Effect.gen(function* () {
     const settled = ["completed", "failed", "interrupted", "cancelled"];
     const orchestrator = hub.service(Orchestrator.OrchestratorV2);
-    const afterSequence = yield* hub
-      .service(EventSink.EventSinkV2)
-      .latestSequence({ threadId })
-      .pipe(Effect.orDie);
-    const run = (yield* orchestrator.getThreadProjection(threadId).pipe(Effect.orDie)).runs.find(
+    const afterSequence = yield* hub.service(EventSink.EventSinkV2).latestSequence({ threadId });
+    const run = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
       (candidate) => candidate.ordinal === ordinal,
     );
     if (run !== undefined && settled.includes(run.status)) return run.status;
@@ -231,10 +229,9 @@ const awaitRunSettled = (hub: Hub, threadId: ThreadId, ordinal: number) =>
           : Result.failVoid;
       }),
       Stream.runHead,
-      Effect.orDie,
     );
     return Option.getOrThrow(next);
-  });
+  }).pipe(Effect.orDie);
 
 interface Answer<A> {
   readonly status: number;
@@ -332,7 +329,7 @@ describe("Hub con Environments: the Sandboxes' base image", () => {
   it.live("a running Sandbox is never moved to a new image mid-turn: the Owner is told why", () =>
     Effect.gen(function* () {
       const loaded = yield* loadFixture("simple");
-      const hold = yield* holdingEvents(loaded.adapters, 2);
+      const hold = yield* holdingEvents(loaded.adapters, 3);
       let newest = "0.1.7-20261101000000";
       const hub = yield* makeHub({
         sandboxAdapters: hold.layer,
@@ -632,7 +629,7 @@ describe("Hub con Environments: the Sandboxes' base image", () => {
       const hub = yield* makeHub({
         sandboxImageBuilder: SandboxImage.SandboxImageBuilder.of({
           // `podman info` timed out, or Podman was set up after the Hub started.
-          cannotBuildReason: Effect.sync(() => reason),
+          cannotBuildReason: Effect.succeed(reason),
           inspect: Effect.fn(function* () {
             yield* Effect.void;
             return null;

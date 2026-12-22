@@ -78,8 +78,8 @@ export const withHubAiAccountLimits = (
 ): Stream.Stream<ReadonlyArray<UsageLimitSourceSnapshot>> => {
   const snapshot = read.pipe(
     CommandActor.actAs(userId),
-    Effect.flatMap((limits) =>
-      Effect.map(DateTime.now, (now) => hubAiAccountsSnapshot(limits, DateTime.formatIso(now))),
+    Effect.zipWith(DateTime.now, (limits, now) =>
+      hubAiAccountsSnapshot(limits, DateTime.formatIso(now)),
     ),
   );
   const hub = Stream.fromEffect(snapshot).pipe(

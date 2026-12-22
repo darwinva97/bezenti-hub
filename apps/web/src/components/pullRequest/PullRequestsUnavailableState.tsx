@@ -1,34 +1,62 @@
+import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import { useOpenLink } from "~/browser/useOpenLink";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
+import { T, useGT } from "gt-react";
 import { ExternalLinkIcon } from "lucide-react";
 
+import { useOpenMachineSettings } from "../settings/useOpenMachineSettings";
 import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import { PullRequestGlyph } from "./pullRequestIcons";
 
 export function PullRequestsUnavailableState({
-  title = "Could not load pull requests",
+  title,
   error,
   onRetry,
   refreshing = false,
   host,
+  settingsEnvironmentId: failedEnvironmentId,
 }: {
   title?: string;
   error: string;
   onRetry?: () => void;
   refreshing?: boolean;
-  host?: { readonly url: string; readonly openLabel: string };
+  settingsEnvironmentId?: EnvironmentId;
+  host?: {
+    readonly url: string;
+    readonly openLabel: string;
+    readonly threadRef: ScopedThreadRef | null;
+  };
 }) {
+  const gt = useGT();
+  const openLink = useOpenLink(host?.threadRef);
+  const { canOpen, open: openMachineSettings } = useOpenMachineSettings();
+  const settingsEnvironmentId = canOpen ? failedEnvironmentId : undefined;
   return (
     <Empty className="scrollbar-gutter-both min-h-0 justify-center-safe overflow-y-auto [&>*]:shrink-0">
       <EmptyMedia variant="icon">
         <PullRequestGlyph.pullRequest />
       </EmptyMedia>
       <EmptyHeader>
-        <EmptyTitle>{title}</EmptyTitle>
+        <EmptyTitle>{title ?? gt`Could not load pull requests`}</EmptyTitle>
         <EmptyDescription>{error}</EmptyDescription>
       </EmptyHeader>
-      {onRetry || host ? (
+      {onRetry || host || settingsEnvironmentId ? (
         <div className="flex flex-wrap justify-center gap-2">
+          {settingsEnvironmentId ? (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                openMachineSettings({
+                  section: "source-control",
+                  environmentId: settingsEnvironmentId,
+                })
+              }
+            >
+              {gt`Open settings`}
+            </Button>
+          ) : null}
           {onRetry ? (
             <Button
               size="sm"
@@ -38,7 +66,7 @@ export function PullRequestsUnavailableState({
               aria-busy={refreshing}
             >
               <RefreshIcon size="sm" refreshing={refreshing} />
-              Retry
+              <T>Retry</T>
             </Button>
           ) : null}
           {host ? (
@@ -46,6 +74,10 @@ export function PullRequestsUnavailableState({
               size="sm"
               variant="outline"
               render={<a href={host.url} target="_blank" rel="noopener noreferrer" />}
+              onClick={(event) => {
+                event.preventDefault();
+                void openLink(host.url, { event }).catch(console.error);
+              }}
             >
               <ExternalLinkIcon aria-hidden className="size-3.5" />
               {host.openLabel}

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Effect has no incremental digest.
+// oxlint-disable effecttsgo/node-builtin-import -- Effect has no incremental digest.
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveCommandPath } from "@t3tools/shared/shell";
 import * as Effect from "effect/Effect";
@@ -16,7 +16,7 @@ import * as ServerConfig from "../config.ts";
 const MAX_DOWNLOAD_BYTES = 256 * 1024 * 1024;
 
 export interface SourceControlCliRelease {
-  readonly name: "gh" | "glab" | "tea";
+  readonly name: "gh" | "glab" | "gt";
   readonly version: string;
   readonly url: string;
   readonly sha256: string;
@@ -34,7 +34,7 @@ export function sourceControlCliReleases(
   const suffix = debianArch === "amd64" ? "AMD64" : "ARM64";
   const gh = manifest.GH_VERSION;
   const glab = manifest.GLAB_VERSION;
-  const tea = manifest.TEA_VERSION;
+  const gt = manifest.GT_VERSION;
   return [
     {
       name: "gh",
@@ -51,10 +51,11 @@ export function sourceControlCliReleases(
       archiveMember: "bin/glab",
     },
     {
-      name: "tea",
-      version: tea,
-      url: `https://gitea.com/gitea/tea/releases/download/v${tea}/tea-${tea}-linux-${debianArch}`,
-      sha256: manifest[`TEA_SHA256_${suffix}`],
+      // The Gitea CLI 2.x, which replaced the archived `tea`; Forgejo support uses it.
+      name: "gt",
+      version: gt,
+      url: `https://gitea.com/gitea/cli/releases/download/v${gt}/gitea-cli-${gt}-linux-${debianArch}`,
+      sha256: manifest[`GT_SHA256_${suffix}`],
       archiveMember: null,
     },
   ];

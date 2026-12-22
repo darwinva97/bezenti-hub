@@ -1,4 +1,3 @@
-// @effect-diagnostics globalJsonInEffect:off - the audit rows as stored.
 /**
  * Makita ticket 27: the Hub closes Makita's own pull requests idle for the configuration's days
  * (once, with a comment, its branch deleted, its task ended) and, at once, one an approver labels

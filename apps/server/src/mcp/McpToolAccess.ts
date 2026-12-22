@@ -1,6 +1,7 @@
 import {
   OrchestratorMcpFailure,
   type ProviderInteractionMode,
+  type RunId,
   type RuntimeMode,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -18,10 +19,12 @@ import {
   type DispatchModeRefusal,
 } from "../orchestration-v2/DispatchModeLimit.ts";
 import * as SpaceVisibility from "../spaces/SpaceVisibility.ts";
+import * as ToolFailures from "./ToolFailures.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import { CallerVisibility, visibilityOf } from "./mcpVisibility.ts";
 import { resolveInteractionMode, resolveRuntimeMode } from "./delegatedTaskModes.ts";
 import {
+  assertBroadestAccess,
   assertFullAccess,
   assertLiveCaller,
   assertTargetWithinLimits,
@@ -48,7 +51,7 @@ const asCaller = <Handler>(handle: Handler): Handler =>
   ((params: unknown) => {
     const result = (handle as (params: unknown) => unknown)(params);
     if (!Effect.isEffect(result)) return result;
-    // @effect-diagnostics-next-line anyUnknownInErrorContext:off unsafeEffectTypeAssertion:off - a handler's own channels pass through unchanged.
+    // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context, effecttsgo/unsafe-effect-type-assertion -- a handler's own channels pass through unchanged.
     const effect = result as Effect.Effect<unknown>;
     return Effect.flatMap(callerVisibility, (caller) =>
       effect.pipe(
@@ -138,17 +141,33 @@ export const readsHistory = <P, A, E, R>(handle: (params: P) => Effect.Effect<A,
 export const readsAsCaller = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>) =>
   declare((params: P) => requireThreadCaller.pipe(Effect.flatMap(() => handle(params))));
 
-export const actsAsCaller = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>) =>
+export const actsAsCaller = <P, A, E, R>(
+  handle: (params: P, activeRunId: RunId | null) => Effect.Effect<A, E, R>,
+) =>
   declare((params: P) =>
     requireThreadCaller.pipe(
       Effect.andThen(writingCaller),
-      Effect.flatMap(() => handle(params)),
+      Effect.flatMap(({ caller }) => handle(params, caller?.activeRunId ?? null)),
     ),
   );
 
 /** Changes something that belongs to no thread, such as a pending upload or a scheduled task. */
 export const writes = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>) =>
   declare((params: P) => orchestratingCaller.pipe(Effect.flatMap(() => handle(params))));
+
+/**
+ * Drives work that runs in modes its definition picks, such as a workflow run. `what` names it
+ * in a refusal, after "can" or "cannot".
+ */
+export const writesOwnerWork = <P, A, E, R>(
+  what: string,
+  handle: (params: P) => Effect.Effect<A, E, R>,
+) => {
+  const check = orchestratingCaller.pipe(
+    Effect.tap((caller) => assertBroadestAccess(caller, what)),
+  );
+  return declare((params: P) => check.pipe(Effect.flatMap(() => handle(params))));
+};
 
 /** Requires handler capability checks, not thread control. */
 export const writesWithCapability = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>) =>
@@ -288,6 +307,31 @@ export class HandlersLayer<Tools extends Record<string, Tool.Any>, EX = never, R
 const checkedHandlers = <Handlers>(declarations: Declarations<Handlers>): Handlers =>
   Struct.map(declarations, checkedHandler);
 
+/**
+ * The MCP result of a declared failure is its message, so its code is noted here for the call's
+ * `ToolCallFailure` cell, which a feedback report about the tool reads.
+ */
+const notingFailures = <Tools extends Record<string, Tool.Any>>(
+  checked: Toolkit.HandlersFrom<Tools>,
+): Toolkit.HandlersFrom<Tools> => {
+  const handlers: Record<string, unknown> = { ...checked };
+  for (const [name, handle] of Object.entries(handlers)) {
+    handlers[name] = (params: unknown) =>
+      (handle as (params: unknown) => Effect.Effect<unknown, Tool.Failure<Tools[keyof Tools]>>)(
+        params,
+      ).pipe(
+        Effect.tapError(
+          Effect.fnUntraced(function* (error) {
+            const failure = yield* ToolFailures.ToolCallFailure;
+            const code = ToolFailures.declaredFailureCode(error);
+            if (failure !== undefined && code !== undefined) failure.code = code;
+          }),
+        ),
+      );
+  }
+  return handlers as Toolkit.HandlersFrom<Tools>;
+};
+
 export const toLayer = <Tools extends Record<string, Tool.Any>, EX = never, RX = never>(
   toolkit: Toolkit.Toolkit<Tools>,
   build: Handlers<Tools> | Effect.Effect<Handlers<Tools>, EX, RX>,
@@ -296,8 +340,8 @@ export const toLayer = <Tools extends Record<string, Tool.Any>, EX = never, RX =
   return handlersLayer(
     toolkit.toLayer(
       Effect.isEffect(build)
-        ? Effect.map(build, checkedHandlers)
-        : Effect.succeed(checkedHandlers(build)),
+        ? Effect.map(build, (declarations) => notingFailures<Tools>(checkedHandlers(declarations)))
+        : Effect.succeed(notingFailures<Tools>(checkedHandlers(build))),
     ),
   );
 };

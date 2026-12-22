@@ -3,7 +3,7 @@
  * terminal and a setup script get the secrets of the User who starts them, on the Thread's machine
  * alone, and a machine on an executor contract before 10 gets none and says why.
  */
-// @effect-diagnostics nodeBuiltinImport:off -- the tests make checkouts on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- the tests make checkouts on disk.
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -105,7 +105,7 @@ const recordingSecrets = (
           Effect.map((adapter) => ({
             ...adapter,
             receivesSecretEnv: true as const,
-            openSession: (input: ProviderAdapter.ProviderAdapterV2OpenSessionInput) =>
+            openSession: (input: ProviderAdapter.ProviderAdapterOpenSessionInput) =>
               Effect.suspend(() => {
                 seen.push(input.secretEnv);
                 return adapter.openSession(input);

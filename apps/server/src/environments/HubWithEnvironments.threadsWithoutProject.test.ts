@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the tests read and write files on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- the tests read and write files on disk.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 

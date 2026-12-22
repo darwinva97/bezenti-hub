@@ -75,9 +75,8 @@ export function MasterKeySettingsSection() {
       await action();
     } catch (cause) {
       setError(errorMessageOf(cause, "That did not work. Try again."));
-    } finally {
-      setPending(false);
     }
+    setPending(false);
   };
 
   const begin = () =>

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- a new Project's id, synchronous and small.
+// oxlint-disable effecttsgo/node-builtin-import -- a new Project's id, synchronous and small.
 /**
  * Makita ticket 21: a GitHub repository cloned as a new Project of a named Space, for a User, by
  * the Hub's own clone path (`ProjectCloneTracker`, the hooks of WS `projectClone.start`), into a

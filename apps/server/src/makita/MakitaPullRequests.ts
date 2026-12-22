@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- an unpredictable frame tag per message.
+// oxlint-disable effecttsgo/node-builtin-import -- an unpredictable frame tag per message.
 /**
  * Makita ticket 12: a pushing task's pull request and its CI. The agent opens one PR from its own
  * branch into its configuration's base (`makita_open_pull_request`); the Hub watches the checks of

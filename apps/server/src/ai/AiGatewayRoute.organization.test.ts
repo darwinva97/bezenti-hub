@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetchInEffect:off globalTimers:off - a client on the real port over the fake CLIProxyAPI.
 /**
  * Owned-resources 09 at the AI gateway: an Organization's AI account, added by its Admin, serves
  * whoever works there and nobody else: not Globex, not a Member's Personal space, and not a

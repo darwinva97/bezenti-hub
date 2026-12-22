@@ -13,7 +13,7 @@ import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
 
 const AT = "2026-11-01T00:00:00.000Z";
-const NO_CAP: typeof AiAccountGrantLimits.Type = {
+const NO_CAP: AiAccountGrantLimits = {
   kind: "ai-account",
   tokens: null,
   requests: null,

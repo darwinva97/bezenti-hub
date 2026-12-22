@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- reads the checkout's path and runs checks in containers.
+// oxlint-disable effecttsgo/node-builtin-import -- reads the checkout's path and runs checks in containers.
 /**
  * The real base image, built from this checkout with Podman (slow: minutes on a first build, its
  * layers then cached). Runs with rootless Podman and `T3CODE_TEST_SANDBOX_IMAGE_BUILD=1`; skipped otherwise.

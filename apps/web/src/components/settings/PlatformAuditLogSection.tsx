@@ -119,16 +119,16 @@ export function PlatformAuditLogSection() {
     setLoadingMore(true);
     try {
       const page = await fetchPage(queryOf(askedFor, nextCursor));
-      if (current.current !== askedFor) return;
-      setEntries((shown) => [...(shown ?? []), ...page.entries]);
-      setSpaces(page.spaces);
-      setNextCursor(page.nextCursor);
-      setError(null);
+      if (current.current === askedFor) {
+        setEntries((shown) => [...(shown ?? []), ...page.entries]);
+        setSpaces(page.spaces);
+        setNextCursor(page.nextCursor);
+        setError(null);
+      }
     } catch (cause) {
       if (current.current === askedFor) setError(messageOf(cause, "Could not load older entries."));
-    } finally {
-      setLoadingMore(false);
     }
+    setLoadingMore(false);
   };
 
   const userName = (userId: string) =>

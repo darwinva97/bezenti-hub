@@ -4,8 +4,7 @@
  * HTTP). Nobody sees another's waiting loans, usage outside their loans, a lent Secret's value or a
  * lending link's token; nobody but its sides changes a loan; a new Grants door not called fails.
  */
-// @effect-diagnostics globalJsonInEffect:off -- answers are searched as text.
-// @effect-diagnostics nodeBuiltinImport:off -- a link's hash, as the Hub keeps it, to look for.
+// oxlint-disable effecttsgo/node-builtin-import -- a link's hash, as the Hub keeps it, to look for.
 import * as NodeCrypto from "node:crypto";
 
 import {

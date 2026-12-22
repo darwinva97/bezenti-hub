@@ -12,6 +12,7 @@ export interface EnvironmentPresentation extends BaseEnvironmentPresentation {
   readonly environmentId: EnvironmentId;
   readonly label: string;
   readonly displayUrl: string | null;
+  readonly pinned: boolean;
 }
 
 export function projectEnvironmentPresentation(
@@ -23,6 +24,7 @@ export function projectEnvironmentPresentation(
     environmentId,
     label: presentation.entry.target.label,
     displayUrl: connectionCatalogDisplayUrl(presentation.entry),
+    pinned: presentation.entry.pinned === true,
   };
 }
 

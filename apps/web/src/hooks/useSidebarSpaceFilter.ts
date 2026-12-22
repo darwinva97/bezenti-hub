@@ -13,10 +13,11 @@ import { useCurrentSpace } from "../state/currentSpace";
  * The Projects and Threads the sidebar lists: only the current Space's (ticket 19). Opening
  * something of another Space switches the current Space instead (`useFollowOpenSpace`), so
  * nothing of another Space is ever listed. Nothing is filtered without a current Space.
+ * `live` reads every activity tick, as thread search needs.
  */
-export function useSidebarSpaceFilter() {
+export function useSidebarSpaceFilter(live = false) {
   const projects = useProjects();
-  const threads = useQuietThreadShells();
+  const threads = useQuietThreadShells(live);
   const environmentId = useCurrentSpace((state) => state.environmentId);
   const spaceId = useCurrentSpace((state) => state.currentSpaceId);
   const legacySpaceId = useCurrentSpace((state) => legacySpaceIdOf(state.view));

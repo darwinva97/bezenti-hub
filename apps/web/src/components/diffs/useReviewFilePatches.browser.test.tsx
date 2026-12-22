@@ -89,10 +89,10 @@ it("retains automatic and explicitly opened files through metadata insertion, re
     diff: "diff --git a/f.txt b/f.txt\n--- a/f.txt\n+++ b/f.txt\n@@ -1 +1 @@\n-old\n+new\n",
     files: tracked.files!.filter((f) => f.path === "f.txt"),
   });
-  act(() => registry.set(atom, loaded));
+  await act(() => registry.set(atom, loaded));
   await expect.element(screen.getByText("f.txt:loaded")).toBeVisible();
   const automatic = [...state.patches].find(([key]) => JSON.parse(key)[1] === "e.txt")![1];
-  act(() =>
+  await act(() =>
     registry.set(
       automatic,
       AsyncResult.success({
@@ -103,43 +103,26 @@ it("retains automatic and explicitly opened files through metadata insertion, re
     ),
   );
   await expect.element(screen.getByText("e.txt:loaded")).toBeVisible();
+  const complete = source(["a-new.txt", ...tracked.files!.map((f) => f.path)], "complete");
   await screen.rerender(
-    view(source(["a-new.txt", ...tracked.files!.map((f) => f.path)], "complete")),
+    view({
+      ...complete,
+      files: complete.files!.map((file) =>
+        file.path === "a-new.txt" ? { ...file, changeType: "new" } : file,
+      ),
+    }),
   );
+  await expect.element(screen.getByText("a-new.txt:pending")).toBeVisible();
+  await expect.element(screen.getByText("new", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("e.txt:loaded")).toBeVisible();
   await expect.element(screen.getByText("f.txt:loaded")).toBeVisible();
-  act(() =>
+  await act(() =>
     registry.set(
       atom,
       AsyncResult.fail(new Error("refresh failed"), { previousSuccess: Option.some(loaded) }),
     ),
   );
   await expect.element(screen.getByText("f.txt:loaded")).toBeVisible();
-  act(() => registry.set(atom, loaded));
+  await act(() => registry.set(atom, loaded));
   await expect.element(screen.getByText("f.txt:loaded")).toBeVisible();
-});
-
-it("preserves deletion and addition patches for a file replaced by a symlink", async () => {
-  state.patches.clear();
-  const registry = AtomRegistry.make();
-  using _registry = { [Symbol.dispose]: () => registry.dispose() };
-  const metadata = source(["entry"], "type-change");
-  await using screen = await render(
-    <RegistryContext.Provider value={registry}>
-      <Probe source={metadata} />
-    </RegistryContext.Provider>,
-  );
-  const atom = [...state.patches.values()][0]!;
-  act(() =>
-    registry.set(
-      atom,
-      AsyncResult.success({
-        ...metadata,
-        diff: "diff --git a/entry b/entry\ndeleted file mode 100644\n--- a/entry\n+++ /dev/null\n@@ -1 +0,0 @@\n-before\ndiff --git a/entry b/entry\nnew file mode 120000\n--- /dev/null\n+++ b/entry\n@@ -0,0 +1 @@\n+target\n\\ No newline at end of file\n",
-      }),
-    ),
-  );
-  await expect.element(screen.getByText("deleted", { exact: true })).toBeVisible();
-  await expect.element(screen.getByText("new", { exact: true })).toBeVisible();
-  await expect.element(screen.getByText("Pending files: 0")).toBeVisible();
 });

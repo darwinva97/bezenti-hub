@@ -59,8 +59,12 @@ import * as SpaceDirectory from "../spaces/SpaceDirectory.ts";
 const SIGNING_SECRET_NAME = "mcp-oauth-signing-key";
 const AUTHORIZATION_CODE_TTL_MS = 60_000;
 const MAX_CLIENT_NAME_LENGTH = 100;
-const MAX_REDIRECT_URIS = 5;
+const MAX_REDIRECT_URIS = 10;
 const MAX_REDIRECT_URI_LENGTH = 512;
+// The client_id rides in the authorize URL. Past the original five-URI limit, cap it to leave room
+// under Node's 16 KB header cap for an encoded redirect_uri and state.
+const MAX_UNBOUNDED_CLIENT_ID_REDIRECT_URIS = 5;
+const MAX_CLIENT_ID_LENGTH = 10_240;
 const DEFAULT_CLIENT_NAME = "MCP client";
 const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const CODE_CHALLENGE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
@@ -98,6 +102,7 @@ export const authorizationServerMetadata = (
   authorization_endpoint: `${urls.issuer}/oauth/mcp/authorize`,
   token_endpoint: `${urls.issuer}/oauth/mcp/token`,
   registration_endpoint: `${urls.issuer}/oauth/mcp/register`,
+  revocation_endpoint: `${urls.issuer}/oauth/mcp/revoke`,
   response_types_supported: ["code"],
   grant_types_supported: ["authorization_code"],
   code_challenge_methods_supported: ["S256"],
@@ -135,10 +140,11 @@ export const redirectMatches = (registered: string, presented: string): boolean 
 
 const sameResource = (urls: McpOAuthUrls, presented: string | undefined): boolean => {
   if (presented === undefined) return true;
-  // URL.hash misses empty fragments, which RFC 8707 §2 also forbids.
-  if (presented.includes("#")) return false;
+  // URL.hash and URL.search miss empty fragments/queries; RFC 8707 §2 forbids fragments and our resource URI has no query or userinfo.
+  if (presented.includes("#") || presented.includes("?")) return false;
   try {
     const url = new URL(presented);
+    if (url.search !== "" || url.username !== "" || url.password !== "") return false;
     return `${url.origin}${url.pathname.replace(/\/+$/u, "")}` === urls.resource;
   } catch {
     return false;
@@ -206,6 +212,7 @@ interface PendingCode {
   readonly issuedByShell: boolean;
   /** Issue #35: the one Space the approver limited the client to. */
   readonly spaceLimit: SpaceId | undefined;
+  readonly approvedAtRevocationCount: EnvironmentAuth.OtherSessionRevocations;
   readonly expiresAtMs: number;
 }
 
@@ -315,7 +322,7 @@ const make = Effect.gen(function* () {
     if (!body || !signature || extra !== undefined) return undefined;
     const verified = yield* signer.verify(`mcp-client-id.${body}`, signature);
     if (!verified) return undefined;
-    const json = yield* Effect.try(() => base64UrlDecodeUtf8(body)).pipe(Effect.option);
+    const json = Option.liftThrowable(base64UrlDecodeUtf8)(body);
     if (Option.isNone(json)) return undefined;
     return Option.getOrUndefined(
       decodeClientIdPayload(json.value).pipe(
@@ -337,11 +344,11 @@ const make = Effect.gen(function* () {
         )
       : Effect.succeed(false);
 
-  const csrfToken = (sessionId: string, authorization: AuthorizationRequest) =>
+  const csrfToken = (holder: string, authorization: AuthorizationRequest) =>
     sign(
       "mcp-csrf",
       JSON.stringify([
-        sessionId,
+        holder,
         authorization.client.clientId,
         authorization.redirectUri,
         authorization.codeChallenge,
@@ -377,8 +384,18 @@ const make = Effect.gen(function* () {
         });
       }
       // RFC 7591 allows ignoring unsupported registration options; all clients use public PKCE.
+      const clientId = yield* signClientId(name, redirectUris);
+      if (
+        redirectUris.length > MAX_UNBOUNDED_CLIENT_ID_REDIRECT_URIS &&
+        clientId.length > MAX_CLIENT_ID_LENGTH
+      ) {
+        return yield* new AuthMcpRegistrationError({
+          error: "invalid_redirect_uri",
+          error_description: "Redirect URIs are too long to fit in an authorization request.",
+        });
+      }
       return {
-        clientId: yield* signClientId(name, redirectUris),
+        clientId,
         name,
         redirectUris,
       };
@@ -391,7 +408,10 @@ const make = Effect.gen(function* () {
     const client = yield* parseClientId(request.client_id ?? "");
     if (client === undefined) {
       return yield* new McpOAuthPageError({
-        description: "This sign-in link names an unknown app. Start the sign-in again from it.",
+        // A local link opened on another computer reaches that computer's own server.
+        description: LOOPBACK_HOSTNAMES.has(new URL(urls.issuer).hostname)
+          ? "This T3 Code server doesn't recognize the app. If your agent runs on another computer, open this link on that computer."
+          : "This sign-in link names an unknown app. Start the sign-in again from it.",
       });
     }
     const redirectUri = request.redirect_uri;
@@ -496,6 +516,7 @@ const make = Effect.gen(function* () {
     identityLoginId: string | undefined,
     issuedByShell: boolean,
     spaceLimit: SpaceId | undefined,
+    approvedAtRevocationCount: EnvironmentAuth.OtherSessionRevocations,
   ) {
     const now = yield* Clock.currentTimeMillis;
     const code = Buffer.from(yield* random.randomBytes(32)).toString("base64url");
@@ -512,6 +533,7 @@ const make = Effect.gen(function* () {
         identityLoginId,
         issuedByShell,
         spaceLimit,
+        approvedAtRevocationCount,
         expiresAtMs: now + AUTHORIZATION_CODE_TTL_MS,
       });
       return next;
@@ -521,6 +543,9 @@ const make = Effect.gen(function* () {
 
   const approve: McpOAuth["Service"]["approve"] = Effect.fn("McpOAuth.approve")(function* (input) {
     const { decision } = input;
+    // Read before the approver is checked: "revoke all others" then ends this sign-in whether
+    // it lands before the check or after the code is handed out.
+    const approvedAtRevocationCount = yield* environmentAuth.otherSessionRevocationCount;
     const notRecorded = (cause: unknown) =>
       Effect.logError("Could not record an MCP client approval.", { cause }).pipe(
         Effect.andThen(
@@ -541,7 +566,10 @@ const make = Effect.gen(function* () {
         });
     });
     // Before an Owner exists the approval names nobody; it is recorded against the client.
-    const recordApproval = (approver: UserId | undefined) =>
+    const recordApproval = (
+      approver: UserId | undefined,
+      access: AuthMcpClientAccess = decision.access,
+    ) =>
       audit.record({
         actor: approver === undefined ? { source: "system" } : AuditLog.userActor(approver),
         action: "mcpClient.approve",
@@ -555,7 +583,7 @@ const make = Effect.gen(function* () {
             : { kind: "user", id: approver },
         detail: {
           client: input.authorization.client.name,
-          access: decision.access,
+          access,
           method: decision._tag,
           ...(decision.spaceId === undefined ? {} : { space: decision.spaceId }),
         },
@@ -572,6 +600,8 @@ const make = Effect.gen(function* () {
         });
     });
     // The client acts as whoever approved it: the signed-in User, or the User a code was issued to.
+    // A code issued for one level approves that level.
+    let access = decision.access;
     let approver: UserId | undefined;
     let identityLoginId: string | undefined;
     let issuedByShell = false;
@@ -584,7 +614,9 @@ const make = Effect.gen(function* () {
           environmentAuth.consumeMcpApprovalCode(decision.code, decision.access, { asUser }).pipe(
             Effect.tap((spent) => requireNamed(spent.userId)),
             Effect.tap((spent) => requireOwnSpace(spent.userId)),
-            Effect.tap((spent) => recordApproval(spent.userId).pipe(Effect.catch(notRecorded))),
+            Effect.tap((spent) =>
+              recordApproval(spent.userId, spent.access).pipe(Effect.catch(notRecorded)),
+            ),
           ),
         )
         .pipe(
@@ -601,6 +633,7 @@ const make = Effect.gen(function* () {
           ),
           Effect.catchTags({ SqlError: notRecorded }),
         );
+      access = granted.access;
       approver = granted.userId;
       identityLoginId = granted.identityLoginId;
       issuedByShell = granted.issuedByShell === true;
@@ -627,11 +660,12 @@ const make = Effect.gen(function* () {
     }
     const code = yield* mintCode(
       input.authorization,
-      decision.access,
+      access,
       approver,
       identityLoginId,
       issuedByShell,
       decision.spaceId,
+      approvedAtRevocationCount,
     );
     return redirectWith(input.authorization.redirectUri, {
       code,
@@ -697,14 +731,17 @@ const make = Effect.gen(function* () {
           ...(pending.issuedByShell ? { issuedByShell: true } : {}),
           ...(pending.spaceLimit === undefined ? {} : { spaceLimit: pending.spaceLimit }),
           client: deriveAuthClientMetadata({ request }),
+          approvedAtRevocationCount: pending.approvedAtRevocationCount,
         })
         .pipe(
           Effect.catch((cause) =>
-            Effect.logError("Could not issue an MCP client session.", { cause }).pipe(
-              Effect.andThen(
-                Effect.fail(fail("invalid_grant", "The session could not be issued.")),
-              ),
-            ),
+            cause._tag === "ServerAuthInvalidCredentialError"
+              ? Effect.fail(fail("invalid_grant", "The authorization code is invalid or expired."))
+              : Effect.logError("Could not issue an MCP client session.", { cause }).pipe(
+                  Effect.andThen(
+                    Effect.fail(fail("invalid_grant", "The session could not be issued.")),
+                  ),
+                ),
           ),
         );
       return {
@@ -755,29 +792,28 @@ export const layerMcpClientAuthenticator = Layer.effect(
       authenticate: Effect.fn("McpHttpServer.McpClientAuthenticator.authenticate")(
         function (request) {
           return environmentAuth.authenticateMcpClient(request).pipe(
-            Effect.flatMap((client) =>
-              Clock.currentTimeMillis.pipe(
-                Effect.map((issuedAt): McpInvocationContext.McpInvocationScope => ({
-                  environmentId,
-                  requestNamespace: `client:${client.sessionId}`,
-                  thread: undefined,
-                  // It reads and creates as the User who approved it, never as the Owner.
-                  ...(client.userId === undefined ? {} : { userId: client.userId }),
-                  ...(client.spaceLimit === undefined ? {} : { spaceLimit: client.spaceLimit }),
-                  client: {
-                    sessionId: client.sessionId,
-                    label: client.label,
-                    access: client.access,
-                    ...outsideClientHubOrigin(request),
-                  },
-                  capabilities: new Set<McpInvocationContext.McpCapability>([
-                    "orchestration",
-                    "worktree",
-                    "pull-requests",
-                  ]),
-                  issuedAt,
-                })),
-              ),
+            Effect.zipWith(
+              Clock.currentTimeMillis,
+              (client, issuedAt): McpInvocationContext.McpInvocationScope => ({
+                environmentId,
+                requestNamespace: `client:${client.sessionId}`,
+                thread: undefined,
+                // It reads and creates as the User who approved it, never as the Owner.
+                ...(client.userId === undefined ? {} : { userId: client.userId }),
+                ...(client.spaceLimit === undefined ? {} : { spaceLimit: client.spaceLimit }),
+                client: {
+                  sessionId: client.sessionId,
+                  label: client.label,
+                  access: client.access,
+                  ...outsideClientHubOrigin(request),
+                },
+                capabilities: new Set<McpInvocationContext.McpCapability>([
+                  "orchestration",
+                  "worktree",
+                  "pull-requests",
+                ]),
+                issuedAt,
+              }),
             ),
             Effect.catch((error) =>
               (EnvironmentAuth.isServerAuthCredentialError(error)

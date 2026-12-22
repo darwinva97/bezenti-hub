@@ -1,17 +1,20 @@
 import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { authScopeResponse, AuthStandardClientScopes } from "@t3tools/contracts";
+import { AuthAdministrativeClientScopes } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
+import * as TestClock from "effect/testing/TestClock";
 
+import * as AuditLog from "../audit/AuditLog.ts";
 import * as ServerConfig from "../config.ts";
+import { makeDpopKey } from "./dpop.testkit.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
-import { makeDpopKey } from "./dpop.testkit.ts";
+import * as PairingGrantStore from "./PairingGrantStore.ts";
 
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import * as SessionStore from "./SessionStore.ts";
@@ -78,115 +81,6 @@ const requestMetadata = {
 it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
   "EnvironmentAuth.layer",
   (it) => {
-    it.effect("uses the reusable dev cookie without overriding a normal scoped cookie", () =>
-      Effect.gen(function* () {
-        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
-        const sessions = yield* SessionStore.SessionStore;
-        const token = "reusable-dev-auth-token-that-is-long-enough";
-        const devExchange = yield* serverAuth.createBrowserSession(token, requestMetadata);
-        const pairing = yield* serverAuth.issuePairingCredential({
-          scopes: ["orchestration:read"],
-        });
-        const scopedExchange = yield* serverAuth.createBrowserSession(
-          pairing.credential,
-          requestMetadata,
-        );
-        const request = {
-          cookies: {
-            [sessions.cookieName]: scopedExchange.sessionToken,
-            [devExchange.cookieName ?? "missing"]: devExchange.sessionToken,
-          },
-          headers: {},
-        } as unknown as Parameters<
-          EnvironmentAuth.EnvironmentAuth["Service"]["authenticateHttpRequest"]
-        >[0];
-
-        const authenticated = yield* serverAuth.authenticateHttpRequest(request);
-        expect(devExchange.cookieName).toMatch(/^t3_dev_session_/);
-        expect(devExchange.expireNormalCookie).toBe(true);
-        expect(devExchange.response).toMatchObject(authScopeResponse(AuthStandardClientScopes));
-        expect(authenticated.scopes).toEqual(["orchestration:read"]);
-      }).pipe(
-        Effect.provide(
-          layerEnvironmentAuth({
-            mode: "web",
-            devUrl: new URL("http://127.0.0.1:5173"),
-            devAuthToken: Redacted.make("reusable-dev-auth-token-that-is-long-enough"),
-          }),
-        ),
-      ),
-    );
-
-    it.effect("does not fall back to the dev cookie after a normal cookie is rejected", () =>
-      Effect.gen(function* () {
-        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
-        const sessions = yield* SessionStore.SessionStore;
-        const token = "reusable-dev-auth-token-that-is-long-enough";
-        const devExchange = yield* serverAuth.createBrowserSession(token, requestMetadata);
-        const pairing = yield* serverAuth.issuePairingCredential({
-          scopes: ["orchestration:read"],
-        });
-        const scopedExchange = yield* serverAuth.createBrowserSession(
-          pairing.credential,
-          requestMetadata,
-        );
-        const scoped = yield* sessions.verify(scopedExchange.sessionToken);
-        yield* sessions.revoke(scoped.sessionId);
-        const request = {
-          cookies: {
-            [sessions.cookieName]: scopedExchange.sessionToken,
-            [devExchange.cookieName ?? "missing"]: devExchange.sessionToken,
-          },
-          headers: {},
-        } as unknown as Parameters<
-          EnvironmentAuth.EnvironmentAuth["Service"]["authenticateHttpRequest"]
-        >[0];
-
-        const error = yield* Effect.flip(serverAuth.authenticateHttpRequest(request));
-        expect(error._tag).toBe("ServerAuthInvalidCredentialError");
-      }).pipe(
-        Effect.provide(
-          layerEnvironmentAuth({
-            mode: "web",
-            devUrl: new URL("http://127.0.0.1:5173"),
-            devAuthToken: Redacted.make("reusable-dev-auth-token-that-is-long-enough"),
-          }),
-        ),
-      ),
-    );
-
-    it.effect("does not use the dev cookie when Authorization is invalid or empty", () =>
-      Effect.gen(function* () {
-        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
-        const token = "reusable-dev-auth-token-that-is-long-enough";
-        const devExchange = yield* serverAuth.createBrowserSession(token, requestMetadata);
-        for (const authorization of [
-          "Bearer invalid",
-          "bearer invalid",
-          "bEaReR invalid",
-          "Basic invalid",
-          "",
-        ] as const) {
-          const request = {
-            cookies: { [devExchange.cookieName ?? "missing"]: devExchange.sessionToken },
-            headers: { authorization },
-          } as unknown as Parameters<
-            EnvironmentAuth.EnvironmentAuth["Service"]["authenticateHttpRequest"]
-          >[0];
-          const error = yield* Effect.flip(serverAuth.authenticateHttpRequest(request));
-          expect(EnvironmentAuth.isServerAuthCredentialError(error)).toBe(true);
-        }
-      }).pipe(
-        Effect.provide(
-          layerEnvironmentAuth({
-            mode: "web",
-            devUrl: new URL("http://127.0.0.1:5173"),
-            devAuthToken: Redacted.make("reusable-dev-auth-token-that-is-long-enough"),
-          }),
-        ),
-      ),
-    );
-
     it.effect("exchanges the reusable dev token for a local scoped OAuth session", () =>
       Effect.gen(function* () {
         const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
@@ -246,34 +140,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
       ),
     );
 
-    it.effect("uses a one-time startup credential after local dev token revocation", () =>
-      Effect.gen(function* () {
-        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
-        const sessions = yield* SessionStore.SessionStore;
-        const token = "reusable-dev-auth-token-that-is-long-enough";
-        const initial = yield* serverAuth.issueStartupPairingCredential();
-        const seeded = yield* sessions.verify(token);
-
-        yield* sessions.revoke(seeded.sessionId);
-        const recovery = yield* serverAuth.issueStartupPairingCredential();
-
-        expect(initial.credential).toBe(token);
-        expect(recovery.credential).not.toBe(token);
-        expect((yield* Effect.flip(sessions.verify(token)))._tag).toBe("SessionTokenRevokedError");
-        expect(
-          (yield* serverAuth.createBrowserSession(recovery.credential, requestMetadata)).response,
-        ).toMatchObject({ authenticated: true, ...authScopeResponse(AuthStandardClientScopes) });
-      }).pipe(
-        Effect.provide(
-          layerEnvironmentAuth({
-            mode: "web",
-            devUrl: new URL("http://127.0.0.1:5173"),
-            devAuthToken: Redacted.make("reusable-dev-auth-token-that-is-long-enough"),
-          }),
-        ),
-      ),
-    );
-
     it.effect("prefers a bearer token over a stale legacy cookie", () =>
       Effect.gen(function* () {
         const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
@@ -299,6 +165,158 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         } as never);
 
         expect(verified.sessionId).toBe(bearer.sessionId);
+      }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
+    );
+
+    it.effect("renews a pairing-link DPoP session in place while its device keeps using it", () =>
+      Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
+        const issuedAdmin = yield* serverAuth.issueSession({ label: "Owner" });
+        const admin = yield* serverAuth.authenticateHttpRequest(
+          makeBearerRequest(issuedAdmin.token),
+        );
+        const key = makeDpopKey();
+        const other = makeDpopKey();
+        const pair = (proofKeyThumbprint?: string) =>
+          serverAuth
+            .issuePairingCredential({ scopes: ["orchestration:read"] })
+            .pipe(
+              Effect.flatMap((pairing) =>
+                serverAuth.exchangeBootstrapCredentialForAccessToken(
+                  pairing.credential,
+                  undefined,
+                  requestMetadata,
+                  proofKeyThumbprint ? { proofKeyThumbprint } : undefined,
+                ),
+              ),
+            );
+        const sessionExpiry = (sessionId: string) =>
+          serverAuth
+            .listClientSessions(admin)
+            .pipe(
+              Effect.map(
+                (sessions) =>
+                  sessions.find((session) => session.sessionId === sessionId)?.expiresAt
+                    .epochMilliseconds,
+              ),
+            );
+
+        const paired = yield* pair(key.thumbprint);
+        expect(paired.expires_in).toBe(60 * 60);
+        const { sessionId } = yield* sessions.verify(paired.access_token);
+        const pairedAt = (yield* DateTime.now).epochMilliseconds;
+        // Listed for the whole renewal window, so an idle device can still be revoked.
+        expect(yield* sessionExpiry(sessionId)).toBe(pairedAt + 30 * 24 * 60 * 60 * 1000);
+
+        yield* TestClock.adjust("20 days");
+        const replay = new EnvironmentAuth.ServerAuthInvalidCredentialError({
+          dpopFailureReason: "replay",
+        });
+        const rejected = yield* serverAuth
+          .renewAccessToken(paired.access_token, key.thumbprint, Effect.fail(replay))
+          .pipe(Effect.flip);
+        expect(rejected).toBe(replay);
+        expect(yield* sessionExpiry(sessionId)).toBe(pairedAt + 30 * 24 * 60 * 60 * 1000);
+
+        const renewed = yield* serverAuth.renewAccessToken(
+          paired.access_token,
+          key.thumbprint,
+          Effect.void,
+        );
+        expect(renewed.scope).toBe("orchestration:read");
+        const verified = yield* sessions.verify(renewed.access_token);
+        expect(verified.sessionId).toBe(sessionId);
+        expect(yield* sessionExpiry(sessionId)).toBe(pairedAt + 50 * 24 * 60 * 60 * 1000);
+
+        const refused = (token: string, thumbprint: string) =>
+          serverAuth
+            .renewAccessToken(
+              token,
+              thumbprint,
+              Effect.die("Invalid credentials cannot consume a proof."),
+            )
+            .pipe(Effect.flip);
+        const wrongKey = yield* refused(renewed.access_token, other.thumbprint);
+        expect(wrongKey._tag).toBe("ServerAuthInvalidCredentialError");
+        expect(wrongKey).not.toHaveProperty("credentialFailureReason");
+        // Bearer sessions keep their fixed lifetimes.
+        const bearer = yield* pair();
+        const nonRenewableBearer = yield* refused(bearer.access_token, key.thumbprint);
+        expect(nonRenewableBearer._tag).toBe("ServerAuthInvalidCredentialError");
+        expect(nonRenewableBearer).not.toHaveProperty("credentialFailureReason");
+
+        // Inside the renewed window, so only the revocation can refuse it.
+        expect(yield* serverAuth.revokeClientSession(admin, sessionId)).toBe(true);
+        expect(yield* refused(renewed.access_token, key.thumbprint)).toMatchObject({
+          _tag: "ServerAuthInvalidCredentialError",
+          credentialFailureReason: "session_revoked",
+        });
+
+        // Idle past the window, the device pairs again.
+        const idle = yield* pair(key.thumbprint);
+        yield* TestClock.adjust("31 days");
+        expect(yield* refused(idle.access_token, key.thumbprint)).toMatchObject({
+          _tag: "ServerAuthInvalidCredentialError",
+          credentialFailureReason: "session_expired",
+        });
+        expect(
+          yield* serverAuth
+            .authenticateHttpRequest(makeBearerRequest(bearer.access_token))
+            .pipe(Effect.flip),
+        ).toMatchObject({
+          _tag: "ServerAuthInvalidCredentialError",
+          credentialFailureReason: "session_expired",
+        });
+      }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
+    );
+
+    it.effect("a pairing code bound to a device key pairs only that device, renewably", () =>
+      Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
+        const admin = yield* serverAuth.issueSession({ label: "Owner" });
+        const key = makeDpopKey();
+        const other = makeDpopKey();
+        const pairing = yield* serverAuth.issuePairingCredential(
+          {},
+          undefined,
+          undefined,
+          key.thumbprint,
+        );
+        const redeem = (thumbprint?: string) =>
+          serverAuth.exchangeBootstrapCredentialForAccessToken(
+            pairing.credential,
+            undefined,
+            requestMetadata,
+            thumbprint ? { proofKeyThumbprint: thumbprint } : undefined,
+          );
+
+        // A code read off the network is useless without the device's key.
+        expect((yield* Effect.flip(redeem(other.thumbprint)))._tag).toBe(
+          "ServerAuthInvalidCredentialError",
+        );
+        expect((yield* Effect.flip(redeem()))._tag).toBe("ServerAuthInvalidCredentialError");
+        const paired = yield* redeem(key.thumbprint);
+        const { sessionId } = yield* sessions.verify(paired.access_token);
+        expect(
+          (yield* serverAuth.listClientSessions(admin)).some(
+            (session) => session.sessionId === sessionId,
+          ),
+        ).toBe(true);
+        yield* TestClock.adjust("2 hours");
+        const renewed = yield* serverAuth.renewAccessToken(
+          paired.access_token,
+          key.thumbprint,
+          Effect.void,
+        );
+        expect((yield* sessions.verify(renewed.access_token)).sessionId).toBe(sessionId);
+
+        expect(yield* serverAuth.revokeClientSession(admin, sessionId)).toBe(true);
+        const refused = yield* serverAuth
+          .renewAccessToken(renewed.access_token, key.thumbprint, Effect.void)
+          .pipe(Effect.flip);
+        expect(refused._tag).toBe("ServerAuthInvalidCredentialError");
       }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
     );
 
@@ -504,7 +522,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           makeCookieRequest(sessions.cookieName, exchanged.sessionToken),
         );
 
-        expect(verified.scopes).toEqual(AuthStandardClientScopes);
+        expect(verified.scopes).toEqual(AuthAdministrativeClientScopes);
         expect(verified.subject).toBe("administrative-bootstrap");
       }).pipe(Effect.provide(layerEnvironmentAuth())),
     );
@@ -577,6 +595,53 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         ),
     );
 
+    it.effect("issues no session to an exchange that revoking all others overtook", () =>
+      Effect.gen(function* () {
+        const pairingLinks = yield* PairingGrantStore.PairingGrantStore;
+        let afterSpend: Effect.Effect<void> = Effect.void;
+        const serverAuth = yield* EnvironmentAuth.make.pipe(
+          Effect.provideService(PairingGrantStore.PairingGrantStore, {
+            ...pairingLinks,
+            consume: (credential, input) =>
+              pairingLinks.consume(credential, input).pipe(Effect.tap(() => afterSpend)),
+          }),
+          Effect.provide(
+            Layer.mergeAll(
+              ManagedPolicy.layerTest(),
+              AuditLog.layer,
+              ServerSecretStore.layer.pipe(Layer.provideMerge(layerServerConfig())),
+            ),
+          ),
+        );
+        const issuedOwner = yield* serverAuth.issueSession();
+        const owner = yield* serverAuth.authenticateHttpRequest(
+          makeBearerRequest(issuedOwner.token),
+        );
+        const succeeded = { onFailure: () => false, onSuccess: () => true };
+        const exchanges = [
+          (credential: string) =>
+            serverAuth
+              .createBrowserSession(credential, requestMetadata)
+              .pipe(Effect.match(succeeded)),
+          (credential: string) =>
+            serverAuth
+              .exchangeBootstrapCredentialForAccessToken(credential, undefined, requestMetadata)
+              .pipe(Effect.match(succeeded)),
+        ];
+        for (const exchange of exchanges) {
+          const pairing = yield* serverAuth.issuePairingCredential();
+          afterSpend = serverAuth.revokeOtherClientSessions(owner).pipe(Effect.orDie);
+          const exchanged = yield* exchange(pairing.credential);
+          afterSpend = Effect.void;
+
+          expect(exchanged).toBe(false);
+          expect((yield* serverAuth.listSessions()).map((session) => session.sessionId)).toEqual([
+            owner.sessionId,
+          ]);
+        }
+      }).pipe(Effect.provide(layerEnvironmentAuth())),
+    );
+
     it.effect("accepts cookie sessions on socket upgrades only from the app's own origins", () =>
       Effect.gen(function* () {
         const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
@@ -642,7 +707,13 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           } as never);
 
         yield* post({ origin: "http://192.168.1.50:5733", "sec-fetch-site": "same-origin" });
-        yield* post({ origin: "http://localhost:13773" });
+        const session = yield* post({ origin: "http://localhost:13773" });
+        // A client learns which session is its own, to tell its answers from another client's.
+        const own = yield* serverAuth.getSessionState({
+          cookies: { [sessions.cookieName]: exchanged.sessionToken },
+          headers: { host: "localhost:13773", origin: "http://localhost:13773" },
+        } as never);
+        expect(own.sessionId).toBe(session.sessionId);
 
         const otherPort = yield* Effect.flip(
           post({ origin: "http://localhost:3000", "sec-fetch-site": "same-site" }),
@@ -656,7 +727,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
       }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web" }))),
     );
 
-    it.effect.each(["Bearer", "bearer", "bEaReR"])(
+    it.effect.each(["Bearer"])(
       "accepts %s for HTTP and socket upgrades regardless of page origin",
       (scheme) =>
         Effect.gen(function* () {

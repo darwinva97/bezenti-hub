@@ -1,5 +1,7 @@
 import * as Schema from "effect/Schema";
 
+import { parseUrl } from "./url.ts";
+
 const PAIRING_TOKEN_PARAM = "token";
 const HOSTED_PAIRING_HOST_PARAM = "host";
 const HOSTED_PAIRING_LABEL_PARAM = "label";
@@ -190,8 +192,8 @@ export const readHostedPairingRequest = (url: URL): HostedPairingRequest | null 
  * servers; they recognize old links only to say so.
  */
 export const isPairingAppLink = (value: string): boolean => {
-  if (!URL.canParse(value)) return false;
-  const url = new URL(value);
+  const url = parseUrl(value);
+  if (!url) return false;
   return /^t3code(?:-[a-z]+)?:$/.test(url.protocol) && url.host === "pair";
 };
 

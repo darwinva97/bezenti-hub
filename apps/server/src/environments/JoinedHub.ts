@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- statfs has no Effect FileSystem equivalent.
+// oxlint-disable effecttsgo/node-builtin-import -- statfs has no Effect FileSystem equivalent.
 /**
  * Joined mode: a server that `t3 join` attached to a Hub. It serves no clients, sign-in or user
  * WebSocket; it keeps one outbound socket to the Hub and answers `/health` on loopback, which
@@ -74,8 +74,16 @@ export const toProviderSummary = (provider: ServerProvider): EnvironmentProvider
   },
 });
 
+class DiskSpaceReadError extends Schema.TaggedError<DiskSpaceReadError>()("DiskSpaceReadError", {
+  directory: Schema.String,
+  cause: Schema.Defect(),
+}) {}
+
 export const readDiskSpace = (directory: string) =>
-  Effect.tryPromise(() => NodeFSP.statfs(directory)).pipe(
+  Effect.tryPromise({
+    try: () => NodeFSP.statfs(directory),
+    catch: (cause) => new DiskSpaceReadError({ directory, cause }),
+  }).pipe(
     Effect.map((stats): EnvironmentDiskSpace => ({
       totalBytes: stats.blocks * stats.bsize,
       availableBytes: stats.bavail * stats.bsize,

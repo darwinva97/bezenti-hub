@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- address checks and the host key's digest.
+// oxlint-disable effecttsgo/node-builtin-import -- address checks and the host key's digest.
 /**
  * What «Add a machine over SSH» sends to the machine and what it checks first: the address, user
  * and name it accepts, the shell scripts of each step (everything from the Owner single-quoted),

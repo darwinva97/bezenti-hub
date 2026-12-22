@@ -7,6 +7,7 @@
 import * as PlatformNodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import {
   type OrchestrationV2ServerCommand,
   ProjectId,
@@ -172,6 +173,8 @@ const hub = Effect.gen(function* () {
         }),
       ),
       Layer.provide(Layer.succeedContext(server.services)),
+      // Answers here are typed in or saved to a Vault, never a provider reference.
+      Layer.provide(Layer.mock(SecretResolver.SecretResolver)({})),
       Layer.provide(Layer.mergeAll(PlatformNodeCrypto.layer, NodeServices.layer)),
     ),
   ).pipe(Effect.map((context) => Context.get(context, SecretRequests.SecretRequests)));

@@ -3,7 +3,7 @@
  * listens on 127.0.0.1 alone, forwards only the gateway's own routes to the Hub (by the Sandbox's
  * socket, or the Hub's URL), and adds, keeps and logs nothing: the gateway key is the identity.
  */
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off globalFetchInEffect:off -- a raw loopback HTTP relay that streams both ways.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch -- a raw loopback HTTP relay that streams both ways.
 import * as NodeCrypto from "node:crypto";
 import * as NodeHttp from "node:http";
 import type * as NodeNet from "node:net";
@@ -225,9 +225,12 @@ export const prepareGatewaySession = Effect.fn("AiGatewayRelay.prepareGatewaySes
     if (input.access === undefined) return undefined;
     const fileSystem = yield* FileSystem.FileSystem;
     const home = providerHomeOf(input.stateDir, input.threadId, input.driver);
-    yield* fileSystem
-      .makeDirectory(home, { recursive: true, mode: 0o700 })
-      .pipe(Effect.mapError(() => new AiGatewaySessionError({ reason: "unreachable" })));
+    yield* fileSystem.makeDirectory(home, { recursive: true, mode: 0o700 }).pipe(
+      Effect.tapError((cause) =>
+        Effect.logError("Could not make a Thread's provider home", { cause }),
+      ),
+      Effect.mapError(() => new AiGatewaySessionError({ reason: "unreachable" })),
+    );
     const baseUrl = yield* input.baseUrl;
     return { ...input.access, baseUrl, home } satisfies AiGatewaySessionInput;
   },

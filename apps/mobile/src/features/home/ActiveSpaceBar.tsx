@@ -2,7 +2,7 @@ import { View } from "react-native";
 
 import { selectSpace } from "../../state/spaces";
 import { useCreateOrganization, useSpaceChoices } from "../../state/use-space-choices";
-import { ListFilterMenu } from "../workspace/ListFilterMenu";
+import { ListFilterMenu } from "../layout/workspace/ListFilterMenu";
 import { activeSpaceMenu, activeSpacePick } from "./home-list-filter-menu";
 
 /** The active Space of each connected Hub, by name; tapping one switches Space there. */

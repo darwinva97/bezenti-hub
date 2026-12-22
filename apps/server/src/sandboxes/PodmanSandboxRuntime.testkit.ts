@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- builds the dev image and drives test containers.
+// oxlint-disable effecttsgo/node-builtin-import -- builds the dev image and drives test containers.
 /**
  * Podman for tests: whether rootless Podman is here, the dev Sandbox image until ticket 06's
  * (Debian, git and this Node; kept between runs), and cleanup of only what a test run made.

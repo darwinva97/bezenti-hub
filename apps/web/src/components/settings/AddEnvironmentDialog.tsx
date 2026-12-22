@@ -5,6 +5,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { normalizeHubUrl, startAppSignIn } from "@t3tools/client-runtime/authorization";
+import type { DesktopBridge } from "@t3tools/contracts";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -21,7 +22,7 @@ import {
   DialogTrigger,
 } from "../ui/dialog";
 import { stackedThreadToast, toastManager } from "../ui/toast";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Button } from "../ui/button";
 import { connectAppSignIn as connectAppSignInAtom } from "~/connection/onboarding";
 import type { EnvironmentPresentation } from "~/state/environments";
@@ -73,18 +74,15 @@ export function AddEnvironmentDialog({
     );
   };
 
-  const handleAddHub = async () => {
-    if (!desktopBridge) return;
+  const signInToHub = async (bridge: DesktopBridge) => {
     const session = sessionRef.current;
-    setIsAdding(true);
-    onErrorChange(null);
     try {
       const hubUrl = normalizeHubUrl(hubAddress);
       const attempt = await Effect.runPromise(
         startAppSignIn(hubUrl).pipe(Effect.provide(APP_SIGN_IN_CRYPTO)),
       );
       hubSignInStateRef.current = attempt.state;
-      const received = await desktopBridge.signInToHub({
+      const received = await bridge.signInToHub({
         hubUrl,
         codeChallenge: attempt.codeChallenge,
         state: attempt.state,
@@ -125,28 +123,31 @@ export function AddEnvironmentDialog({
       if (session === sessionRef.current) {
         reportAddFailure(cause instanceof Error ? cause.message : "Failed to add the Hub.");
       }
-    } finally {
-      setIsAdding(false);
     }
+  };
+  const handleAddHub = async () => {
+    if (!desktopBridge) return;
+    setIsAdding(true);
+    onErrorChange(null);
+    await signInToHub(desktopBridge);
+    setIsAdding(false);
   };
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <DialogTrigger
-              render={
-                <Button size="xs" variant="ghost-muted" aria-label="Add Hub">
-                  <PlusIcon className="size-3" />
-                  <span>Add Hub</span>
-                </Button>
-              }
-            />
-          }
-        />
-        <TooltipPopup side="top">Add Hub</TooltipPopup>
-      </Tooltip>
+      <SharedTooltipTrigger
+        render={
+          <DialogTrigger
+            render={
+              <Button size="xs" variant="ghost-muted" aria-label="Add Hub">
+                <PlusIcon className="size-3" />
+                <span>Add Hub</span>
+              </Button>
+            }
+          />
+        }
+        label="Add Hub"
+      />
       <DialogPopup className="max-h-[80dvh] sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>

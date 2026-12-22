@@ -8,14 +8,10 @@ import {
 import * as Effect from "effect/Effect";
 
 import type { ProjectCloneHooks } from "./ProjectCloneTracker.ts";
-import type * as ProjectEnrichmentService from "./ProjectEnrichmentService.ts";
 import type * as ProjectService from "./ProjectService.ts";
-import type * as RepositoryIdentityResolver from "./RepositoryIdentityResolver.ts";
 
 export interface ProjectCloneHookDeps {
   readonly projectService: ProjectService.ProjectService["Service"];
-  readonly repositoryIdentityResolver: RepositoryIdentityResolver.RepositoryIdentityResolver["Service"];
-  readonly projectEnrichment: ProjectEnrichmentService.ProjectEnrichmentService["Service"];
   readonly refreshGitStatus: (cwd: string) => Effect.Effect<void>;
   readonly verifyDestination: (
     destinationPath: string,
@@ -24,8 +20,9 @@ export interface ProjectCloneHookDeps {
 
 /**
  * What a clone into a new Project runs (WS `projectClone.start`; Makita ticket 21 too): the
- * Project made before git writes, then its identity, git status and enrichment refreshed. With
- * `target`, it is made in that Space for that User, as ProjectService and the Space's rules decide.
+ * Project made before git writes, then settled on its folder. With `target`, it is made in that
+ * Space for that User, as ProjectService and the Space's rules decide; a folder another Project
+ * holds then fails the clone instead of filling that Project, which may be another Space's.
  */
 export const projectCloneHooks = (
   deps: ProjectCloneHookDeps,
@@ -45,27 +42,18 @@ export const projectCloneHooks = (
       })
       .pipe(
         Effect.asVoid,
-        Effect.mapError(
-          (cause) =>
-            new OrchestrationDispatchCommandError({
-              message: "Failed to create clone project.",
-              cause,
-            }),
+        Effect.mapError((cause) =>
+          cause._tag === "ProjectConflictError" && target === undefined
+            ? cause
+            : new OrchestrationDispatchCommandError({
+                message: "Failed to create clone project.",
+                cause,
+              }),
         ),
       ),
-  onCloned: (project) =>
-    deps.repositoryIdentityResolver.resolve(project.workspaceRoot, { refresh: true }).pipe(
-      Effect.andThen(
-        deps.projectService.update({
-          commandId: CommandId.make(`project-clone-done:${project.projectId}`),
-          projectId: project.projectId,
-        }),
-      ),
-      Effect.andThen(deps.refreshGitStatus(project.workspaceRoot)),
-      // The folder was empty when the project was created, so the cached
-      // enrichment says "no repository" and clients cannot group it yet.
-      Effect.andThen(deps.projectEnrichment.invalidate([project.workspaceRoot])),
-      Effect.andThen(deps.projectEnrichment.request(project.workspaceRoot)),
+  onCloned: (clone) =>
+    deps.projectService.finishClone(clone).pipe(
+      Effect.flatMap((project) => deps.refreshGitStatus(project.workspaceRoot)),
       Effect.ignoreCause({ log: true }),
     ),
   verifyDestination: deps.verifyDestination,

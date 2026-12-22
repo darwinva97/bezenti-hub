@@ -360,9 +360,13 @@ const make = Effect.gen(function* () {
     readonly threadId: ThreadId;
     readonly plan: Extract<GatewayPlan, { readonly _tag: "direct" }>;
   }) {
-    const credential = yield* accounts
-      .directCredential(input.plan.account.id as AiAccountId)
-      .pipe(Effect.mapError(() => new AiGatewaySessionError({ reason: "no-ai-account" })));
+    const credential = yield* accounts.directCredential(input.plan.account.id as AiAccountId).pipe(
+      // Its tag only: the error is about a credential.
+      Effect.tapError((error) =>
+        Effect.logWarning("AiGatewaySessions: no direct credential", { error: error._tag }),
+      ),
+      Effect.mapError(() => new AiGatewaySessionError({ reason: "no-ai-account" })),
+    );
     const value = Redacted.value(credential.value);
     // Masked in the Thread before the process that gets it can print anything (spec 5, 05).
     if (Option.isSome(masker)) {

@@ -171,7 +171,7 @@ function MoveThreadForm({ threadRef }: { readonly threadRef: ScopedThreadRef }) 
   });
   if (thread !== null && !role.canContinue) {
     return (
-      <SettingsScreen formSheet title="Move to another Environment">
+      <SettingsScreen title="Move to another Environment">
         <Text accessibilityRole="alert" className="px-5 pt-4 text-sm text-foreground-muted">
           Only someone who may continue this Thread can move it.
         </Text>
@@ -179,7 +179,7 @@ function MoveThreadForm({ threadRef }: { readonly threadRef: ScopedThreadRef }) 
     );
   }
   return (
-    <SettingsScreen formSheet title="Move to another Environment">
+    <SettingsScreen title="Move to another Environment">
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         showsVerticalScrollIndicator={false}

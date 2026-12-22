@@ -4,7 +4,10 @@
  * again before Preview or Apply. Stricter than upstream 42057b82d0: refused whole, and no backslash.
  */
 
-/** Upstream's limit (e82050b8b9). A proposal travels inline in the tool call. */
+/**
+ * Upstream's earlier limit (e82050b8b9); upstream's theme files now hold 100,000 (contracts'
+ * `THEME_CSS_MAX_LENGTH`). A proposal travels inline in the tool call, so it keeps 50,000.
+ */
 export const THEME_CSS_MAX_LENGTH = 50_000;
 
 const CSS_WHITESPACE = "[ \\t\\n\\r\\f]*";
@@ -99,11 +102,16 @@ export const THEME_CSS_HOOKS = [
   { selector: '[data-slot="sidebar"]', styles: "app sidebar" },
   { selector: '[data-slot="sidebar-inner"]', styles: "sidebar surface" },
   { selector: "[data-thread-item]", styles: "sidebar thread row" },
+  {
+    selector: '[data-slot="project-monogram"]',
+    styles: "project icon with letters; its svg holds the tile",
+  },
   { selector: "[data-chat-header]", styles: "chat header" },
   { selector: '[data-workspace-area="conversation"]', styles: "chat area, behind the messages" },
   { selector: ".messages-timeline-scroll", styles: "chat scroller" },
   { selector: "[data-timeline-row-kind]", styles: 'chat row, such as ="message" or ="work"' },
   { selector: '[data-message-role="user"]', styles: "user message row" },
+  { selector: "[data-user-message-bubble]", styles: "user message bubble" },
   { selector: '[data-message-role="assistant"]', styles: "assistant message row" },
   { selector: ".chat-markdown", styles: "assistant text" },
   { selector: ".chat-markdown-codeblock", styles: "code block" },

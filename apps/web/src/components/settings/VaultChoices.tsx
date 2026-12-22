@@ -117,9 +117,8 @@ export function SpaceDefaultVaults(props: {
       setChoices(await settle(save({ environmentId, input: { spaceId: shown, vaultIds } })));
     } catch (cause) {
       setError(errorMessageOf(cause, "Could not change the default Vaults."));
-    } finally {
-      setPending(false);
     }
+    setPending(false);
   };
   const defaults = choices?.defaults ?? [];
   const byId = new Map((choices?.allowed ?? []).map((option) => [option.vaultId, option]));
@@ -135,7 +134,7 @@ export function SpaceDefaultVaults(props: {
     <SettingsSection id="default-vaults" title="Default groups">
       <SettingsRow
         title="Every Thread of a Space receives its defaults"
-        description="A Space's own default group always; other groups that reach it when chosen here, groups lent to it included. Projects add or remove groups among the ones reaching their Space. When two groups define the same name, the Project's win, then the defaults in this order."
+        description="A Space's default group always applies, plus groups chosen here (lent ones too). Projects add or remove groups reaching their Space. On a name clash, the Project's wins, then the defaults in order."
         status={
           error === null ? null : (
             <span className="text-destructive" role="alert">

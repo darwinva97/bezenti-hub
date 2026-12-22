@@ -1005,7 +1005,7 @@ export class CircuitBreakerError extends Schema.Error<CircuitBreakerError>(Error
   _tag: Schema.tag("CircuitBreakerError"),
   reason: CircuitBreakerErrorReason
 }) {
-  // @effect-diagnostics-next-line overriddenSchemaConstructor:off
+  // oxlint-disable-next-line effecttsgo/overridden-schema-constructor -- the platform API is used directly here.
   constructor(props: {
     readonly reason: CircuitBreakerErrorReason
   }) {

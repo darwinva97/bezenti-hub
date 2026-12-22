@@ -1,5 +1,31 @@
 import type { ThreadContextRecord } from "@t3tools/contracts";
-import { collectInlineContextIds } from "../../lib/composerContextReferences";
+import { mSource, msg } from "gt-react";
+import type { MessageResolver } from "../../i18n/messages";
+import { collectInlineContextIds } from "@t3tools/client-runtime/composer-editor/inline-context-references";
+import type { ComposerThreadDraftState } from "../../composerDraftStore";
+
+/** Compare user content, including edited image bytes, without treating upload metadata as an edit. */
+export function composerDraftContentChanged(
+  before: ComposerThreadDraftState | null,
+  after: ComposerThreadDraftState | null,
+): boolean {
+  if (before === after) return false;
+  if (!before || !after) return true;
+  const sameIds = (left: ReadonlyArray<{ id: string }>, right: ReadonlyArray<{ id: string }>) =>
+    left.length === right.length && left.every((item, index) => item.id === right[index]?.id);
+  return (
+    before.prompt !== after.prompt ||
+    !sameIds(before.images, after.images) ||
+    before.images.some((image, index) => image.file !== after.images[index]?.file) ||
+    !sameIds(before.files, after.files) ||
+    before.terminalContexts !== after.terminalContexts ||
+    before.previewAnnotations !== after.previewAnnotations ||
+    before.reviewComments !== after.reviewComments ||
+    before.threadContexts !== after.threadContexts ||
+    before.environmentContexts !== after.environmentContexts ||
+    before.replyTo !== after.replyTo
+  );
+}
 
 /** Attached threads the prompt still links to; replacing linked text leaves stale records. */
 export function referencedThreadContexts(draft: {
@@ -35,22 +61,25 @@ export function multipleModelSendBlock(input: {
 }
 
 /** Why a message sent over pending approvals did not go out, or null to stop quietly. */
-export function approvalRedirectNotice(input: {
-  readonly draftChanged: boolean;
-  readonly declined: boolean;
-  readonly approvalResponding: boolean;
-  readonly approvalArrived: boolean;
-}): string | null {
+export function approvalRedirectNotice(
+  input: {
+    readonly draftChanged: boolean;
+    readonly declined: boolean;
+    readonly approvalResponding: boolean;
+    readonly approvalArrived: boolean;
+  },
+  resolve: MessageResolver = mSource,
+): string | null {
   if (input.draftChanged) {
     return input.declined
-      ? "Approval declined. Your message changed, so it wasn't sent."
-      : "Your message changed, so it wasn't sent.";
+      ? resolve(msg("Approval declined. Your message changed, so it wasn't sent."))
+      : resolve(msg("Your message changed, so it wasn't sent."));
   }
   if (input.approvalResponding) {
-    return "An approval is already being answered, so your message wasn't sent.";
+    return resolve(msg("An approval is already being answered, so your message wasn't sent."));
   }
   if (input.declined && input.approvalArrived) {
-    return "Another approval arrived, so your message wasn't sent.";
+    return resolve(msg("Another approval arrived, so your message wasn't sent."));
   }
   return null;
 }

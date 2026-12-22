@@ -452,7 +452,7 @@ const makeHandler = Effect.fnUntraced(function* (deps: {
       let buffered = Buffer.alloc(0);
       let commands = parseReceiveCommands(buffered);
       while (commands._tag === "incomplete") {
-        const chunk = yield* pull.pipe(Pull.catchDone(() => Effect.succeed(undefined)));
+        const chunk = yield* pull.pipe(Pull.catchDone(() => Effect.undefined));
         if (chunk === undefined) break;
         buffered = Buffer.concat([buffered, ...chunk]);
         commands = parseReceiveCommands(buffered);
@@ -504,7 +504,7 @@ const makeHandler = Effect.fnUntraced(function* (deps: {
     let buffered = Buffer.alloc(0);
     let found = headEnd(buffered);
     while (found === undefined) {
-      const chunk = yield* pull.pipe(Pull.catchDone(() => Effect.succeed(undefined)));
+      const chunk = yield* pull.pipe(Pull.catchDone(() => Effect.undefined));
       if (chunk === undefined || buffered.length > MAX_HEADER_BYTES) {
         const exitCode = yield* child.exitCode.pipe(Effect.orElseSucceed(() => -1));
         return yield* new HubRepositoryHttpError({

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- an in-process HTTP(S) server.
+// oxlint-disable effecttsgo/node-builtin-import -- an in-process HTTP(S) server.
 /** A fake OpenBao for the driver tests: real sockets and TLS, a scripted API, every call kept. */
 import * as Effect from "effect/Effect";
 import * as NodeFS from "node:fs";

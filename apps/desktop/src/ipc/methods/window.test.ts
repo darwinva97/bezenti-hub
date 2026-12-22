@@ -18,17 +18,21 @@ vi.mock("electron", () => ({
   BrowserWindow: { fromWebContents: ownerWindow },
 }));
 
+import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
 import * as DesktopBackendConfiguration from "../../backend/DesktopBackendConfiguration.ts";
 import * as DesktopBackendManager from "../../backend/DesktopBackendManager.ts";
 import * as DesktopBackendPool from "../../backend/DesktopBackendPool.ts";
 import * as DesktopAppSettings from "../../settings/DesktopAppSettings.ts";
+import * as DesktopWslEnvironment from "../../wsl/DesktopWslEnvironment.ts";
 import * as ElectronDialog from "../../electron/ElectronDialog.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import {
   getLocalEnvironmentBootstraps,
-  pickProjectFavicon,
+  pickFolder,
   probeRemoteEditors,
   readMedia,
+  syncHtmlFullscreen,
+  toLocalBackendPath,
 } from "./window.ts";
 
 const readyWslConfig: DesktopBackendManager.DesktopBackendStartConfig = {
@@ -116,66 +120,143 @@ describe("getLocalEnvironmentBootstraps", () => {
     ),
   );
 
-  it.effect("publishes a pending bootstrap only while a transient retry is scheduled", () => {
-    const retryingConfig: DesktopBackendManager.DesktopBackendStartConfig = {
-      ...readyWslConfig,
-      preflightFailure: Option.some({
-        reason: "WSL probe timed out",
-        fatal: false,
-        retryLimit: 12,
-      }),
-    };
-    const retryingInstance: DesktopBackendManager.DesktopBackendInstance = {
-      ...defaultWslInstance,
-      currentConfig: Effect.succeedSome(retryingConfig),
-      snapshot: Effect.succeed({
-        desiredRunning: true,
-        ready: false,
-        activePid: Option.none(),
-        restartAttempt: 2,
-        restartScheduled: true,
-      }),
-    };
-
-    return Effect.gen(function* () {
+  it.effect("includes the token only once the backend has reported ready", () =>
+    Effect.gen(function* () {
       const result = yield* getLocalEnvironmentBootstraps.handler();
+
       assert.deepEqual(result, [
         {
           id: "wsl:default",
-          label: "WSL (default distro)",
-          runningDistro: null,
-          httpBaseUrl: null,
-          wsBaseUrl: null,
+          label: "WSL (Ubuntu)",
+          runningDistro: "Ubuntu",
+          httpBaseUrl: "http://127.0.0.1:3774/",
+          wsBaseUrl: "ws://127.0.0.1:3774/",
         },
       ]);
-    }).pipe(Effect.provide(bootstrapsLayer([retryingInstance])));
-  });
+    }).pipe(
+      Effect.provide(
+        bootstrapsLayer([
+          {
+            ...defaultWslInstance,
+            snapshot: Effect.succeed({
+              desiredRunning: true,
+              ready: false,
+              activePid: Option.some(123),
+              restartAttempt: 0,
+              restartScheduled: false,
+            }),
+          },
+        ]),
+      ),
+    ),
+  );
+});
 
-  it.effect("omits a bounded transient bootstrap after retries stop", () => {
-    const stoppedInstance: DesktopBackendManager.DesktopBackendInstance = {
-      ...defaultWslInstance,
-      currentConfig: Effect.succeedSome({
-        ...readyWslConfig,
-        preflightFailure: Option.some({
-          reason: "WSL probe timed out",
-          fatal: false,
-          retryLimit: 12,
-        }),
-      }),
-      snapshot: Effect.succeed({
-        desiredRunning: false,
-        ready: false,
-        activePid: Option.none(),
-        restartAttempt: 12,
-        restartScheduled: false,
-      }),
-    };
+describe("pickFolder", () => {
+  const pick = (
+    targetEnvironmentId: string,
+    selectedFolder: string,
+    { wslOnly = false, instances = [defaultWslInstance], wslInstalled = true } = {},
+  ) =>
+    pickFolder.handler({ targetEnvironmentId }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+            platform: "win32",
+          } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]),
+          Layer.mock(ElectronDialog.ElectronDialog)({
+            pickFolder: () => Effect.succeedSome(selectedFolder),
+          }),
+          Layer.mock(ElectronWindow.ElectronWindow)({ focusedMainOrFirst: Effect.succeedNone }),
+          DesktopBackendPool.layerTest(instances),
+          DesktopAppSettings.layerTest({
+            ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
+            localEnvironmentEnabled: true,
+            wslBackendEnabled: true,
+            wslOnly,
+          }),
+          // Debian became the Windows default after wsl:default started on Ubuntu.
+          DesktopWslEnvironment.layerTest({
+            isAvailable: true,
+            recheckAvailability: () => wslInstalled,
+            distros: [
+              { name: "Ubuntu", isDefault: false, version: 2 },
+              { name: "Debian", isDefault: true, version: 2 },
+            ],
+          }),
+        ),
+      ),
+    );
 
-    return Effect.gen(function* () {
-      const result = yield* getLocalEnvironmentBootstraps.handler();
-      assert.deepEqual(result, []);
-    }).pipe(Effect.provide(bootstrapsLayer([stoppedInstance])));
-  });
+  it.effect("converts a WSL folder only for the distro the target backend runs", () =>
+    Effect.gen(function* () {
+      const debian = "\\\\wsl$\\Debian\\tmp\\demo";
+      const spaced = "\\\\wsl$\\Debian Dev\\tmp\\demo";
+      assert.strictEqual(yield* pick("wsl:default", debian), debian);
+      assert.strictEqual(yield* pick("wsl:default", spaced), spaced);
+      assert.strictEqual(
+        yield* pick("wsl:default", "\\\\wsl.localhost\\ubuntu\\tmp\\demo"),
+        "/tmp/demo",
+      );
+      // An unpooled target has no known distro, so the renderer routes the folder.
+      assert.strictEqual(yield* pick("wsl:Arch", debian), debian);
+      // WSL-only mode runs the WSL backend as the primary instance.
+      const primaryOnly = {
+        wslOnly: true,
+        instances: [
+          { ...defaultWslInstance, id: DesktopBackendManager.BackendInstanceId("primary") },
+        ],
+      };
+      assert.strictEqual(yield* pick("wsl:Ubuntu", debian, primaryOnly), debian);
+      assert.strictEqual(
+        yield* pick("wsl:Ubuntu", "\\\\wsl$\\Ubuntu\\tmp\\demo", primaryOnly),
+        "/tmp/demo",
+      );
+      // WSL uninstalled while the picker still targets it: no dialog, and no wsl.exe behind it.
+      assert.isNull(yield* pick("wsl:default", debian, { wslInstalled: false }));
+    }),
+  );
+});
+
+describe("toLocalBackendPath", () => {
+  const { runningDistro: _, ...windowsConfig } = readyWslConfig;
+  it.effect("converts paths through wslpath only for backends running in WSL", () =>
+    Effect.gen(function* () {
+      const convert = (backendId: string, path = "C:\\Users\\me\\project") =>
+        toLocalBackendPath.handler({ backendId, path });
+      assert.strictEqual(yield* convert("primary"), "C:\\Users\\me\\project");
+      assert.strictEqual(yield* convert("wsl:default"), "/drives/c/Users/me/project");
+      assert.strictEqual(yield* convert("wsl:missing"), null);
+      assert.strictEqual(
+        yield* convert("wsl:default", "\\\\wsl.localhost\\ubuntu\\home\\me\\repo"),
+        "/home/me/repo",
+      );
+      assert.strictEqual(yield* convert("wsl:default", "\\\\wsl$\\Debian\\home\\me\\repo"), null);
+      assert.strictEqual(
+        yield* convert("primary", "\\\\wsl$\\Debian\\home\\me\\repo"),
+        "\\\\wsl$\\Debian\\home\\me\\repo",
+      );
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          DesktopBackendPool.layerTest([
+            {
+              ...defaultWslInstance,
+              id: DesktopBackendManager.BackendInstanceId("primary"),
+              currentConfig: Effect.succeedSome(windowsConfig),
+            },
+            defaultWslInstance,
+          ]),
+          DesktopWslEnvironment.layerTest({
+            windowsToWslPath: (distro, windowsPath) =>
+              distro === "Ubuntu" && windowsPath === "C:\\Users\\me\\project"
+                ? Option.some("/drives/c/Users/me/project")
+                : Option.none(),
+          }),
+        ),
+      ),
+    ),
+  );
 });
 
 describe("readMedia", () => {
@@ -224,78 +305,101 @@ describe("readMedia", () => {
       });
     }),
   );
+  it.effect("rejects a declared oversized Content-Length without reading the body", () =>
+    Effect.gen(function* () {
+      let pulls = 0;
+      let cancelled = false;
+      const body = new ReadableStream<Uint8Array>({
+        pull: (controller) => {
+          pulls++;
+          controller.enqueue(new Uint8Array(1024 * 1024));
+        },
+        cancel: () => {
+          cancelled = true;
+        },
+      });
+      const fetch = vi.fn(
+        async () =>
+          new Response(body, { headers: { "content-length": String(1024 * 1024 * 1024) } }),
+      );
+      const main = {
+        webContents: { id: 1, session: { fetch } },
+      } as unknown as Electron.BrowserWindow;
+
+      const result = yield* readMedia
+        .handler("https://example.com/huge.mp4", { sender: { id: 1 } })
+        .pipe(
+          Effect.provide(
+            Layer.mock(ElectronWindow.ElectronWindow)({ main: Effect.succeedSome(main) }),
+          ),
+        );
+
+      assert.deepEqual(result, { status: 413, mimeType: "", data: new Uint8Array() });
+      assert.isTrue(cancelled);
+      // The stream pulls once to fill its queue before anyone reads.
+      assert.isAtMost(pulls, 1);
+    }),
+  );
 });
 
-describe("pickProjectFavicon", () => {
-  const pickerLayer = (
-    pickFiles: () => Effect.Effect<Array<string>>,
-    settings?: DesktopAppSettings.DesktopSettings,
-  ) =>
-    Layer.mergeAll(
-      Layer.mock(ElectronDialog.ElectronDialog)({ pickFiles }),
-      Layer.mock(ElectronWindow.ElectronWindow)({
-        focusedMainOrFirst: Effect.succeedNone,
-      }),
-      DesktopAppSettings.layerTest(settings),
-    );
+describe("syncHtmlFullscreen", () => {
+  const fullscreenWindow = (fullscreen: boolean, { animatedExit = false } = {}) => {
+    let current = fullscreen;
+    let exiting = false;
+    const queued: boolean[] = [];
+    const leaveListeners: Array<() => void> = [];
+    const leave = () => {
+      current = false;
+      for (const listener of leaveListeners) listener();
+    };
+    // Like macOS, an animated exit keeps reporting fullscreen and queues requests until it ends.
+    const setFullScreen = vi.fn((next: boolean) => {
+      if (exiting) queued.push(next);
+      else if (next) current = true;
+      else if (!current) return;
+      else if (animatedExit) exiting = true;
+      else leave();
+    });
+    const finishExit = () => {
+      exiting = false;
+      leave();
+      for (const next of queued.splice(0)) setFullScreen(next);
+    };
+    const window = {
+      webContents: { id: 1 },
+      isDestroyed: () => false,
+      isFullScreen: () => current,
+      setFullScreen,
+      on: (event: string, listener: () => void) => {
+        if (event === "leave-full-screen") leaveListeners.push(listener);
+      },
+    } as unknown as Electron.BrowserWindow;
+    const layer = Layer.mock(ElectronWindow.ElectronWindow)({ main: Effect.succeedSome(window) });
+    return { window, setFullScreen, finishExit, layer };
+  };
+  const fromMainRenderer = { sender: { id: 1 } };
 
-  it.effect("opens a single-image picker from the project directory", () =>
-    Effect.gen(function* () {
-      const pickFiles = vi.fn(() => Effect.succeed(["/pictures/icon.png"]));
-      const result = yield* pickProjectFavicon
-        .handler("/project")
-        .pipe(Effect.provide(pickerLayer(pickFiles)));
+  it.effect("takes the screen for the app's own fullscreen element and gives it back", () => {
+    const { window, layer } = fullscreenWindow(false);
+    return Effect.gen(function* () {
+      yield* syncHtmlFullscreen.handler(true, fromMainRenderer);
+      assert.isTrue(window.isFullScreen());
 
-      assert.strictEqual(result, "/pictures/icon.png");
-      assert.deepEqual(pickFiles.mock.calls, [
-        [
-          {
-            owner: Option.none(),
-            defaultPath: Option.some("/project"),
-            multiple: false,
-            filters: [
-              {
-                name: "Images",
-                extensions: [
-                  "avif",
-                  "bmp",
-                  "gif",
-                  "ico",
-                  "heic",
-                  "heif",
-                  "jpeg",
-                  "jpg",
-                  "png",
-                  "svg",
-                  "tif",
-                  "tiff",
-                  "webp",
-                  "icns",
-                ],
-              },
-            ],
-          },
-        ],
-      ]);
-    }),
-  );
+      yield* syncHtmlFullscreen.handler(false, fromMainRenderer);
+      assert.isFalse(window.isFullScreen());
+    }).pipe(Effect.provide(layer));
+  });
 
-  it.effect("does not open a picker while the local environment is off", () =>
-    Effect.gen(function* () {
-      const pickFiles = vi.fn(() => Effect.succeed(["/pictures/icon.png"]));
-      const result = yield* pickProjectFavicon.handler("/project").pipe(
-        Effect.provide(
-          pickerLayer(pickFiles, {
-            ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
-            localEnvironmentEnabled: false,
-          }),
-        ),
-      );
+  it.effect("keeps a window the user had already made fullscreen", () => {
+    const { window, setFullScreen, layer } = fullscreenWindow(true);
+    return Effect.gen(function* () {
+      yield* syncHtmlFullscreen.handler(true, fromMainRenderer);
+      yield* syncHtmlFullscreen.handler(false, fromMainRenderer);
 
-      assert.strictEqual(result, null);
-      assert.strictEqual(pickFiles.mock.calls.length, 0);
-    }),
-  );
+      assert.isTrue(window.isFullScreen());
+      assert.strictEqual(setFullScreen.mock.calls.length, 0);
+    }).pipe(Effect.provide(layer));
+  });
 });
 
 it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(

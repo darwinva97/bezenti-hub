@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-
-import { selectEnvironmentAxis } from "./settingsScopeAxis";
+import { EnvironmentId } from "@t3tools/contracts";
+import { selectEnvironmentAxis, settingsScopeEnvironmentLabels } from "./settingsScopeAxis";
 
 describe("settings scope axes", () => {
   it("drops a checkout narrowing from older links when the machine changes", () => {
@@ -9,5 +9,18 @@ describe("settings scope axes", () => {
       project: "app",
       machine: "second",
     });
+  });
+
+  it("tells apart environments that share both a name and an address", () => {
+    const devbox = (environmentId: string) => ({
+      environmentId: EnvironmentId.make(environmentId),
+      label: "devbox",
+      displayUrl: "http://devbox:3773",
+    });
+    const environments = [devbox("old"), devbox("new")];
+    expect(environments.map((env) => settingsScopeEnvironmentLabels(env, environments))).toEqual([
+      { primary: "devbox", secondary: "old" },
+      { primary: "devbox", secondary: "new" },
+    ]);
   });
 });

@@ -1,4 +1,4 @@
-// @effect-diagnostics globalFetch:off - The probe runs while the platform lists its saved connections, before any Effect client exists.
+// oxlint-disable effecttsgo/global-fetch -- The probe runs while the platform lists its saved connections, before any Effect client exists.
 // Clients connect only to the Hub, never to the machines Threads run on. A client that saved
 // several connections before (desktop, mobile) keeps them saved and connects one: these pick it
 // and count the rest for a one-time notice.

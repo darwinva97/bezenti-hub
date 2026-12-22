@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- compares a pasted sign-in state in constant time.
+// oxlint-disable effecttsgo/node-builtin-import -- compares a pasted sign-in state in constant time.
 /**
  * Subscription AI accounts (spec 4 ticket 03), the parts with no I/O: which address the Owner may
  * paste back after signing in, how the Hub names an account's token in CLIProxyAPI's `auth-dir`,

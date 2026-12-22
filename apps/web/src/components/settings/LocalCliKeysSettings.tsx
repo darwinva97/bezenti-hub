@@ -161,8 +161,8 @@ export function LocalCliKeysSection({ environmentId }: { readonly environmentId:
         title="Your keys for local CLIs"
         description={
           listed?.everyone === true
-            ? "Point Claude Code or Codex on your own machine at this Hub's AI gateway. Each key is for one Space and uses the AI accounts allowed to you there; its use counts as yours. You see and may revoke every User's keys."
-            : "Point Claude Code or Codex on your own machine at this Hub's AI gateway. Each key is for one Space and uses the AI accounts allowed to you there; its use counts as yours. A key is shown once, when you make it."
+            ? "Point Claude Code or Codex on your machine at this Hub's AI gateway. Each key is for one Space, uses the AI accounts allowed to you there and counts as yours. You see and may revoke every User's keys."
+            : "Point Claude Code or Codex on your machine at this Hub's AI gateway. Each key is for one Space, uses the AI accounts allowed to you there and counts as yours. A key is shown once, when you make it."
         }
         status={
           error === null ? null : (

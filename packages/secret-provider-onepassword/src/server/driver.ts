@@ -85,22 +85,16 @@ const readTogether = Effect.fn("OnePasswordDriver.readTogether")(function* (
   return values.map(toResult);
 }, Effect.scoped);
 
-/** `None` when 1Password did not answer in time; `Some(onFailure)` when `op` could not run. */
-const bounded = <A, E extends { readonly _tag: string }, R>(
+/** `onFailure` when `op` could not run; callers bound the wait with READ_TIMEOUT. */
+const recover = <A, E extends { readonly _tag: string }, R>(
   stage: "read" | "inject" | "whoami",
   effect: Effect.Effect<A, E, R>,
   onFailure: A,
 ) =>
   effect.pipe(
-    Effect.timeoutOption(READ_TIMEOUT),
-    Effect.tap((outcome) =>
-      Option.isNone(outcome)
-        ? Effect.logWarning("1Password did not answer in time", { stage })
-        : Effect.void,
-    ),
     Effect.catch((error) =>
       Effect.logWarning("Could not run 1Password", { stage, error: error._tag }).pipe(
-        Effect.as(Option.some(onFailure)),
+        Effect.as(onFailure),
       ),
     ),
   );
@@ -111,21 +105,34 @@ export const driver = defineSecretProviderDriver({
   kind: definition.kind,
   definition,
   read: Effect.fn("OnePasswordDriver.read")(function* ({ account }, references) {
-    if (references.length > 1) {
-      const together = yield* bounded("inject", readTogether(account, references), undefined);
-      // Reading one by one after a timeout would only wait that long again for each reference.
-      if (Option.isNone(together)) return references.map(() => UNAVAILABLE);
-      if (together.value !== undefined) return together.value;
-    }
-    return yield* Effect.forEach(references, (reference) =>
-      bounded("read", readOne(account, reference), UNAVAILABLE).pipe(
-        Effect.map(Option.getOrElse(() => UNAVAILABLE)),
-      ),
-    );
+    // One deadline covers the batch and the fallback; a reference not read by then is unavailable.
+    const values: Array<SecretReadResult> = references.map(() => UNAVAILABLE);
+    const outcome = yield* Effect.gen(function* () {
+      if (references.length > 1) {
+        const together = yield* recover("inject", readTogether(account, references), undefined);
+        if (together !== undefined) return together;
+      }
+      yield* Effect.forEach(
+        references,
+        (reference, index) =>
+          recover("read", readOne(account, reference), UNAVAILABLE).pipe(
+            Effect.map((value) => {
+              values[index] = value;
+            }),
+          ),
+        { discard: true },
+      );
+      return values;
+    }).pipe(Effect.timeoutOption(READ_TIMEOUT));
+    if (Option.isSome(outcome)) return outcome.value;
+    yield* Effect.logWarning("1Password did not answer in time", {
+      references: references.length,
+    });
+    return values;
   }),
   // Signed in to the account, or not: `op`'s text never leaves.
   test: Effect.fn("OnePasswordDriver.test")(function* ({ account }) {
-    const outcome = yield* bounded(
+    const outcome = yield* recover(
       "whoami",
       runOnePassword(["whoami", `--account=${account}`]).pipe(
         Effect.map((result): SecretProviderTestReport =>
@@ -133,7 +140,10 @@ export const driver = defineSecretProviderDriver({
         ),
       ),
       { ok: false, error: "unavailable" },
-    );
+    ).pipe(Effect.timeoutOption(READ_TIMEOUT));
+    if (Option.isNone(outcome)) {
+      yield* Effect.logWarning("1Password did not answer in time", { stage: "whoami" });
+    }
     return Option.getOrElse(outcome, (): SecretProviderTestReport => ({
       ok: false,
       error: "unavailable",

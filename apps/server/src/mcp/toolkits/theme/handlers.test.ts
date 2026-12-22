@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- the test computes the digest the browser checks.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- the test computes the digest the browser checks.
 import * as NodeCrypto from "node:crypto";
 
 import { expect, it } from "@effect/vitest";

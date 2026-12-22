@@ -1,13 +1,13 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { ThreadId, UserId } from "@t3tools/contracts";
-import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import type { HttpServerResponse } from "effect/http";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -53,7 +53,9 @@ const respond = (
     method: "GET",
   });
 
-class BodyBrokenError extends Data.TaggedError("BodyBrokenError")<{ readonly cause: unknown }> {}
+class BodyBrokenError extends Schema.TaggedError<BodyBrokenError>()("BodyBrokenError", {
+  cause: Schema.Defect(),
+}) {}
 
 /** The response's whole body, as a browser reads it; fails when the body breaks. */
 const bodyOf = (
@@ -62,7 +64,7 @@ const bodyOf = (
   const body = response.body;
   if (body._tag === "Uint8Array") return Effect.succeed(Buffer.from(body.body).toString("utf8"));
   if (body._tag === "Stream") {
-    // @effect-diagnostics-next-line anyUnknownInErrorContext:off - a body stream's error is untyped.
+    // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- a body stream's error is untyped.
     return Stream.runCollect(body.stream as Stream.Stream<Uint8Array, unknown>).pipe(
       Effect.map((chunks) =>
         Buffer.concat(chunks.map((chunk) => Buffer.from(chunk))).toString("utf8"),

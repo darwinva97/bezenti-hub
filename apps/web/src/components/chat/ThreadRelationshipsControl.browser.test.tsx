@@ -1,14 +1,62 @@
-import { EnvironmentId, NodeId, ThreadId } from "@t3tools/contracts";
+import "~/index.css";
+import {
+  EnvironmentId,
+  NodeId,
+  ThreadId,
+  type OrchestrationV2ThreadFamily,
+  type ServerProvider,
+} from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { page } from "vite-plus/test/browser";
+
+import "~/index.css";
 
 const state = vi.hoisted(() => ({
   projection: null as unknown,
   commandSucceeds: false,
   relatedShells: [] as unknown[],
+  remoteShells: new Map<string, { title: string }>(),
+  connectedEnvironment: null as EnvironmentId | null,
+  family: null as OrchestrationV2ThreadFamily | null,
+  familyQuery: {},
+  providers: new Map<EnvironmentId, ReadonlyArray<ServerProvider>>(),
+  threadTitles: {} as Record<string, string>,
+  threadTitlesLookup: "settled" as "settled" | "pending" | "failed",
+  archivedThreads: [] as unknown[],
 }));
+
+vi.mock(import("../../state/query"), async (original) => ({
+  ...(await original()),
+  useEnvironmentQuery: ((atom: unknown) =>
+    atom === null
+      ? { data: null, isSuccess: false, isPending: false }
+      : atom === state.familyQuery || state.threadTitlesLookup === "settled"
+        ? {
+            data: atom === state.familyQuery ? state.family : state.threadTitles,
+            isSuccess: true,
+            isPending: false,
+            error: null,
+          }
+        : {
+            data: null,
+            isSuccess: false,
+            isPending: state.threadTitlesLookup === "pending",
+            error: state.threadTitlesLookup === "failed" ? "Lookup failed" : null,
+          }) as never,
+}));
+
+vi.mock(import("../../state/orchestration"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    orchestrationEnvironment: {
+      ...actual.orchestrationEnvironment,
+      threadFamily: () => state.familyQuery as never,
+    },
+  };
+});
 
 vi.mock(import("@effect/atom-react"), async (original) => ({
   ...(await original()),
@@ -16,8 +64,16 @@ vi.mock(import("@effect/atom-react"), async (original) => ({
 }));
 
 vi.mock(import("../../state/entities"), () => ({
-  useQuietThreadShell: (() => null) as never,
-  useThreadProjection: ((ref: unknown) =>
+  useQuietThreadShell: ((ref: { environmentId: EnvironmentId; threadId: ThreadId } | null) =>
+    ref ? (state.remoteShells.get(`${ref.environmentId}/${ref.threadId}`) ?? null) : null) as never,
+  useQuietThreadShellSelector: ((
+    ref: { environmentId: EnvironmentId; threadId: ThreadId } | null,
+    select: (shell: { title: string } | null) => unknown,
+  ) =>
+    select(
+      ref ? (state.remoteShells.get(`${ref.environmentId}/${ref.threadId}`) ?? null) : null,
+    )) as never,
+  useQuietThreadProjection: ((ref: unknown) =>
     ref === null ? null : { projection: state.projection }) as never,
   useThreadRelationshipShells: (() =>
     state.projection === null
@@ -28,11 +84,19 @@ vi.mock(import("../../state/entities"), () => ({
   useAnyEnvironmentHiding: (() => false) as never,
 }));
 vi.mock(import("../../state/environments"), () => ({
-  useEnvironment: (() => null) as never,
-  useEnvironmentProviders: (() => new Map()) as never,
+  // The click rule reads the client setting, whose module asks for these.
+  useEnvironments: (() => []) as never,
+  usePrimaryEnvironment: (() => null) as never,
+  useEnvironment: ((id: EnvironmentId | null) =>
+    id !== null && id === state.connectedEnvironment
+      ? { label: "Linked machine", connection: { phase: "connected" } }
+      : null) as never,
+  useEnvironmentProvidersIgnoringCheckedAt: () => state.providers,
 }));
 vi.mock(import("../../lib/archivedThreadsState"), () => ({
-  useArchivedThreadSnapshots: (() => ({ snapshots: [] })) as never,
+  useArchivedThreadSnapshots: (() => ({
+    snapshots: [{ environmentId: "environment", snapshot: { threads: state.archivedThreads } }],
+  })) as never,
 }));
 vi.mock(import("../../state/use-atom-command"), () => ({
   useAtomCommand: (() => async () =>
@@ -41,7 +105,11 @@ vi.mock(import("../../state/use-atom-command"), () => ({
       : AsyncResult.failure(Cause.fail(new Error("Connection lost")))) as never,
 }));
 
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+
 import { render } from "../../../test/render";
+import { isMacPlatform } from "../../lib/utils";
+import { selectThreadRightPanelState, useRightPanelStore } from "../../rightPanelStore";
 import { makeThreadProjectionFixture } from "../../test-fixtures";
 import { ToastProvider } from "../ui/toast";
 import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
@@ -50,8 +118,16 @@ const environmentId = EnvironmentId.make("environment");
 const threadId = ThreadId.make("fork");
 
 function setup() {
+  useRightPanelStore.setState(useRightPanelStore.getInitialState());
   state.commandSucceeds = false;
   state.relatedShells = [];
+  state.remoteShells.clear();
+  state.connectedEnvironment = null;
+  state.family = null;
+  state.providers = new Map();
+  state.threadTitles = { source: "Source" };
+  state.threadTitlesLookup = "settled";
+  state.archivedThreads = [];
   state.projection = {
     thread: {
       id: threadId,
@@ -68,84 +144,86 @@ function setup() {
   };
 }
 
-it.each([
-  ["merge", "Could not merge back"],
-  ["disconnect", "Could not disconnect agent session"],
-])("reports a rejected %s command and clears the busy state", async (action, title) => {
-  setup();
-  await using screen = await render(
-    <ToastProvider timeout={0}>
-      <ThreadRelationshipsPanel
-        environmentId={environmentId}
-        threadId={threadId}
-        showLineage
-        showSideChats
-      />
-    </ToastProvider>,
-  );
-
-  if (action === "merge") {
-    await screen.getByRole("button", { name: "Merge back to source conversation" }).click();
-  } else {
-    await screen.getByRole("button", { name: "More thread actions" }).click();
-    await page.getByRole("menuitem", { name: "Disconnect agent session" }).click();
-  }
-
-  await expect.element(page.getByText(title, { exact: true })).toBeVisible();
-  await expect
-    .element(
-      screen.getByRole("button", {
-        name: action === "merge" ? "Merge back to source conversation" : "More thread actions",
-      }),
-    )
-    .toBeEnabled();
-});
-
-it.each([
-  ["merge", "Could not merge back"],
-  ["disconnect", "Could not disconnect agent session"],
-])("clears the previous %s error after a successful retry", async (action, title) => {
-  setup();
-  await using screen = await render(
-    <ToastProvider timeout={0}>
-      <ThreadRelationshipsPanel
-        environmentId={environmentId}
-        threadId={threadId}
-        showLineage
-        showSideChats
-      />
-    </ToastProvider>,
-    { router: "/environment/fork" },
-  );
-
-  const runAction = async () => {
-    if (action === "merge") {
-      await screen.getByRole("button", { name: "Merge back to source conversation" }).click();
-    } else {
-      await screen.getByRole("button", { name: "More thread actions" }).click();
-      await page.getByRole("menuitem", { name: "Disconnect agent session" }).click();
-    }
-  };
-
-  await runAction();
-  await expect.element(page.getByText(title, { exact: true })).toBeVisible();
-  expect(screen.router?.state.location.pathname).toBe("/environment/fork");
-
-  state.commandSucceeds = true;
-  await runAction();
-
-  await expect.element(page.getByText(title, { exact: true })).not.toBeInTheDocument();
-  await vi.waitFor(() => {
-    expect(screen.router?.state.location.pathname).toBe(
-      action === "merge" ? "/source" : "/environment/fork",
+it.each([["merge", "Could not merge back"]])(
+  "clears the previous %s error after a successful retry",
+  async (action, title) => {
+    setup();
+    await using screen = await render(
+      <ToastProvider timeout={0}>
+        <ThreadRelationshipsPanel
+          environmentId={environmentId}
+          threadId={threadId}
+          showLineage
+          showSideChats
+        />
+      </ToastProvider>,
+      { router: "/environment/fork" },
     );
-  });
-  if (action === "disconnect") {
-    await expect.element(screen.getByRole("button", { name: "More thread actions" })).toBeEnabled();
-  }
+
+    const runAction = async () => {
+      if (action === "merge") {
+        await screen.getByRole("button", { name: "Merge back to source conversation" }).click();
+      } else {
+        await screen.getByRole("button", { name: "More thread actions" }).click();
+        await page.getByRole("menuitem", { name: "Disconnect agent session" }).click();
+      }
+    };
+
+    await runAction();
+    await expect.element(page.getByText(title, { exact: true })).toBeVisible();
+    expect(screen.router?.state.location.pathname).toBe("/environment/fork");
+
+    state.commandSucceeds = true;
+    await runAction();
+
+    await expect.element(page.getByText(title, { exact: true })).not.toBeInTheDocument();
+    await vi.waitFor(() => {
+      expect(screen.router?.state.location.pathname).toBe(
+        action === "merge" ? "/source" : "/environment/fork",
+      );
+    });
+    if (action === "disconnect") {
+      await expect
+        .element(screen.getByRole("button", { name: "More thread actions" }))
+        .toBeEnabled();
+    }
+  },
+);
+
+it("waits for the title lookup before showing a transfer whose thread has no shell", async () => {
+  setup();
+  const deletedSideChat = "deleted-side-chat";
+  state.projection = {
+    ...(state.projection as object),
+    contextTransfers: [
+      {
+        sourceThreadId: threadId,
+        targetThreadId: ThreadId.make(deletedSideChat),
+        status: "completed",
+      },
+    ],
+  };
+  const panel = (
+    <ThreadRelationshipsPanel
+      environmentId={environmentId}
+      threadId={threadId}
+      showLineage
+      showSideChats
+    />
+  );
+
+  state.threadTitlesLookup = "pending";
+  const pending = await render(panel);
+  await expect.element(pending.getByText("source", { exact: true })).toBeVisible();
+  expect(pending.container.textContent).not.toContain(deletedSideChat);
+  await pending[Symbol.asyncDispose]();
+
+  state.threadTitlesLookup = "failed";
+  await using failed = await render(panel);
+  await expect.element(failed.getByText(deletedSideChat, { exact: true })).toBeVisible();
 });
 
-it("opens an idle child from Lineage when its shell has not been loaded", async () => {
+it("opens an idle child beside the thread, and in its place with the modifier", async () => {
   setup();
   const projection = makeThreadProjectionFixture();
   const childId = ThreadId.make("omitted-child");
@@ -187,61 +265,57 @@ it("opens an idle child from Lineage when its shell has not been loaded", async 
   await screen.getByRole("button", { name: /Previous agents/ }).click();
   const child = screen.getByRole("button", { name: /Idle child/ });
   await expect.element(child).toBeEnabled();
+  const panelRef = scopeThreadRef(environmentId, projection.thread.id);
+  const panel = () =>
+    selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, panelRef);
   await child.click();
+  expect(panel()).toMatchObject({
+    isOpen: true,
+    activeSurfaceId: "thread:omitted-child",
+    surfaces: [{ kind: "thread", threadId: childId }],
+  });
+  expect(screen.router?.state.location.pathname).toBe("/");
+  // Idle children can be omitted from the shell; the route loads the child's own detail.
+  await child.click({ modifiers: [isMacPlatform(navigator.platform) ? "Meta" : "Control"] });
   await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/omitted-child"));
+  expect(panel().surfaces).toHaveLength(1);
 });
 
-it("shows a lineage thread's full title in its tooltip", async () => {
+it("lays a right-to-left parent thread title out right to left", async () => {
   setup();
-  const longTitle = "Compare the lineage tooltip against a title that the row truncates";
-  const sourceThread = {
-    ...(state.projection as { thread: Record<string, unknown> }).thread,
-    id: "source",
-    title: longTitle,
-    lineage: { parentThreadId: null, relationshipToParent: null },
-  };
-  state.relatedShells = [sourceThread];
-  await using _screen = await render(
+  const parentTitle = "مراجعة صفحة الإعدادات قبل إطلاق النسخة الجديدة";
+  state.threadTitles = { source: parentTitle };
+  await using screen = await render(
     <ThreadRelationshipsPanel
       environmentId={environmentId}
       threadId={threadId}
       showLineage
-      showSideChats={false}
-    />,
-  );
-
-  await userEvent.hover(page.getByText(longTitle, { exact: true }));
-  await vi.waitFor(() =>
-    expect(document.querySelector('[data-slot="tooltip-popup"]')?.textContent).toContain(longTitle),
-  );
-});
-
-it("shows a side chat's full title in its tooltip", async () => {
-  setup();
-  const longTitle = "Side chat question with a title that the side chat row truncates";
-  state.relatedShells = [
-    {
-      id: "side",
-      title: longTitle,
-      lineage: {
-        parentThreadId: threadId,
-        relationshipToParent: "fork",
-        rootThreadId: threadId,
-        sideChat: true,
-      },
-    },
-  ];
-  await using _screen = await render(
-    <ThreadRelationshipsPanel
-      environmentId={environmentId}
-      threadId={threadId}
-      showLineage={false}
       showSideChats
     />,
   );
+  const title = screen.getByText(parentTitle, { exact: true });
+  await expect.element(title).toBeVisible();
+  expect(title.element().getAttribute("dir")).toBe("rtl");
+});
 
-  await userEvent.hover(page.getByText(longTitle, { exact: true }));
-  await vi.waitFor(() =>
-    expect(document.querySelector('[data-slot="tooltip-popup"]')?.textContent).toContain(longTitle),
+it("lays a right-to-left title out right to left in the Lineage row tooltip", async () => {
+  setup();
+  const parentTitle = "مراجعة صفحة الإعدادات قبل إطلاق النسخة الجديدة (v2)";
+  state.threadTitles = { source: parentTitle };
+  await using screen = await render(
+    <ThreadRelationshipsPanel
+      environmentId={environmentId}
+      threadId={threadId}
+      showLineage
+      showSideChats
+    />,
   );
+  await screen.getByText(parentTitle, { exact: true }).hover();
+  const tooltipTitle = page.getByText(parentTitle, { exact: true }).last();
+  await vi.waitFor(() => {
+    expect(page.getByText(parentTitle, { exact: true }).all()).toHaveLength(2);
+  });
+  await expect.element(tooltipTitle).toBeVisible();
+  expect(tooltipTitle.element().closest("button")).toBeNull();
+  expect(tooltipTitle.element().getAttribute("dir")).toBe("rtl");
 });

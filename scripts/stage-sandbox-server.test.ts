@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - checks the staging directory's identity and mode on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- checks the staging directory's identity and mode on disk.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";

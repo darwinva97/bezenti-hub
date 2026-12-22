@@ -39,6 +39,8 @@ export const INSTALLATION_RPC_METHODS = [
   WS_METHODS.serverRunStorageCleanup,
   WS_METHODS.serverGetStorageCleanupReport,
   WS_METHODS.serverGetDatabaseStorage,
+  // Compacts the Installation's database and restarts the server.
+  WS_METHODS.serverReclaimDatabaseSpace,
   WS_METHODS.serverGetTraceDiagnostics,
   WS_METHODS.serverGetHealth,
   WS_METHODS.serverGetProcessDiagnostics,
@@ -48,6 +50,10 @@ export const INSTALLATION_RPC_METHODS = [
   WS_METHODS.serverRetryResourceTelemetry,
   WS_METHODS.subscribeResourceTelemetry,
   WS_METHODS.serverCheckOtlpEndpoint,
+  // A settings secret's source, read with the Installation's providers.
+  WS_METHODS.serverCheckSecretSource,
+  // Spends the Installation's stored text-generation key.
+  WS_METHODS.serverListTextGeneratorModels,
   WS_METHODS.serverPrepareTriage,
   WS_METHODS.serverGetUsageSummary,
   WS_METHODS.serverRefreshUsageRates,
@@ -57,6 +63,7 @@ export const INSTALLATION_RPC_METHODS = [
   WS_METHODS.providerAuthComplete,
   WS_METHODS.providerAuthRespond,
   WS_METHODS.providerAuthCancel,
+  WS_METHODS.providerAuthRemoveMethod,
   WS_METHODS.providerAuthLogout,
   WS_METHODS.providerAuthSubscribe,
   WS_METHODS.chatGptReconnectProfile,
@@ -104,6 +111,24 @@ export const INSTALLATION_RPC_METHODS = [
   WS_METHODS.secretProvidersScopesPut,
   WS_METHODS.secretProvidersScopesDelete,
   WS_METHODS.secretProvidersScopesAllow,
+  // An issue tracker's credential is the Hub's, as its source-control sign-in; every Project bound
+  // to it reads and writes issues with it.
+  WS_METHODS.issueTrackersConnect,
+  // Workflows (upstream v0.1.11+): definitions are files in the Hub's own home and runs reach across
+  // Spaces and Users, so the whole feature is the Owner's until it is kept to a Space.
+  WS_METHODS.workflowsSubscribe,
+  WS_METHODS.workflowsCounts,
+  WS_METHODS.workflowsGet,
+  WS_METHODS.workflowsAbout,
+  WS_METHODS.workflowsAnswer,
+  WS_METHODS.workflowsResume,
+  WS_METHODS.workflowsCancel,
+  WS_METHODS.workflowsGetDefinition,
+  WS_METHODS.workflowsSaveDefinition,
+  WS_METHODS.workflowsDeleteDefinition,
+  // Approving a Project's worktree layout commands lets them run on the Hub machine for everyone
+  // who makes a worktree there.
+  WS_METHODS.workspaceApproveLayoutCommands,
 ] as const;
 export type InstallationRpcMethod = (typeof INSTALLATION_RPC_METHODS)[number];
 

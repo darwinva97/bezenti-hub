@@ -17,11 +17,12 @@ import {
   KeyboardIcon,
   LockKeyholeIcon,
   MessageSquareTextIcon,
+  MicIcon,
   PaletteIcon,
   ServerIcon,
   Settings2Icon,
   ShieldCheckIcon,
-  SparklesIcon,
+  GaugeIcon,
   UserIcon,
   UserPlusIcon,
   UsersIcon,
@@ -35,8 +36,6 @@ import {
   type SpaceSettingsSubject,
 } from "@t3tools/client-runtime/settings/modal-visibility";
 import { lazy, type ComponentType, type LazyExoticComponent } from "react";
-
-import { isSecretsFeatureEnabled } from "../../env";
 
 /**
  * The four settings modals. Each one is about one object and declares its sections here, in
@@ -54,6 +53,8 @@ export type ProjectSectionId = "general" | "vaults" | "machine" | "defaults" | "
  */
 export interface SettingsVisibilityContext extends SettingsPrincipal {
   readonly space?: SpaceSettingsSubject | null;
+  /** Whether a machine's server turns secret providers on (its `secretProviders` feature flag). */
+  readonly secretProviders?: boolean;
 }
 
 export interface SettingsModalSection {
@@ -99,6 +100,9 @@ const AppearanceSection = lazySection(() =>
 );
 const KeybindingsSection = lazySection(() =>
   import("./KeybindingsSettings").then((module) => ({ default: module.KeybindingsSettingsPanel })),
+);
+const VoiceSection = lazySection(() =>
+  import("./VoiceSettingsPanel").then((module) => ({ default: module.VoiceSettingsPanel })),
 );
 const SnapShotSection = lazySection(() =>
   import("./SnapShotSettings").then((module) => ({ default: module.SnapShotSettings })),
@@ -263,6 +267,7 @@ export const SETTINGS_MODAL_SECTIONS: Readonly<
       hubWide: true,
       group: 1,
     },
+    { id: "voice", label: "Voice", icon: MicIcon, component: VoiceSection, group: 1 },
     {
       id: "snap-shot",
       label: "SnapShots",
@@ -286,7 +291,7 @@ export const SETTINGS_MODAL_SECTIONS: Readonly<
       group: 2,
     },
     reserved("grants-given", "Grants given", KeyRoundIcon, 2),
-    reserved("plan", "Plan & usage", SparklesIcon, 2),
+    reserved("plan", "Plan & usage", GaugeIcon, 2),
     { id: "about", label: "About", icon: InfoIcon, component: AboutSection, group: 3 },
   ],
   space: [
@@ -402,8 +407,8 @@ export const SETTINGS_MODAL_SECTIONS: Readonly<
       id: "secret-providers",
       label: "Secret providers",
       icon: LockKeyholeIcon,
-      // Behind `T3CODE_FEATURE_SECRETS`: reserved (never visible) while the flag is off.
-      component: isSecretsFeatureEnabled ? PlatformSecretProvidersSection : null,
+      // Shown only while a machine's server turns its `secretProviders` feature flag on.
+      component: PlatformSecretProvidersSection,
       group: 0,
     },
     {
@@ -464,7 +469,7 @@ export const SETTINGS_MODAL_SECTIONS: Readonly<
       component: PlatformKeycloakSection,
       group: 2,
     },
-    reserved("plans", "Plans", SparklesIcon, 2),
+    reserved("plans", "Plans", GaugeIcon, 2),
     reserved("terms", "Terms", ScrollTextIcon, 2),
     {
       id: "labs",
@@ -532,6 +537,8 @@ export function isSettingsSectionVisible(
   context: SettingsVisibilityContext,
 ): boolean {
   if (section.component === null) return false;
+  if (modal === "platform" && section.id === "secret-providers" && context.secretProviders !== true)
+    return false;
   return isSettingsSectionAllowed(modal, section.id, context, context.space ?? null);
 }
 
@@ -596,6 +603,7 @@ export const OLD_SETTINGS_PATHS: Readonly<Record<string, string>> = {
   "/settings/chat": "/settings/user/chat",
   "/settings/diffs": "/settings/user/diffs",
   "/settings/keybindings": "/settings/user/keybindings",
+  "/settings/voice": "/settings/user/voice",
   "/settings/snap-shot": "/settings/user/snap-shot",
   "/settings/about": "/settings/user/about",
   "/settings/open-source-licenses": "/settings/user/about/licenses",
@@ -606,6 +614,7 @@ export const OLD_SETTINGS_PATHS: Readonly<Record<string, string>> = {
   "/settings/threads": "/settings/platform/hub-defaults/threads",
   "/settings/browser": "/settings/platform/hub-defaults/browser",
   "/settings/worktrees": "/settings/platform/hub-defaults/worktrees",
+  "/settings/tools": "/settings/platform/hub-defaults/tools",
   "/settings/labs": "/settings/platform/labs",
   // Names older than the modals.
   "/settings/integrations": "/settings/platform/hub-defaults/browser",

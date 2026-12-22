@@ -3,7 +3,7 @@
  * counted once (failover, cut-off streams), tokens read in every shape, nothing stored but counts,
  * and who may read what: the Owner everything, an Admin their Organization, a Member only theirs.
  */
-// @effect-diagnostics nodeBuiltinImport:off globalFetchInEffect:off globalTimers:off globalTimersInEffect:off - a client on the real port, aborting a stream.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch-in-effect -- a client on the real port, aborting a stream.
 import * as NodeFS from "node:fs";
 
 import { assert, it } from "@effect/vitest";

@@ -255,7 +255,8 @@ export const make = Effect.gen(function* () {
       SELECT value_id AS "valueId", name FROM thread_secret_values
       WHERE thread_id = ${root} OR thread_id IN (
         SELECT thread_id FROM orchestration_v2_projection_threads
-        WHERE json_extract(payload_json, '$.lineage.rootThreadId') = ${root}
+        WHERE CASE WHEN json_valid(payload_json)
+          THEN json_extract(payload_json, '$.lineage.rootThreadId') END = ${root}
       )
       ORDER BY remembered_at DESC
     `;

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- local git repositories stand in for GitHub and a machine.
+// oxlint-disable effecttsgo/node-builtin-import -- local git repositories stand in for GitHub and a machine.
 /**
  * Makita ticket 10's seams: GitHub's git side as local bare repositories (`MakitaGitRemote`), a
  * machine with its own checkout and worktrees uploading to a local Hub repository

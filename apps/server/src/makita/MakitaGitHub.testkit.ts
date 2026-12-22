@@ -1,4 +1,3 @@
-// @effect-diagnostics globalJsonInEffect:off - the fake answers JSON as GitHub does.
 /**
  * A fake GitHub for Makita's tests (Makita ticket 01; ticket 04 adds the feeds, ETags and 304s):
  * an `HttpClient` that answers `GET /user`, `GET /users/{login}` and a repository's labels, knows

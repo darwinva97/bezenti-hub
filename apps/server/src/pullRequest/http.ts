@@ -23,7 +23,7 @@ export const layer = HttpApiBuilder.group(
     return handlers.handle(
       "diff",
       Effect.fn("environment.pullRequests.diff")(function* (args) {
-        yield* annotateEnvironmentRequest(args.endpoint.name);
+        yield* annotateEnvironmentRequest(args.endpoint.identifier);
         yield* requireEnvironmentScope(AuthOrchestrationReadScope);
         const principal = yield* EnvironmentAuthenticatedPrincipal;
         const visibility = yield* spaceVisibility.ofSession(principal);
@@ -34,8 +34,10 @@ export const layer = HttpApiBuilder.group(
           args.payload,
           principal,
         ).pipe(
-          Effect.catch(() =>
-            Effect.fail(new PullRequestUnavailableError({ reason: "provider-unsupported" })),
+          Effect.provideService(SpaceVisibility.SpaceVisibility, spaceVisibility),
+          Effect.mapError(
+            // oxlint-disable-next-line t3code/require-error-cause -- a hidden Project must read like a missing one
+            () => new PullRequestUnavailableError({ reason: "provider-unsupported" }),
           ),
         );
         return yield* pullRequests

@@ -332,7 +332,7 @@ function VaultsPage({
       <SettingsSection id="vaults" title="Vault">
         <SettingsRow
           title="Secrets for your agents"
-          description="A group is a named set of Variables and Secrets for your agents. The Default group goes to every Thread of its Space; you can add named groups per Space or Project. A Variable is configuration: everyone who can see it reads its value, except Guests. A Secret is never shown again once saved, not even to the Owner. It can only be replaced or deleted."
+          description="Groups of Variables and Secrets for agents; a Space's Default group goes to its Threads. Variables show to all but Guests. A saved Secret never shows again, even to the Owner: replace or delete it."
           status={
             error === null ? null : (
               <span className="text-destructive" role="alert">

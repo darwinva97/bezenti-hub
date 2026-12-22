@@ -9,6 +9,8 @@ import {
   AI_GATEWAY_CONTRACT_VERSION,
   AI_GATEWAY_FIELD,
   AiGatewaySessionError,
+  CHECKPOINT_COPY_CONTRACT_VERSION,
+  CHECKPOINT_RANGE_CONTRACT_VERSION,
   CheckpointRef,
   type ChatAttachment,
   ENVIRONMENT_EXECUTOR_CONTRACT_VERSION,
@@ -25,7 +27,6 @@ import {
   type EnvironmentId,
   type EnvironmentOrchestrationCapabilities,
   type EnvironmentProviderSummary,
-  type OrchestrationV2CheckpointSkipped,
   type PreviewEvent,
   type ProjectId,
   type ProviderDriverKind,
@@ -92,6 +93,8 @@ import {
 import * as ProjectCheckouts from "./ProjectCheckouts.ts";
 import * as ScratchWorkspace from "./ScratchWorkspace.ts";
 import {
+  type CheckpointCaptureAnswer,
+  checkpointCaptureOf,
   ProviderEventJson,
   REMOTE_OPERATIONS,
   REMOTE_STREAM_ITEMS,
@@ -128,8 +131,8 @@ const STREAM_BACKLOG: Partial<Record<RemoteStreamOperation, number>> = {
 };
 
 type SessionQueue = Queue.Queue<
-  ProviderAdapter.ProviderAdapterV2Event,
-  ProviderAdapter.ProviderAdapterV2Error | Cause.Done
+  ProviderAdapter.ProviderAdapterEvent,
+  ProviderAdapter.ProviderAdapterError | Cause.Done
 >;
 
 interface AttachmentGrant {
@@ -579,7 +582,7 @@ const make = Effect.gen(function* () {
     return { _tag: "ok", value: value.value };
   });
 
-  const isAdapterError = Schema.is(ProviderAdapter.ProviderAdapterV2Error);
+  const isAdapterError = Schema.is(ProviderAdapter.ProviderAdapterError);
 
   const callProvider = <A>(
     link: Link,
@@ -587,7 +590,7 @@ const make = Effect.gen(function* () {
     operation: RemoteOperation,
     input: unknown,
     options?: { readonly whileHubRuns?: boolean },
-  ): Effect.Effect<A, ProviderAdapter.ProviderAdapterV2Error> =>
+  ): Effect.Effect<A, ProviderAdapter.ProviderAdapterError> =>
     invoke(link, operation, input, options).pipe(
       Effect.flatMap((outcome) => {
         switch (outcome._tag) {
@@ -821,13 +824,13 @@ const make = Effect.gen(function* () {
     link: Link,
     driver: ProviderDriverKind,
     instanceId: ProviderInstanceId,
-    providerSessionId: ProviderAdapter.ProviderAdapterV2SessionRuntime["providerSessionId"],
+    providerSessionId: ProviderAdapter.ProviderAdapterSessionRuntime["providerSessionId"],
     opened: {
-      readonly providerSession: ProviderAdapter.ProviderAdapterV2SessionRuntime["providerSession"];
+      readonly providerSession: ProviderAdapter.ProviderAdapterSessionRuntime["providerSession"];
       readonly features: WireSessionFeatures;
     },
     sink: SessionSink,
-  ): ProviderAdapter.ProviderAdapterV2SessionRuntime => {
+  ): ProviderAdapter.ProviderAdapterSessionRuntime => {
     const onSession = <A>(operation: RemoteOperation, input: object) =>
       callProvider<A>(link, driver, operation, { providerSessionId, input: definedOnly(input) });
     const { features } = opened;
@@ -889,14 +892,14 @@ const make = Effect.gen(function* () {
           }
         : {}),
       ...(features.backgroundTasksEndWithProcess ? { backgroundTasksEndWithProcess: true } : {}),
-    } satisfies ProviderAdapter.ProviderAdapterV2SessionRuntime;
+    } satisfies ProviderAdapter.ProviderAdapterSessionRuntime;
   };
 
   const makeAdapter = (
     link: Link,
     instanceId: ProviderInstanceId,
     driver: ProviderDriverKind,
-  ): ProviderAdapter.ProviderAdapterV2["Service"] => ({
+  ): ProviderAdapter.ProviderAdapter["Service"] => ({
     instanceId,
     driver,
     getCapabilities: () =>
@@ -958,8 +961,8 @@ const make = Effect.gen(function* () {
         threadId: input.threadId,
         driver,
         queue: yield* Queue.unbounded<
-          ProviderAdapter.ProviderAdapterV2Event,
-          ProviderAdapter.ProviderAdapterV2Error | Cause.Done
+          ProviderAdapter.ProviderAdapterEvent,
+          ProviderAdapter.ProviderAdapterError | Cause.Done
         >(),
         lastSeq: 0,
         stalled: false,
@@ -977,7 +980,7 @@ const make = Effect.gen(function* () {
         Effect.andThen(Queue.end(sink.queue)),
       );
       const opened = yield* callProvider<{
-        readonly providerSession: ProviderAdapter.ProviderAdapterV2SessionRuntime["providerSession"];
+        readonly providerSession: ProviderAdapter.ProviderAdapterSessionRuntime["providerSession"];
         readonly features: WireSessionFeatures;
       }>(
         link,
@@ -1167,19 +1170,60 @@ const make = Effect.gen(function* () {
       checkout: (projectId) => pathsOf(link).checkout(projectId),
       resolve: (input) => pathsOf(link).resolve(input),
     };
+    // Preparing only makes the next capture cheaper, so a machine that cannot is no failure.
+    const prepareCheckpoint = (cwd: string) =>
+      link.contractVersion < CHECKPOINT_COPY_CONTRACT_VERSION
+        ? Effect.void
+        : callCheckpoint<void>(link, "checkpoint.prepare", { cwd }).pipe(Effect.ignore);
     const checkpoints = CheckpointStore.CheckpointStore.of({
+      // The folder is the machine's, which no Hub Project has as its root.
+      prepareProjectCheckpoint: Effect.fn("RemoteEnvironments.checkpoints.prepareProject")(
+        prepareCheckpoint,
+      ),
+      prepareCheckpoint: Effect.fn("RemoteEnvironments.checkpoints.prepare")(prepareCheckpoint),
       isGitRepository: Effect.fn("RemoteEnvironments.checkpoints.isGitRepository")((cwd) =>
         callCheckpoint<boolean>(link, "checkpoint.isGitRepository", { cwd }),
       ),
+      // A machine before contract 19 ignores `withRange` and answers the bare skipped files.
       captureCheckpoint: Effect.fn("RemoteEnvironments.checkpoints.capture")((input) =>
-        callCheckpoint<OrchestrationV2CheckpointSkipped | undefined>(
+        callCheckpoint<CheckpointCaptureAnswer>(
           link,
           "checkpoint.capture",
-          definedOnly(input),
-        ),
+          definedOnly({ ...input, withRange: true }),
+        ).pipe(Effect.map(checkpointCaptureOf)),
+      ),
+      // An older machine has no such call: its HEAD is never taken as clean, so it is captured.
+      resolveCleanHead: Effect.fn("RemoteEnvironments.checkpoints.resolveCleanHead")((cwd) =>
+        link.contractVersion < CHECKPOINT_RANGE_CONTRACT_VERSION
+          ? Effect.succeed(null)
+          : callCheckpoint<string | null>(link, "checkpoint.resolveCleanHead", { cwd }),
+      ),
+      captureHeadCheckpoint: Effect.fn("RemoteEnvironments.checkpoints.captureHeadCheckpoint")(
+        (input) =>
+          link.contractVersion < CHECKPOINT_RANGE_CONTRACT_VERSION
+            ? Effect.fail(
+                new VcsUnsupportedOperationError({
+                  operation: "RemoteEnvironments.checkpoints.captureHeadCheckpoint",
+                  kind: "git",
+                  detail: "This machine is too old to snapshot a clean folder from its HEAD.",
+                }),
+              )
+            : callCheckpoint<void>(link, "checkpoint.captureHeadCheckpoint", definedOnly(input)),
       ),
       hasCheckpointRef: Effect.fn("RemoteEnvironments.checkpoints.hasRef")((input) =>
         callCheckpoint<boolean>(link, "checkpoint.hasRef", definedOnly(input)),
+      ),
+      // False copies nothing, and the caller captures instead.
+      copyCheckpointRef: Effect.fn("RemoteEnvironments.checkpoints.copyRef")((input) =>
+        link.contractVersion < CHECKPOINT_COPY_CONTRACT_VERSION
+          ? Effect.succeed(false)
+          : callCheckpoint<boolean>(link, "checkpoint.copyRef", definedOnly(input)),
+      ),
+      copyCheckpointRefIfUnchanged: Effect.fn("RemoteEnvironments.checkpoints.copyRefIfUnchanged")(
+        (input) =>
+          link.contractVersion < CHECKPOINT_COPY_CONTRACT_VERSION
+            ? Effect.succeed(false)
+            : callCheckpoint<boolean>(link, "checkpoint.copyRefIfUnchanged", definedOnly(input)),
       ),
       restoreCheckpoint: Effect.fn("RemoteEnvironments.checkpoints.restore")((input) =>
         callCheckpoint<boolean>(link, "checkpoint.restore", definedOnly(input)),
@@ -1332,7 +1376,7 @@ const make = Effect.gen(function* () {
           });
         }
         const modes = providerOf(input.modelSelection.instanceId)?.capabilities.runtimeModes ?? [];
-        return ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        return ProviderAdapter.ProviderAdapterRuntimePolicy.make({
           runtimeMode:
             modes.length === 0 || modes.includes(input.thread.runtimeMode)
               ? input.thread.runtimeMode
@@ -1531,14 +1575,13 @@ const make = Effect.gen(function* () {
     yield* sessionTurnsEnded(link, decoded.value.providerSessionId, sink);
     ack(link, decoded.value.providerSessionId, decoded.value.seq);
     if (decoded.value.error === undefined) return yield* Queue.end(sink.queue);
-    const error = yield* decodeJson(
-      ProviderAdapter.ProviderAdapterV2Error,
-      decoded.value.error,
-    ).pipe(Effect.option);
+    const error = yield* decodeJson(ProviderAdapter.ProviderAdapterError, decoded.value.error).pipe(
+      Effect.option,
+    );
     yield* Queue.fail(
       sink.queue,
       Option.getOrElse(
-        error as Option.Option<ProviderAdapter.ProviderAdapterV2Error>,
+        error as Option.Option<ProviderAdapter.ProviderAdapterError>,
         () =>
           new ProviderAdapter.ProviderAdapterEventStreamError({
             driver: sink.driver,
@@ -1610,7 +1653,7 @@ const make = Effect.gen(function* () {
       new ProviderAdapter.ProviderAdapterEventStreamError({
         driver: sink.driver,
         providerSessionId:
-          providerSessionId as ProviderAdapter.ProviderAdapterV2SessionRuntime["providerSessionId"],
+          providerSessionId as ProviderAdapter.ProviderAdapterSessionRuntime["providerSessionId"],
         cause: new EnvironmentSessionLostError({
           environmentId: link.environmentId,
           environmentName: yield* nameOf(link.environmentId),

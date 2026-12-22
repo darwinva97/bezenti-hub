@@ -1,4 +1,3 @@
-// @effect-diagnostics globalJsonInEffect:off - reads the audit's JSON detail.
 /**
  * Access-keys ticket 06: renew, extend and change an access key (caps, models, accounts, label)
  * with the same key, from the next request; on a real port over the fake CLIProxyAPI.

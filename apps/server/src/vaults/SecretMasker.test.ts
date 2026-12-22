@@ -28,6 +28,7 @@ import {
   type TerminalOutputState,
 } from "@t3tools/shared/terminalOutput";
 import type * as Cause from "effect/Cause";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -191,11 +192,11 @@ const layerTest = Layer.mergeAll(
   layerEventSink,
   layerStores,
   layerDatabase,
-  IdAllocator.layer,
+  IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layer)),
   CommandOutputHub.layer.pipe(
     Layer.provide(Layer.mergeAll(layerEventSink, layerStores, layerMasker)),
   ),
-);
+).pipe(Layer.provideMerge(NodeCrypto.layer));
 
 const modelSelection = {
   instanceId: ProviderInstanceId.make("codex"),
@@ -502,7 +503,7 @@ describe("SecretMasker: the doors that are not events", () => {
               ),
             ),
             IdAllocator.layer,
-          ),
+          ).pipe(Layer.provideMerge(NodeCrypto.layer)),
         ),
       );
       assert.isTrue(Exit.isFailure(write));

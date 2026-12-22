@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the tests read and write files on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- the tests read and write files on disk.
 import * as NodeFS from "node:fs";
 
 import { assert, describe, it } from "@effect/vitest";
@@ -19,6 +19,7 @@ import type {
   ProviderTextGeneration,
   ThreadHandoffGenerationInput,
 } from "@t3tools/provider-core/server/textGeneration";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -37,7 +38,7 @@ import { lendVaultGroup } from "../grants/Grants.testkit.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import { projectTurnItemForWire } from "../orchestration-v2/WireProjection.ts";
-import { ClaudeProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
@@ -76,6 +77,7 @@ const recordingTextGeneration = (
     generateBranchName: unused,
     generateThreadTitle: unused,
     generateReviewGuide: unused,
+    generateTranscriptionPostProcessing: unused,
     generateThreadHandoff: (input) =>
       Effect.suspend(() => {
         asked.push(input);
@@ -94,13 +96,13 @@ const recordingTextGeneration = (
 
 /** A provider that opens sessions and records each turn it is given, without running it. */
 const recordingAdapters =
-  (turns: Queue.Queue<ProviderAdapter.ProviderAdapterV2TurnInput>) =>
+  (turns: Queue.Queue<ProviderAdapter.ProviderAdapterTurnInput>) =>
   (instanceId: ProviderInstanceId) =>
     ProviderAdapterRegistry.layerFromAdapters([
       {
         instanceId,
         driver: CLAUDE,
-        getCapabilities: () => Effect.succeed(ClaudeProviderCapabilitiesV2),
+        getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
         planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
         openSession: (open) =>
           Effect.succeed({
@@ -114,7 +116,7 @@ const recordingAdapters =
               status: "ready",
               cwd: open.runtimePolicy.cwd ?? "/desktop",
               model: null,
-              capabilities: ClaudeProviderCapabilitiesV2,
+              capabilities: ClaudeProviderCapabilities,
               createdAt: EPOCH,
               updatedAt: EPOCH,
               lastError: null,
@@ -148,7 +150,7 @@ const firstTurnAfterMove = Effect.fn(function* (
   hub: Hub,
   desktop: TestEnvironment,
   threadId: ThreadId,
-  turns: Queue.Queue<ProviderAdapter.ProviderAdapterV2TurnInput>,
+  turns: Queue.Queue<ProviderAdapter.ProviderAdapterTurnInput>,
 ) {
   const asked = desktop.requests.length;
   yield* hub.service(Orchestrator.OrchestratorV2).dispatch({
@@ -184,7 +186,7 @@ describe("Hub con Environments: the agent's memory after a move", () => {
       Effect.gen(function* () {
         const laptopAsked: Array<ThreadHandoffGenerationInput> = [];
         const hubAsked: Array<ThreadHandoffGenerationInput> = [];
-        const turns = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2TurnInput>();
+        const turns = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterTurnInput>();
         const { hub, desktop, threadId, owner } = yield* turnOnLaptop({
           desktop: true,
           laptopTextGeneration: recordingTextGeneration(laptopAsked, {
@@ -453,7 +455,7 @@ describe("Hub con Environments: the agent's memory after a move", () => {
     Effect.gen(function* () {
       const laptopAsked: Array<ThreadHandoffGenerationInput> = [];
       const hubAsked: Array<ThreadHandoffGenerationInput> = [];
-      const turns = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2TurnInput>();
+      const turns = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterTurnInput>();
       const { hub, desktop, threadId, owner } = yield* turnOnLaptop({
         desktop: true,
         laptopTextGeneration: recordingTextGeneration(laptopAsked, {
@@ -745,12 +747,14 @@ describe("Hub con Environments: what a handoff may carry", () => {
 
   it.live("a summary that takes too long is cancelled on the source and assembled instead", () =>
     Effect.gen(function* () {
-      const previous = process.env.T3CODE_MOVE_HANDOFF_TIMEOUT_MS;
-      process.env.T3CODE_MOVE_HANDOFF_TIMEOUT_MS = "1500";
+      // The default HostProcess environment is the live process env the move service reads.
+      const hostEnv = yield* HostProcess.Environment;
+      const previous = hostEnv.T3CODE_MOVE_HANDOFF_TIMEOUT_MS;
+      hostEnv.T3CODE_MOVE_HANDOFF_TIMEOUT_MS = "1500";
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {
-          if (previous === undefined) delete process.env.T3CODE_MOVE_HANDOFF_TIMEOUT_MS;
-          else process.env.T3CODE_MOVE_HANDOFF_TIMEOUT_MS = previous;
+          if (previous === undefined) delete hostEnv.T3CODE_MOVE_HANDOFF_TIMEOUT_MS;
+          else hostEnv.T3CODE_MOVE_HANDOFF_TIMEOUT_MS = previous;
         }),
       );
       const cancelled = yield* Deferred.make<void>();

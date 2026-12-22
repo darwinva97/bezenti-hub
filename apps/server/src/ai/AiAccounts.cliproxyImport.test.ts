@@ -4,7 +4,7 @@
  * allowed only to the Owner's Personal space), once per identity, by the Owner alone; turned on,
  * a request goes through the gateway under the account's prefix.
  */
-// @effect-diagnostics nodeBuiltinImport:off - the test reads the fake gateway's folder.
+// oxlint-disable effecttsgo/node-builtin-import -- the test reads the fake gateway's folder.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

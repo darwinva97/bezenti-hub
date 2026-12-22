@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- finds a dev Hub's checkout from its entry point.
+// oxlint-disable effecttsgo/node-builtin-import -- finds a dev Hub's checkout from its entry point.
 /**
  * Which Sandbox runtime a Hub runs, if any. `T3CODE_SANDBOX_RUNTIME` picks one (`podman`, or
  * `process` for development; `off` for none). Unset, a production Hub runs Podman when rootless
@@ -36,10 +36,11 @@ const optionalSetting = (name: string) =>
 
 /**
  * What a dev Hub mounts of its checkout, read-only, for its Sandboxes to run the server from
- * source: the server, the workspace packages and the installed modules; nothing else of it.
+ * source: the server, the workspace packages, the `scripts/lib` files the server imports and the
+ * installed modules; nothing else of it.
  */
 export const devCodeMounts = (checkout: string) =>
-  ["apps/server", "packages", "node_modules"]
+  ["apps/server", "packages", "scripts/lib", "node_modules"]
     .map((dir) => NodePath.join(checkout, dir))
     .filter((dir) => NodeFS.existsSync(dir));
 

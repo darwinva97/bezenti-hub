@@ -246,29 +246,27 @@ export function LendAiAccountDialog({
     try {
       if (byLink) {
         await makeLink(limits);
-        return;
+      } else if (target !== undefined) {
+        const grant = await giveGrant(
+          {
+            resource: { kind: "ai-account", aiAccountId: account.id },
+            spaceId: target.spaceId,
+            limits,
+          },
+          undefined,
+        );
+        setDone(
+          grant.state === "active"
+            ? `Lent to ${spaceLabel(target)}.`
+            : `Waiting for ${spaceLabel(target)} to accept it.`,
+        );
       }
-      if (target === undefined) return;
-      const grant = await giveGrant(
-        {
-          resource: { kind: "ai-account", aiAccountId: account.id },
-          spaceId: target.spaceId,
-          limits,
-        },
-        undefined,
-      );
-      setDone(
-        grant.state === "active"
-          ? `Lent to ${spaceLabel(target)}.`
-          : `Waiting for ${spaceLabel(target)} to accept it.`,
-      );
     } catch (cause) {
       setError(
         errorMessageOf(cause, byLink ? "The link was not made." : "The loan did not go through."),
       );
-    } finally {
-      setPending(false);
     }
+    setPending(false);
   };
 
   return (
@@ -406,14 +404,16 @@ export function ChangeCapsDialog({
     setError(null);
     try {
       const done = await setLimits({ environmentId, input: { grantId: grant.id, limits } });
-      if (done._tag !== "Success") throw squashAtomCommandFailure(done);
-      await onChanged();
-      onClose();
+      if (done._tag === "Success") {
+        await onChanged();
+        onClose();
+      } else {
+        setError(errorMessageOf(squashAtomCommandFailure(done), "The caps did not change."));
+      }
     } catch (cause) {
       setError(errorMessageOf(cause, "The caps did not change."));
-    } finally {
-      setPending(false);
     }
+    setPending(false);
   };
 
   return (

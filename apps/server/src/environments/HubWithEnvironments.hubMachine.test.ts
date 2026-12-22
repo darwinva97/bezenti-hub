@@ -3,9 +3,10 @@
  * never on the Hub machine unless `T3CODE_HUB_RUNS_AGENTS` (the testkit's `hubRunsAgents`); with
  * neither it is refused with why; a Thread left on the Hub machine needs an environment and moves.
  */
-// @effect-diagnostics nodeBuiltinImport:off -- checks the Hub's own copy of the Project on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- checks the Hub's own copy of the Project on disk.
 import * as NodeFSP from "node:fs/promises";
 
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, describe, it } from "@effect/vitest";
 import {
   CommandId,
@@ -37,8 +38,8 @@ import * as CommandActor from "../auth/CommandActor.ts";
 import * as ProjectCheckouts from "../environment/ProjectCheckouts.ts";
 import * as ThreadWorkspace from "../environment/ThreadWorkspace.ts";
 import * as EnvironmentExecutor from "../environment/EnvironmentExecutor.ts";
-import { ClaudeProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
-import { ClaudeOrchestratorReplayHarness } from "../orchestration-v2/Adapters/ClaudeAdapterV2.testkit.ts";
+import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
+import { ClaudeOrchestratorReplayHarness } from "../orchestration-v2/Adapters/ClaudeAdapter.testkit.ts";
 import * as EnvironmentReturnService from "../orchestration-v2/EnvironmentReturnService.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
@@ -47,12 +48,12 @@ import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterReg
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as TurnItemPositionStore from "../orchestration-v2/TurnItemPositionStore.ts";
-import { materializeFixtureInput } from "../orchestration-v2/testkit/fixtures/shared.ts";
+import { materializeFixtureInput } from "../../testkit/fixtures/shared.ts";
 import {
   findReplayFixture,
   readReplayFixtureTranscript,
-} from "../orchestration-v2/testkit/ProviderReplayFixtures.ts";
-import { materializeReplayTranscriptRuntimeInstructions } from "../orchestration-v2/testkit/ReplayRuntimeInstructions.ts";
+} from "../../testkit/ProviderReplayFixtures.ts";
+import { materializeReplayTranscriptRuntimeInstructions } from "../../testkit/ReplayRuntimeInstructions.ts";
 import * as SpaceDirectory from "../spaces/SpaceDirectory.ts";
 import * as EnvironmentRegistry from "./EnvironmentRegistry.ts";
 import { makeHub, seedProject, type Hub } from "./HubWithEnvironments.testkit.ts";
@@ -85,7 +86,7 @@ const loadFixture = Effect.fn(function* (name: string) {
     fixtureInput: fixture.buildInput(),
     driver: CLAUDE,
     modelSelection: variant.modelSelection,
-  }).pipe(Effect.provide(IdAllocator.layer));
+  }).pipe(Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom))));
   const adapters: Adapters = ClaudeOrchestratorReplayHarness.makeProviderAdapterRegistryLayer(
     transcript,
     { replayGate: makeProviderReplayGate([]) },
@@ -98,7 +99,7 @@ const idleAdapters: Adapters = ProviderAdapterRegistry.layerFromAdapters([
   {
     instanceId: CLAUDE_INSTANCE,
     driver: CLAUDE,
-    getCapabilities: () => Effect.succeed(ClaudeProviderCapabilitiesV2),
+    getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
     openSession: () => Effect.die("no turns run here"),
   },
@@ -462,9 +463,9 @@ describe("Hub con Environments: the Hub stops running agents", () => {
             EnvironmentReturnService.layer.pipe(
               Layer.provide(
                 Layer.mergeAll(
-                  IdAllocator.layer,
+                  IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
                   ThreadCommandExecutor.layer,
-                  ProjectionStore.layer,
+                  ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layer)),
                   TurnItemPositionStore.layer,
                 ),
               ),

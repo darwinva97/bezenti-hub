@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- a token id is a random UUID from node:crypto.
+// oxlint-disable effecttsgo/node-builtin-import -- a token id is a random UUID from node:crypto.
 /**
  * Workload identity tokens (ADR 0009): short-lived JWTs the Hub signs for a Thread's entry or for
  * its own sign-in to a provider. One audience each, taken from what the Owner saved, never from
@@ -167,6 +167,7 @@ export const make = Effect.gen(function* () {
   const issuerOrFail = Effect.fromOption(issuer.issuer).pipe(
     Effect.mapError(
       () =>
+        // oxlint-disable-next-line t3code/require-error-cause -- it only says the issuer is not set.
         new IdentityError({
           reason: "no-issuer",
           message:

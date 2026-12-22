@@ -16,7 +16,7 @@
 # 0. comprobar  decide si hay algo que desplegar (ver arriba); si no, verificar/imagen/desplegar se saltan.
 # 1. verificar  comprobación de tipos del servidor (falla solo con errores) y pruebas de lo que toca
 #               el despliegue: proxies de confianza, clave maestra, instalación por SSH.
-# 2. imagen     compila con bezenti/Dockerfile (Debian 12, Node 26.12.1) una sola vez y saca dos cosas
+# 2. imagen     compila con bezenti/Dockerfile (Debian 12, Node 26.14.0) una sola vez y saca dos cosas
 #               de la MISMA compilación:
 #                 - ghcr.io/darwinva97/bezenti-hub:v<versión>, :sha-<7> y :latest (el Hub del clúster),
 #                 - la CLI `t3` para Linux x64 como Release `v<versión>` de este repo, con SHA256SUMS,

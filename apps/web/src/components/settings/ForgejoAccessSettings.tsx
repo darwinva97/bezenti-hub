@@ -77,7 +77,9 @@ export function ForgejoAccessSettings({
       onSaved();
     }
   };
-  const { [normalizedHost]: _removedId, ...otherIds } = accessClientIds;
+  const otherIds = Object.fromEntries(
+    Object.entries(accessClientIds).filter(([savedHost]) => savedHost !== normalizedHost),
+  );
 
   return (
     <form
@@ -96,8 +98,7 @@ export function ForgejoAccessSettings({
       <fieldset disabled={saving} className="contents">
         <p className="max-w-2xl text-xs leading-relaxed text-muted-foreground">
           For a server behind Cloudflare Access, save a service token for its host. The server sends
-          it only to that host, with the token saved above; the fj and tea logins are not used
-          there.
+          it only to that host, with the token saved above; the fj and gt logins are not used there.
         </p>
         <div className="grid gap-3 sm:grid-cols-[12rem_1fr_1fr]">
           <div className="grid gap-1.5">

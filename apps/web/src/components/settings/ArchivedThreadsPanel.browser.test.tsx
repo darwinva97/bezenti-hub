@@ -32,8 +32,8 @@ vi.mock("../../lib/archivedThreadsState", () => ({
         environmentId,
         snapshot: {
           projects: [
-            { id: "project-a", title: "Acme site", spaceId: spaceA },
-            { id: "project-b", title: "Beta app", spaceId: spaceB },
+            { id: "project-a", title: "Acme site", workspaceRoot: "/work/acme", spaceId: spaceA },
+            { id: "project-b", title: "Beta app", workspaceRoot: "/work/beta", spaceId: spaceB },
           ],
           threads: [
             archivedThread("thread-a", "project-a", "Fix login"),

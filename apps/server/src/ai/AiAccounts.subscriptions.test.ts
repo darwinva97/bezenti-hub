@@ -3,7 +3,7 @@
  * to its session and state, never fetched; tokens sealed, kept newest across refreshes and
  * restarts, and never in the database, an answer, a log or a span.
  */
-// @effect-diagnostics nodeBuiltinImport:off - the test reads the store's files and the fake gateway's folder.
+// oxlint-disable effecttsgo/node-builtin-import -- the test reads the store's files and the fake gateway's folder.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

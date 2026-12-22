@@ -1,9 +1,15 @@
 import type { AnyRouter } from "@tanstack/react-router";
 
 import { DraftId, useComposerDraftStore } from "../composerDraftStore";
-import { createNewThreadHandler, resolveDefaultProjectRef } from "../hooks/useHandleNewThread";
+import {
+  createNewThreadHandler,
+  readLastUsedProjectKey,
+  resolveDefaultProjectRef,
+} from "../hooks/useHandleNewThread";
+import { appAtomRegistry } from "../rpc/atomRegistry";
 import { projectsInCurrentSpace } from "../state/currentSpace";
 import { readProjects, readThreadShell } from "../state/entities";
+import { defaultProjectFallbackReadyAtom } from "../state/projects";
 import {
   armNewThreadTab,
   disarmNewThreadTab,
@@ -24,12 +30,15 @@ export async function startNewThreadInNewTab(router: AnyRouter): Promise<boolean
       : drafts.getDraftSession(DraftId.make(routeTab.draftId))
     : null;
   armNewThreadTab(router);
+  const lastUsedProjectKey = readLastUsedProjectKey();
   const started = await startNewThreadFromContext({
     activeDraftThread,
     activeThread: activeThread ?? undefined,
     defaultProjectRef: resolveDefaultProjectRef(
       projectsInCurrentSpace(readProjects()),
       useUiStateStore.getState().projectOrder,
+      lastUsedProjectKey,
+      appAtomRegistry.get(defaultProjectFallbackReadyAtom(lastUsedProjectKey)),
     ),
     handleNewThread: createNewThreadHandler(router),
   });

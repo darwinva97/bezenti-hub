@@ -36,16 +36,21 @@ export function ThreadTimeline({
   detailLoading: boolean;
 }) {
   const visibleTurnItems = useTimelineVisibleTurnItems(threadDetailRef);
-  const serverEntries = useIncrementalTimelineEntries(activeThreadKey, {
-    ...entriesInput,
-    visibleTurnItems,
-  });
+  const remembered = peekRememberedThreadTimeline<ReadonlyArray<TimelineEntry>>(activeThreadKey);
+  const serverEntries = useIncrementalTimelineEntries(
+    activeThreadKey,
+    {
+      ...entriesInput,
+      visibleTurnItems,
+    },
+    remembered,
+  );
   const entries = draftEntries ?? serverEntries;
   const displayedEntries = resolveThreadSwitchTimeline({
     loading: entries.length === 0 && syncing,
     activeThreadKey,
     nextEntries: entries,
-    rememberedForActive: peekRememberedThreadTimeline<typeof entries>(activeThreadKey),
+    rememberedForActive: remembered,
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stores the committed ready timeline in the module-level cache used during thread switches
   useLayoutEffect(() => {
@@ -56,6 +61,11 @@ export function ThreadTimeline({
   }, [activeThreadKey, detailLoading, entries]);
   // The signed-in viewer's own timeline: they may apply a theme proposal to their browser.
   return (
-    <MessagesTimeline themeProposalActions {...timelineProps} timelineEntries={displayedEntries} />
+    <MessagesTimeline
+      themeProposalActions
+      {...timelineProps}
+      syncing={syncing}
+      timelineEntries={displayedEntries}
+    />
   );
 }

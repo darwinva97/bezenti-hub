@@ -1,17 +1,38 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { useAtomValue } from "@effect/atom-react";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import { Atom } from "effect/reactivity";
+import { useGT, useMessages } from "gt-react";
 import {
   formatHostedThreadLink,
   guessThreadLinkRef,
-  percentDecodedThreadLinkId,
+  threadLinkCandidates,
   type ThreadLink,
-  unknownThreadLinkLabel,
 } from "@t3tools/shared/threadLinks";
+import { unknownThreadLinkLabel } from "@t3tools/shared/threadLinksCopy";
 
 import { readHubLinkOrigin } from "../../hubLinks";
-import { useThreadRefs, useThreadShell } from "../../state/entities";
+import { useThreadRefs } from "../../state/entities";
+import { useEnvironmentIdentities } from "../../state/environments";
+import { orchestrationEnvironment } from "../../state/orchestration";
+import { useEnvironmentQuery } from "../../state/query";
+import { environmentThreadShells } from "../../state/threads";
 import { UnresolvedChip } from "../contextChipParts";
 import { ThreadContextChip } from "../ThreadContextChip";
+
+const NO_THREAD_SHELL = Atom.make<EnvironmentThreadShell | null>(null);
+const selectShellTitle = (shell: EnvironmentThreadShell | null) =>
+  shell === null ? null : shell.title;
+const selectShellProjectId = (shell: EnvironmentThreadShell | null) =>
+  shell === null ? null : shell.projectId;
+
+function useThreadLinkShellSummary(ref: ScopedThreadRef | null) {
+  const shellAtom =
+    ref === null ? NO_THREAD_SHELL : environmentThreadShells.quietThreadShellAtom(ref);
+  const title = useAtomValue(shellAtom, selectShellTitle);
+  const projectId = useAtomValue(shellAtom, selectShellProjectId);
+  return title === null ? null : { title, projectId };
+}
 
 /** `label` is the link's written text; an autolink has none. */
 export function MarkdownThreadLink(props: {
@@ -19,26 +40,52 @@ export function MarkdownThreadLink(props: {
   readonly link: ThreadLink;
   readonly label: string | null;
 }) {
-  const environmentId = props.link.environmentId ?? props.environmentId;
-  const decodedId = percentDecodedThreadLinkId(props.link.threadId);
-  const written = useThreadShell(scopeThreadRef(environmentId, props.link.threadId));
-  const decoded = useThreadShell(
-    written === null && decodedId !== null ? scopeThreadRef(environmentId, decodedId) : null,
+  const gt = useGT();
+  const messages = useMessages();
+  const candidates = threadLinkCandidates(props.link, props.environmentId);
+  const writtenRef = candidates[0]!;
+  const written = useThreadLinkShellSummary(writtenRef);
+  // A linked machine's threads are reachable only through its server, not from this client.
+  const reachable = useEnvironmentIdentities().some(
+    (environment) => environment.environmentId === writtenRef.environmentId,
   );
-  const local = written ?? decoded;
-  const guess = local === null && props.link.environmentId === null;
+  const lookup = useEnvironmentQuery(
+    written === null && reachable
+      ? orchestrationEnvironment.threadLinkMetadata({
+          environmentId: writtenRef.environmentId,
+          input: { threadIds: candidates.map((ref) => ref.threadId) },
+        })
+      : null,
+  );
+  const settled = lookup.isSuccess && !lookup.isPending;
+  const target =
+    written !== null
+      ? { ref: writtenRef, metadata: written }
+      : (candidates.flatMap((ref) => {
+          const metadata = lookup.data?.[ref.threadId];
+          return metadata ? [{ ref, metadata }] : [];
+        })[0] ?? null);
+  const missing = target === null && (settled || !reachable);
+  const guess = missing && props.link.environmentId === null;
   const refs = useThreadRefs(guess);
-  const remote = useThreadShell(guess ? guessThreadLinkRef(props.link, refs) : null);
-  const thread = local ?? remote;
-  if (thread === null) {
-    const unknown = unknownThreadLinkLabel(props.link, props.environmentId);
+  const remoteRef = guess
+    ? guessThreadLinkRef(
+        props.link,
+        refs.filter((ref) => ref.environmentId !== writtenRef.environmentId),
+      )
+    : null;
+  const remote = useThreadLinkShellSummary(remoteRef);
+  const resolved = target ?? (remoteRef && remote ? { ref: remoteRef, metadata: remote } : null);
+  if (missing && resolved === null) {
+    const unknown = unknownThreadLinkLabel(props.link, props.environmentId, messages);
     return <UnresolvedChip label={props.label ?? unknown} tooltip={unknown} />;
   }
-  const ref = { environmentId: thread.environmentId, threadId: thread.id };
-  const title = thread.title.trim() || props.label || "Untitled thread";
+  const ref = resolved?.ref ?? writtenRef;
+  const title = resolved?.metadata.title.trim() || props.label || gt`Thread`;
   return (
     <ThreadContextChip
       record={{ ...ref, title }}
+      projectId={resolved?.metadata.projectId ?? null}
       copyMarkdown={formatHostedThreadLink(ref, title, readHubLinkOrigin(ref.environmentId))}
     />
   );

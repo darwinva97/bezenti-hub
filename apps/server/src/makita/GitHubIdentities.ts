@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- random link codes and their SHA-256, small and synchronous.
+// oxlint-disable effecttsgo/node-builtin-import -- random link codes and their SHA-256, small and synchronous.
 /**
  * Linked GitHub accounts (Makita ticket 08): a User proves a GitHub account is theirs by posting,
  * from it, a one-time code bound to its numeric id, which Makita's intake reads. The only file

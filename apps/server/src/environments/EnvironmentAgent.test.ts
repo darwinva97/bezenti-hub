@@ -22,7 +22,7 @@ import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
 import * as EnvironmentExecutor from "../environment/EnvironmentExecutor.ts";
-import { ClaudeProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import * as JoinedWorkspaceRoots from "../workspace/JoinedWorkspaceRoots.ts";
 import * as EnvironmentAgent from "./EnvironmentAgent.ts";
 
@@ -153,7 +153,7 @@ const layerSessions = (
                           status: "ready",
                           cwd: "/repo",
                           model: null,
-                          capabilities: ClaudeProviderCapabilitiesV2,
+                          capabilities: ClaudeProviderCapabilities,
                           createdAt: DateTime.makeUnsafe(0),
                           updatedAt: DateTime.makeUnsafe(0),
                           lastError: null,

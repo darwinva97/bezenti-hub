@@ -5,7 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   activeSpaceMenu,
   activeSpacePick,
-  buildHomeListFilterMenu,
+  buildHomeListFilterMenuItems,
   spaceChoiceOf,
 } from "./home-list-filter-menu";
 
@@ -87,7 +87,7 @@ describe("the active Space in the thread list header", () => {
   });
 
   it("leaves the thread filter to Environment and Project", () => {
-    const menu = buildHomeListFilterMenu({
+    const items = buildHomeListFilterMenuItems({
       environments: [],
       projects: [{ key: "p", label: "Project P" }],
       selectedEnvironmentId: null,
@@ -95,6 +95,6 @@ describe("the active Space in the thread list header", () => {
       onEnvironmentChange: () => undefined,
       onProjectChange: () => undefined,
     });
-    expect(menu.items.map((item) => item.title)).toEqual(["Environment", "Project"]);
+    expect(items.map((item) => item.title)).toEqual(["Environment", "Project"]);
   });
 });

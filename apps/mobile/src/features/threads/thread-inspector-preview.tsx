@@ -1,21 +1,9 @@
-import {
-  NavigationContainer,
-  NavigationIndependentTree,
-  useIsFocused,
-  useNavigation,
-  type StaticScreenProps,
-} from "@react-navigation/native";
+import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { type ReactNode } from "react";
 import { View } from "react-native";
 
-import { IconButton } from "../../components/ui/IconButton";
-import { SheetHeader } from "../../components/ui/SheetHeader";
-import { InspectorCloseContext } from "../layout/inspector-bar-store";
-import { createV5StackNavigator } from "../../native/createV5StackNavigator";
-import { NativeStackScreenOptions } from "../../native/StackHeader";
-import { WorkspaceSlotOptionsContext } from "../../native/v5-workspace-context";
-import { useMobileNavigationTheme } from "../../lib/useMobileNavigationTheme";
+import { LocalPreviewScreen } from "../browser/LocalPreviewRouteScreen";
 import { DevicePreviewScreen } from "../devices/DevicePreviewRouteScreen";
 import {
   WorkspaceContentWidthContext,
@@ -25,56 +13,23 @@ import {
   ThreadInspectorNavigationContext,
   type ThreadInspectorTarget,
 } from "./thread-inspector-navigation";
+import type { ThreadInspectorPresentation } from "./thread-inspector-header";
+import { ThreadPreviewRoute } from "./thread-preview-route";
 
-export interface ThreadInspectorPresentation {
-  readonly onClose: () => void;
-  readonly onMaximize?: () => void;
-}
-
-export function ThreadInspectorHeader(
-  props: ThreadInspectorPresentation & { readonly title: string },
-) {
-  return (
-    <>
-      <NativeStackScreenOptions options={{ headerShown: true, headerTransparent: true }} />
-      <SheetHeader
-        title={props.title}
-        onClose={props.onClose}
-        accessibilityLabel="Close thread preview"
-        trailing={
-          props.onMaximize ? (
-            <IconButton
-              icon="arrow.up.left.and.arrow.down.right"
-              accessibilityLabel="Maximize thread"
-              onPress={props.onMaximize}
-            />
-          ) : undefined
-        }
-      />
-    </>
-  );
-}
-
-const PreviewStack = createV5StackNavigator<{
-  Thread: { readonly environmentId: string; readonly threadId: string };
-}>();
-
+/** A thread shown beside or over the workspace does not take the workspace's content width. */
 export function InspectorContentScope({ children }: { readonly children: ReactNode }) {
   return (
-    <WorkspaceSlotOptionsContext value={null}>
-      <InspectorCloseContext value={null}>
-        <WorkspaceContentWidthContext value={null}>
-          <WorkspaceSettledContentWidthContext value={null}>
-            {children}
-          </WorkspaceSettledContentWidthContext>
-        </WorkspaceContentWidthContext>
-      </InspectorCloseContext>
-    </WorkspaceSlotOptionsContext>
+    <WorkspaceContentWidthContext value={null}>
+      <WorkspaceSettledContentWidthContext value={null}>
+        {children}
+      </WorkspaceSettledContentWidthContext>
+    </WorkspaceContentWidthContext>
   );
 }
 
 export function ThreadInspectorPreview(props: {
   readonly target: ThreadInspectorTarget;
+  readonly onBack?: () => void;
   readonly onClose: () => void;
   readonly onOpen: (target: ThreadInspectorTarget) => void;
   readonly renderThread: (
@@ -85,7 +40,6 @@ export function ThreadInspectorPreview(props: {
 }) {
   const navigation = useNavigation();
   const focused = useIsFocused();
-  const theme = useMobileNavigationTheme();
   const { target } = props;
   const maximizeDevice = (deviceKey: string | null) => {
     props.onOpen({ ...target, deviceKey: deviceKey ?? undefined });
@@ -99,7 +53,21 @@ export function ThreadInspectorPreview(props: {
   return (
     <ThreadInspectorNavigationContext value={props.onOpen}>
       <InspectorContentScope>
-        {target.type === "device" ? (
+        {target.type === "localPreview" && target.url ? (
+          <LocalPreviewScreen
+            key={`${target.environmentId}:${target.url}`}
+            environmentId={EnvironmentId.make(target.environmentId)}
+            url={target.url}
+            onClose={props.onClose}
+            onMaximize={(url) => {
+              props.onOpen({ ...target, url });
+              navigation.navigate("ThreadLocalPreview", {
+                environmentId: target.environmentId,
+                url,
+              });
+            }}
+          />
+        ) : target.type === "device" ? (
           <DevicePreviewScreen
             key={`${target.environmentId}:${target.threadId}`}
             environmentId={EnvironmentId.make(target.environmentId)}
@@ -110,30 +78,21 @@ export function ThreadInspectorPreview(props: {
           />
         ) : (
           <View className="flex-1 bg-screen">
-            <NavigationIndependentTree>
-              <NavigationContainer theme={theme} onUnhandledAction={navigation.dispatch}>
-                <PreviewStack.Navigator
-                  key={`${target.environmentId}:${target.threadId}`}
-                  screenOptions={{ headerBackVisible: false }}
-                >
-                  <PreviewStack.Screen name="Thread" initialParams={target}>
-                    {(screen) =>
-                      props.renderThread({
-                        route: screen.route,
-                        inspectorPresentation: {
-                          onClose: props.onClose,
-                          onMaximize: () =>
-                            navigation.navigate("ThreadInspectorFullscreen", {
-                              environmentId: screen.route.params.environmentId,
-                              threadId: screen.route.params.threadId,
-                            }),
-                        },
-                      })
-                    }
-                  </PreviewStack.Screen>
-                </PreviewStack.Navigator>
-              </NavigationContainer>
-            </NavigationIndependentTree>
+            <ThreadPreviewRoute environmentId={target.environmentId} threadId={target.threadId}>
+              {(route) =>
+                props.renderThread({
+                  route,
+                  inspectorPresentation: {
+                    ...(props.onBack ? { onBack: props.onBack } : {}),
+                    onMaximize: () =>
+                      navigation.navigate("ThreadInspectorFullscreen", {
+                        environmentId: route.params.environmentId,
+                        threadId: route.params.threadId,
+                      }),
+                  },
+                })
+              }
+            </ThreadPreviewRoute>
           </View>
         )}
       </InspectorContentScope>

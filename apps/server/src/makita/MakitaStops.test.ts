@@ -1,4 +1,3 @@
-// @effect-diagnostics globalJsonInEffect:off - the audit rows as stored.
 /**
  * Makita ticket 06: stopping is stopping. Pausing a configuration, the Owner's «Stop all», a
  * closed issue or a person's Stop end the task, interrupt its turn as the system, and the gateway

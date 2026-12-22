@@ -168,7 +168,7 @@ export class ThreadEnvironmentUnavailableError extends Schema.TaggedError<Thread
   "ThreadEnvironmentUnavailableError",
   {
     environmentId: EnvironmentId,
-    name: Schema.optional(Schema.String),
+    environmentName: Schema.optional(Schema.String),
     reason: Schema.Literals([
       "not-usable",
       "offline",
@@ -186,7 +186,7 @@ export class ThreadEnvironmentUnavailableError extends Schema.TaggedError<Thread
   },
 ) {
   override get message(): string {
-    const name = this.name ?? "This Environment";
+    const name = this.environmentName ?? "This Environment";
     switch (this.reason) {
       case "hub-machine":
         return "The Hub machine does not run Threads on this Hub. Choose your Space's Sandbox or one of your own machines.";
@@ -2010,7 +2010,7 @@ const make = Effect.fn("EnvironmentRegistry.make")(function* (options: RegistryO
     if (summary.status !== "online" && !startsForWork) {
       return yield* new ThreadEnvironmentUnavailableError({
         environmentId,
-        name: current.name,
+        environmentName: current.name,
         reason: "offline",
       });
     }
@@ -2019,7 +2019,7 @@ const make = Effect.fn("EnvironmentRegistry.make")(function* (options: RegistryO
     if (provider === undefined || !provider.enabled || !provider.installed) {
       return yield* new ThreadEnvironmentUnavailableError({
         environmentId,
-        name: current.name,
+        environmentName: current.name,
         reason: "provider-missing",
         providerInstanceId,
       });
@@ -2067,7 +2067,7 @@ const make = Effect.fn("EnvironmentRegistry.make")(function* (options: RegistryO
       if (hubRunsAgents) return requested;
       return yield* new ThreadEnvironmentUnavailableError({
         environmentId: requested,
-        name: "The Hub machine",
+        environmentName: "The Hub machine",
         reason: "hub-machine",
       });
     }

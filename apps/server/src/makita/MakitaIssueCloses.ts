@@ -1,4 +1,3 @@
-// @effect-diagnostics globalJsonInEffect:off - GitHub's answers are read with Schema.
 /**
  * Makita ticket 26: a task's issue closed with a verdict, on the agent's request and the Hub's
  * checks (`makita_close_issue`), once per issue ever; and `/makita reopen` acted on. The only

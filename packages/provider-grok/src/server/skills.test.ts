@@ -20,6 +20,10 @@ const makeInspectSpawner = (
       ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(1),
         exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(exitCode)),
+        exitStatus: Effect.succeed({
+          _tag: "Exited",
+          code: ChildProcessSpawner.ExitCode(exitCode),
+        }),
         isRunning: Effect.succeed(false),
         kill: () => Effect.void,
         unref: Effect.succeed(Effect.void),
@@ -192,6 +196,7 @@ describe("discoverGrokSkills", () => {
       expect(spawnOptions[0]?.env).toEqual({
         GROK_DISABLE_AUTOUPDATER: "1",
         GROK_HOME: "/home/dev/.grok",
+        MISE_OFFLINE: "1",
       });
       expect(environment.GROK_DISABLE_AUTOUPDATER).toBe("0");
     });

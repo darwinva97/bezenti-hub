@@ -869,9 +869,8 @@ function LendToolDialog(props: {
       );
     } catch (cause) {
       setError(errorMessageOf(cause, "The loan did not go through."));
-    } finally {
-      setPending(false);
     }
+    setPending(false);
   };
 
   return (

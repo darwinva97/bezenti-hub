@@ -4,7 +4,7 @@
  * Thread's effective owner (as `claimWork`). Folder names are keyed hashes: they neither collide
  * nor tell whose they are.
  */
-// @effect-diagnostics nodeBuiltinImport:off - HMAC of folder names, synchronously.
+// oxlint-disable effecttsgo/node-builtin-import -- HMAC of folder names, synchronously.
 import * as NodeCrypto from "node:crypto";
 
 import { type ThreadId, type UserId } from "@t3tools/contracts";
@@ -118,13 +118,11 @@ export const layer = Layer.effect(
         SELECT ${effectiveOwner(sql, "t")} AS "userId"
         FROM orchestration_v2_projection_threads t
         WHERE t.thread_id = ${threadId}
-      `.pipe(Effect.orDie);
+      `;
       if (row === undefined) return Option.none<ProfileOwner>();
-      const space = yield* spaces
-        .spaceOf({ kind: "thread", id: threadId as ThreadId })
-        .pipe(Effect.orDie);
+      const space = yield* spaces.spaceOf({ kind: "thread", id: threadId as ThreadId });
       return Option.map(space, (found) => ({ userId: row.userId, spaceId: found.id }));
-    });
+    }, Effect.orDie);
 
     const keeps = Effect.fn("PreviewProfiles.keeps")(
       function* (owner: ProfileOwner) {

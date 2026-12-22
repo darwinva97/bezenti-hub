@@ -1,4 +1,3 @@
-// @effect-diagnostics globalJsonInEffect:off - the audit rows as stored.
 /**
  * Makita ticket 09: a mention or an assignment by someone on the list starts a task; a later
  * mention wakes its Thread instead of a second task; `/makita stop` and `/makita retry` work.

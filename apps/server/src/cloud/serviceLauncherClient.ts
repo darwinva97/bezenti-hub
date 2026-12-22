@@ -1,18 +1,29 @@
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import packageJson from "../../package.json" with { type: "json" };
+import { boundServiceLog, SERVICE_LOG_CHECK_INTERVAL_MS } from "../serviceLauncher.ts";
+import { bootServiceUnitPath } from "./bootService.ts";
 import {
   decodeServiceLauncherContext,
   decodeServiceLauncherParentMessage,
   SERVICE_LAUNCHER_CONTEXT_ENV,
+  SERVICE_UNIT_ENV,
+  serviceUnitLogPathOf,
   type ServiceLauncherChildMessage,
   type ServiceLauncherParentMessage,
   type ServiceUpdateOutcome,
 } from "./serviceProtocol.ts";
+import { RESTORE_OOMD_WATCH_SCRIPT } from "./userManagerOom.ts";
 
 export class ServiceLauncherClientError extends Schema.TaggedError<ServiceLauncherClientError>()(
   "ServiceLauncherClientError",
@@ -121,10 +132,74 @@ export const resolveServiceLauncherMode = Effect.fn("cloud.service_launcher_clie
   },
 );
 
+/** Completes when the launcher asks this server to stop, which Windows cannot signal. */
+export const awaitServiceLauncherStop = Effect.fn("cloud.service_launcher_client.await_stop")(
+  function* (options?: { readonly currentVersion?: string }) {
+    const startup = yield* resolveStartup(options).pipe(Effect.option);
+    if (Option.isNone(startup) || !startup.value.managed) return yield* Effect.never;
+    const { host } = startup.value;
+    return yield* Effect.callback<void>((resume) => {
+      const onMessage = (...args: ReadonlyArray<unknown>) => {
+        if (decodeServiceLauncherParentMessage(args[0])?.type === "stop") resume(Effect.void);
+      };
+      host.on("message", onMessage);
+      return Effect.sync(() => host.off("message", onMessage));
+    });
+  },
+);
+
+/**
+ * A protocol-3 launcher predates the launcher's 10 MiB log cap, and a remote update never
+ * replaces it, so the server caps the log that launchd or systemd appends to. Caps it once,
+ * then every 10 minutes for the rest of the scope.
+ */
+export const capLegacyLauncherLog = Effect.fn(
+  "cloud.service_launcher_client.cap_legacy_launcher_log",
+)(function* () {
+  // Only a server the service manager started; tests and manual launches leave the unit alone.
+  const unitName = (yield* HostProcess.Environment)[SERVICE_UNIT_ENV]?.trim();
+  if (!unitName) return;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const defaultUnitPath = yield* bootServiceUnitPath();
+  if (defaultUnitPath === undefined) return;
+  const unitPath = path.join(path.dirname(defaultUnitPath), path.basename(unitName));
+  const contents = yield* fs.readFileString(unitPath).pipe(Effect.option);
+  // A Windows task passes its log to the launcher as a flag, so it has no path here.
+  const logPath = Option.isSome(contents) ? serviceUnitLogPathOf(contents.value) : undefined;
+  if (logPath === undefined) return;
+  const cap = Effect.promise(() => boundServiceLog(logPath));
+  yield* cap;
+  yield* cap.pipe(
+    Effect.delay(Duration.millis(SERVICE_LOG_CHECK_INTERVAL_MS)),
+    Effect.forever,
+    Effect.forkScoped,
+  );
+});
+
 export const make = Effect.fn("cloud.service_launcher_client.make")(function* (options?: {
   readonly currentVersion?: string;
 }) {
   const { host, context, managed } = yield* resolveStartup(options);
+  const environment = yield* HostProcess.Environment;
+  const platform = yield* HostProcess.Platform;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  if (context?.protocol === 3) yield* Effect.forkScoped(capLegacyLauncherLog());
+  // The launcher that commits a remote update is the old one; its reload after commit
+  // keeps oomd's watch only if the policy is mirrored before it.
+  const keepOomdWatch =
+    platform === "linux"
+      ? spawner
+          .exitCode(
+            ChildProcess.make("/bin/sh", ["-c", RESTORE_OOMD_WATCH_SCRIPT], {
+              env: environment,
+              stdin: "ignore",
+              stdout: "ignore",
+              stderr: "ignore",
+            }),
+          )
+          .pipe(Effect.timeout("30 seconds"), Effect.ignore)
+      : Effect.void;
 
   const exchange = (
     message: ServiceLauncherChildMessage,
@@ -185,21 +260,24 @@ export const make = Effect.fn("cloud.service_launcher_client.make")(function* (o
       : context.update;
   const prepareTrial =
     pending !== undefined
-      ? exchange(
-          { type: "prepared", updateId: pending.id },
-          (reply) => reply.type === "committed" && reply.updateId === pending.id,
-        ).pipe(
-          Effect.flatMap((reply) => {
-            if (reply.type !== "committed") {
-              return Effect.die("service launcher returned an impossible prepared response");
-            }
-            return Effect.succeed({
-              id: pending.id,
-              fromVersion: pending.fromVersion,
-              targetVersion: pending.targetVersion,
-              status: "committed" as const,
-            });
-          }),
+      ? Effect.andThen(
+          keepOomdWatch,
+          exchange(
+            { type: "prepared", updateId: pending.id },
+            (reply) => reply.type === "committed" && reply.updateId === pending.id,
+          ).pipe(
+            Effect.flatMap((reply) => {
+              if (reply.type !== "committed") {
+                return Effect.die("service launcher returned an impossible prepared response");
+              }
+              return Effect.succeed({
+                id: pending.id,
+                fromVersion: pending.fromVersion,
+                targetVersion: pending.targetVersion,
+                status: "committed" as const,
+              });
+            }),
+          ),
         )
       : Effect.succeed(outcome);
 

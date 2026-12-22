@@ -43,13 +43,13 @@ show_log() {
 case $mode in
 lint)
   log=$LOGS/lint.log
-  if timeout 900 vp lint >"$log" 2>&1; then
+  if timeout 900 vp exec effect-tsgo vp lint >"$log" 2>&1; then
     say "PASS lint ."
   else
     say "FAIL lint ."
     { grep -E '^::error|error' "$log" | grep -v '^::warning'; tail -n 2 "$log"; } | detail "lint ." 80
   fi
-  show_log "vp lint" "$log"
+  show_log "effect-tsgo vp lint" "$log"
   ;;
 
 typecheck)
@@ -88,7 +88,10 @@ test)
     for (const arg of args) if (arg !== "--passWithNoTests") console.log(arg);
   ' "$pkg")
   rels=()
-  for file in "$@"; do rels+=("${file#"$pkg"/}"); done
+  for file in "$@"; do
+    # A test outside its package's directory (native/kde-snap-shot, run by apps/desktop).
+    if [ "${file#"$pkg"/}" = "$file" ]; then rels+=("$PWD/$file"); else rels+=("${file#"$pkg"/}"); fi
+  done
   extra=()
   # Fails on Linux runners with or without our changes: the test's SSH server listens on 127.0.0.1 and
   # "localhost" resolves to ::1 first (ECONNREFUSED). bezenti.yml skips it the same way.
@@ -165,14 +168,15 @@ verdict)
   if [ -f "$dir/expected.txt" ]; then
     missing=$(while read -r item; do
       [ -n "$item" ] || continue
-      echo "$reported" | grep -qxF -- "$item" || echo "FAIL $item (no result: its job did not finish)"
+      grep -qxF -- "$item" <<<"$reported" || echo "FAIL $item (no result: its job did not finish)"
     done <"$dir/expected.txt")
   else
     missing="FAIL plan . (the plan job did not finish)"
   fi
   touch "$dir/changed.txt"
   lines=$(printf '%s\n%s\n' "$all" "$missing" | grep -E '^(PASS|FAIL)' | sort -u)
-  if [ -z "$lines" ] || echo "$lines" | grep -q '^FAIL'; then result=RED; else result=GREEN; fi
+  # Not `echo | grep -q`: with pipefail, grep stopping early on a long list reads as "no match".
+  if [ -z "$lines" ] || grep -q '^FAIL' <<<"$lines"; then result=RED; else result=GREEN; fi
   {
     echo "receipt $BRANCH"
     echo "checkout ${HEAD_SHA:0:10} ($BRANCH)"

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- random configuration ids, synchronous and small.
+// oxlint-disable effecttsgo/node-builtin-import -- random configuration ids, synchronous and small.
 /**
  * Makita configurations (Makita ticket 03): who may use Makita in a Space says which repositories
  * it listens to, whom it answers, with which of their AI accounts and what it may do. The only

@@ -4,7 +4,7 @@
  * Hub, not even to the Owner (owned-resources 01), and never reaches the database, the audit log, a
  * log or a span. Tests compare stored values as booleans, so no failure ever prints one.
  */
-// @effect-diagnostics nodeBuiltinImport:off - the test reads the store's files and the database.
+// oxlint-disable effecttsgo/node-builtin-import -- the test reads the store's files and the database.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
@@ -801,11 +801,11 @@ it.effect(
       yield* Layer.build(Vaults.layer.pipe(Layer.provide(Layer.succeedContext(server.services))));
       assert.lengthOf(valueFiles(), 1);
       assert.isTrue((yield* store.get("value-not-a-vault-one"))._tag === "Some");
-      // No name of the store's own reaches the Vault values' folder.
+      // No name of the store's own reaches the Vault values' folder: a separator is refused.
       assert.equal(
         (yield* Effect.flip(store.get(`vault-values/${valueFiles()[0]!.replace(".sealed", "")}`)))
           ._tag,
-        "SecretStoreDecodeError",
+        "SecretStoreNameError",
       );
     }),
 );

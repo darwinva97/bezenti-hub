@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- checks the host's homes on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- checks the host's homes on disk.
 /**
  * «Hub con Environments», Grants tickets 08 to 10: the Owner's personal machine lent to Acme and
  * Globex. Its host keeps serving the Owner natively and runs one Sandbox per Grant (process
@@ -35,7 +35,7 @@ import { addMember, joinOrganization, passkeyReauth } from "../auth/UserAuth.tes
 import * as HubRepository from "../checkpointing/HubRepository.ts";
 import * as EnvironmentExecutor from "../environment/EnvironmentExecutor.ts";
 import * as Grants from "../grants/Grants.ts";
-import { ClaudeProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
@@ -56,7 +56,7 @@ const idleAdapters = ProviderAdapterRegistry.layerFromAdapters([
   {
     instanceId: INSTANCE,
     driver: CLAUDE,
-    getCapabilities: () => Effect.succeed(ClaudeProviderCapabilitiesV2),
+    getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
     openSession: () => Effect.die("no turns run here"),
   },
@@ -388,7 +388,7 @@ describe("Hub con Environments: a machine lent to Spaces", () => {
           registry
             .chooseForThread({ userId, requested, projectId, providerInstanceId: INSTANCE })
             .pipe(
-              Effect.map(() => "placed"),
+              Effect.as("placed"),
               Effect.catch((error) =>
                 Effect.succeed(
                   error._tag === "ThreadEnvironmentUnavailableError" ? error.reason : error._tag,
@@ -724,7 +724,7 @@ describe("Hub con Environments: a machine lent to Spaces", () => {
               providerInstanceId: INSTANCE,
             })
             .pipe(
-              Effect.map(() => "placed"),
+              Effect.as("placed"),
               Effect.catch((error) =>
                 Effect.succeed(
                   error._tag === "ThreadEnvironmentUnavailableError" ? error.reason : error._tag,

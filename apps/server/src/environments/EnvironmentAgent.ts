@@ -4,8 +4,8 @@
  * the ones the Hub has not acknowledged to resend after a reconnect. See
  * docs/internals/environment-auth.md#joined-environments.
  */
-// @effect-diagnostics nodeBuiltinImport:off -- path joins only; no I/O.
-// @effect-diagnostics anyUnknownInErrorContext:off -- each operation's errors are encoded by its own schema.
+// oxlint-disable effecttsgo/node-builtin-import -- path joins only; no I/O.
+// oxlint-disable effecttsgo/any-unknown-in-error-context -- each operation's errors are encoded by its own schema.
 import * as NodePath from "node:path";
 
 import {
@@ -122,7 +122,7 @@ const UNKNOWN_DRIVER = ProviderDriverKind.make("environment");
 interface LocalSession {
   readonly threadId: ThreadId;
   readonly driver: ProviderDriverKind;
-  readonly runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime;
+  readonly runtime: ProviderAdapter.ProviderAdapterSessionRuntime;
   readonly scope: Scope.Closeable;
   readonly features: {
     readonly injectHistory: boolean;
@@ -316,7 +316,7 @@ export const make = Effect.fn("EnvironmentAgent.make")(function* (input: Environ
           const encoded =
             error === undefined
               ? undefined
-              : yield* Schema.encodeUnknownEffect(codec(ProviderAdapter.ProviderAdapterV2Error))(
+              : yield* Schema.encodeUnknownEffect(codec(ProviderAdapter.ProviderAdapterError))(
                   error,
                 ).pipe(Effect.option, Effect.map(Option.getOrUndefined));
           session.ended = true;
@@ -910,8 +910,37 @@ export const make = Effect.fn("EnvironmentAgent.make")(function* (input: Environ
         );
       case "checkpoint.hasRef":
         return checkpoints.hasCheckpointRef(request as RemoteInput<"checkpoint.hasRef">);
-      case "checkpoint.capture":
-        return checkpoints.captureCheckpoint(request as RemoteInput<"checkpoint.capture">);
+      case "checkpoint.capture": {
+        // A Hub before contract 19 does not ask `withRange` and reads the bare skipped files.
+        const { withRange, ...input } = request as RemoteInput<"checkpoint.capture">;
+        return checkpoints
+          .captureCheckpoint(input)
+          .pipe(
+            Effect.map(({ range, skipped }) =>
+              withRange === true
+                ? skipped === undefined
+                  ? { range }
+                  : { range, skipped }
+                : skipped,
+            ),
+          );
+      }
+      case "checkpoint.resolveCleanHead":
+        return checkpoints.resolveCleanHead(
+          (request as RemoteInput<"checkpoint.resolveCleanHead">).cwd,
+        );
+      case "checkpoint.captureHeadCheckpoint":
+        return checkpoints.captureHeadCheckpoint(
+          request as RemoteInput<"checkpoint.captureHeadCheckpoint">,
+        );
+      case "checkpoint.prepare":
+        return checkpoints.prepareCheckpoint((request as RemoteInput<"checkpoint.prepare">).cwd);
+      case "checkpoint.copyRef":
+        return checkpoints.copyCheckpointRef(request as RemoteInput<"checkpoint.copyRef">);
+      case "checkpoint.copyRefIfUnchanged":
+        return checkpoints.copyCheckpointRefIfUnchanged(
+          request as RemoteInput<"checkpoint.copyRefIfUnchanged">,
+        );
       case "checkpoint.restore":
         return checkpoints.restoreCheckpoint(request as RemoteInput<"checkpoint.restore">);
       case "checkpoint.diff":
@@ -1171,10 +1200,10 @@ export const make = Effect.fn("EnvironmentAgent.make")(function* (input: Environ
             ),
         );
       }
-      case "terminal.write":
-        return Effect.flatMap(workspaceRpc, ({ terminals }) =>
-          terminals.write(request as RemoteInput<"terminal.write">),
-        );
+      case "terminal.write": {
+        const { viewerId, ...written } = request as RemoteInput<"terminal.write">;
+        return Effect.flatMap(workspaceRpc, ({ terminals }) => terminals.write(written, viewerId));
+      }
       case "terminal.resize": {
         const { input: size, viewerId } = request as RemoteInput<"terminal.resize">;
         return Effect.flatMap(workspaceRpc, ({ terminals }) => terminals.resize(size, viewerId));

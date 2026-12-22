@@ -230,6 +230,7 @@ const makeWith = Effect.fnUntraced(function* (options: LoginsBounds = {}) {
             Effect.flatMap(({ ended, close }) => Effect.as(close, ended)),
             Effect.catch(() =>
               Effect.logWarning("Could not end a Keycloak sign-in.", { reason }).pipe(
+                // oxlint-disable-next-line t3code/require-error-cause -- the cause may hold a sealed token or a session
                 Effect.andThen(Effect.fail(new LoginEndFailed())),
               ),
             ),

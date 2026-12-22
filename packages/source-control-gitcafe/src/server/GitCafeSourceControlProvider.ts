@@ -6,6 +6,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Schedule from "effect/Schedule";
 import {
+  GitRefName,
   PositiveInt,
   SourceControlProviderError,
   TrimmedNonEmptyString,
@@ -28,6 +29,7 @@ import * as GitCafeCredentials from "./GitCafeCredentials.ts";
 import * as GitCafeHosts from "./gitCafeHosts.ts";
 
 const AUTH_HOST = "git.cafe";
+const isGitCafeApiError = Schema.is(GitCafeApi.GitCafeApiError);
 const ADMISSION_TIMEOUT = "30 seconds";
 const ADMISSION_POLL_INTERVAL = "500 millis";
 const cliArgs = (host: string) => [
@@ -108,14 +110,27 @@ export const makeDiscovery = Effect.gen(function* () {
     label: cliDiscovery.label,
     installHint: cliDiscovery.installHint,
     probe: Effect.fn("GitCafeSourceControlProvider.discovery")(function* (cwd: string) {
-      const { env, credentialSource } = yield* credentials.cliEnv(AUTH_HOST);
+      const cliEnv = yield* credentials.cliEnv(AUTH_HOST).pipe(Effect.result);
+      const env = Result.isSuccess(cliEnv) ? cliEnv.success.env : {};
       const item = yield* probeSourceControlProvider({
         cwd,
         spec: cliDiscovery,
         process: { run: (input) => process.run({ ...input, env: { ...input.env, ...env } }) },
       });
+      // A saved token its secret provider could not read: say so rather than fall back.
+      if (Result.isFailure(cliEnv)) {
+        return {
+          ...item,
+          auth: providerAuth({
+            status: "unauthenticated",
+            host: AUTH_HOST,
+            detail: cliEnv.failure.message,
+            credentialSource: "secret-provider",
+          }),
+        };
+      }
       const source =
-        credentialSource ??
+        cliEnv.success.credentialSource ??
         (item.auth.status === "authenticated"
           ? "cli-login"
           : item.auth.status === "unauthenticated"
@@ -131,7 +146,7 @@ export const makeDiscovery = Effect.gen(function* () {
 
 const Repository = Schema.Struct({
   name: TrimmedNonEmptyString,
-  defaultBranch: Schema.NullOr(TrimmedNonEmptyString),
+  defaultBranch: Schema.NullOr(GitRefName),
 });
 const Pull = Schema.Struct({
   number: PositiveInt,
@@ -139,7 +154,7 @@ const Pull = Schema.Struct({
   state: Schema.Literals(["open", "closed", "merged"]),
   draft: Schema.Boolean,
   sourceBranch: TrimmedNonEmptyString,
-  targetBranch: TrimmedNonEmptyString,
+  targetBranch: GitRefName,
   headOid: Schema.optional(Schema.NullOr(Schema.String)),
   updatedAt: Schema.OptionFromNullOr(Schema.DateTimeUtcFromString),
 });
@@ -398,6 +413,20 @@ export const make = Effect.gen(function* () {
           input.cwd,
           { host: target.host, path: `/repos/${target.repository}` },
           Repository,
+        ).pipe(
+          Effect.mapError((failure) => {
+            const cause = failure.cause;
+            if (!isGitCafeApiError(cause) || cause.reason !== "not-found") return failure;
+            return error(
+              "getRepositoryCloneUrls",
+              input.cwd,
+              failure.detail,
+              new GitCafeApi.GitCafeApiError({
+                ...cause,
+                userFacingDetail: SourceControlProvider.repositoryNotFoundDetail(target.repository),
+              }),
+            );
+          }),
         );
         return cloneUrls(target);
       },

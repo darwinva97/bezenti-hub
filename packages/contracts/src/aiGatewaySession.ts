@@ -42,6 +42,30 @@ export const AI_DIRECT_DRIVERS: ReadonlyMap<string, Readonly<Record<string, stri
   ["grok", { xai: "XAI_API_KEY" }],
 ]);
 
+/**
+ * Direct drivers that also run on the gateway, and with which account providers: Antigravity takes
+ * a Gemini base URL, so the Owner's Antigravity subscription reaches it as the Thread's gateway key.
+ */
+const AI_GATEWAY_ALSO: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["antigravity", new Set(["antigravity"])],
+]);
+
+/** How `driver`'s process runs on `account`: through the gateway, with its key, or not at all. */
+export const aiAccountRouteOf = (
+  driver: string,
+  account: { readonly type: string; readonly provider: string },
+): "gateway" | "direct" | undefined => {
+  if (account.type === "direct") {
+    return aiDirectVariableOf(driver, account.provider) === undefined ? undefined : "direct";
+  }
+  return AI_GATEWAY_DRIVERS.has(driver) || AI_GATEWAY_ALSO.get(driver)?.has(account.provider)
+    ? "gateway"
+    : undefined;
+};
+
+/** The executor contract from which a machine runs Antigravity on the gateway. */
+export const AI_GATEWAY_ANTIGRAVITY_CONTRACT_VERSION = 21;
+
 /** Every variable a direct credential may travel under (what a machine's link carries). */
 export const AI_DIRECT_VARIABLES: ReadonlyArray<string> = [
   ...new Set([...AI_DIRECT_DRIVERS.values()].flatMap((row) => Object.values(row))),

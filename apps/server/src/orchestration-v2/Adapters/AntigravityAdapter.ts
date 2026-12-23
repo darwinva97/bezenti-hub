@@ -73,6 +73,7 @@ import {
   antigravityAiAccountProfile,
   isAntigravitySignInRequiredError,
 } from "../../provider/antigravityAuthSupport.ts";
+import { antigravityGatewayVariables } from "@t3tools/provider-core/server/instanceEnvironment";
 import {
   makeAcpAdapter,
   type AcpAdapterFlavor,
@@ -418,6 +419,7 @@ export function makeAntigravityAcpAdapterFlavor(
     driver: ANTIGRAVITY_PROVIDER,
     runtimeHarness: "Antigravity",
     acceptsAiCredential: ANTIGRAVITY_AI_CREDENTIALS,
+    aiGateway: { credential: "GEMINI_API_KEY", variables: antigravityGatewayVariables },
     capabilities: AntigravityProviderCapabilities,
     supportsNativeGoals: options.supportsNativeGoals ?? Effect.succeed(false),
     // Agents that advertise HTTP MCP skip the stdio bridge process; others keep stdio.

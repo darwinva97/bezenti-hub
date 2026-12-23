@@ -270,7 +270,7 @@ if (mode === "decoy") {
     // fake-stream-error (an error event quoting them mid-stream).
     const aiUrl = new URL(request.url, "http://fake.invalid");
     const geminiCall = /^\/v1beta\/models\/(.+):(generateContent|streamGenerateContent)$/u.exec(aiUrl.pathname);
-    const AI_PATHS = ["/v1/chat/completions", "/v1/responses", "/v1/messages", "/v1/messages/count_tokens"];
+    const AI_PATHS = ["/v1/chat/completions", "/v1/responses", "/v1/messages", "/v1/messages/count_tokens", "/v1/images/generations", "/v1/images/edits", "/v1/alpha/search"];
     if (request.method === "POST" && (AI_PATHS.includes(aiUrl.pathname) || geminiCall !== null)) {
       readBody(request).then(async (raw) => {
         let body = {};

@@ -394,8 +394,13 @@ pins into `<T3CODE_HOME>/tools/source-control/` when the machine has no copy of 
 ([SourceControlClis.ts](../../apps/server/src/sourceControl/SourceControlClis.ts)). To bump one,
 change its version and both sums in the manifest; nothing resolves "latest" at run time.
 
-Cursor runs inside the server (its SDK). Kiro, Fx, Muse and Antigravity ship no npm CLI; whoever
-needs one installs it in the Sandbox's home.
+Antigravity's `agy` is Google's release archive, pinned by version and sha512 in the `Containerfile`
+(`AGY_*`, from its updater's `manifests/linux_{amd64,arm64}.json`). Antigravity is off by default, so
+the image sets `T3CODE_DEFAULT_PROVIDERS=antigravity`: the providers a machine turns on unless its
+settings say otherwise.
+
+Cursor runs inside the server (its SDK). Kiro, Fx and Muse ship no npm CLI; whoever needs one
+installs it in the Sandbox's home.
 
 The image runs `npm ci --ignore-scripts` on the lockfile, then `npm rebuild` for exactly two
 packages: Claude Code and OpenCode ship a placeholder `bin` that their postinstall replaces with the

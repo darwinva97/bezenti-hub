@@ -306,6 +306,7 @@ export const AMBIENT_AI_VARIABLES: ReadonlyArray<string> = [
   "GEMINI_API_KEY",
   "GOOGLE_API_KEY",
   "GOOGLE_GENERATIVE_AI_API_KEY",
+  "GOOGLE_GEMINI_BASE_URL",
   "XAI_API_KEY",
   "OPENROUTER_API_KEY",
   "DEEPSEEK_API_KEY",
@@ -468,7 +469,13 @@ export const piGatewayModelsJson = (gateway: AiGatewayProcess) => {
   );
 };
 
-/** Codex's model provider on the gateway, as `-c` overrides: the key by name (`env_key`) only. */
+/**
+ * Codex's model provider on the gateway, as `-c` overrides: the key by name (`env_key`) only.
+ *
+ * On a ChatGPT account it also names an actor: Codex offers its image generation (and its own web
+ * search, the only one GPT-6 models take) to a provider without an OpenAI sign-in only when that
+ * header is set. It is no credential: the relay drops it.
+ */
 export const codexGatewayConfigArgs = (gateway: AiGatewayProcess): ReadonlyArray<string> => [
   "-c",
   `model_provider="${AI_GATEWAY_PROVIDER_ID}"`,
@@ -480,7 +487,19 @@ export const codexGatewayConfigArgs = (gateway: AiGatewayProcess): ReadonlyArray
   `model_providers.${AI_GATEWAY_PROVIDER_ID}.env_key="${AI_GATEWAY_KEY_VARIABLE}"`,
   "-c",
   `model_providers.${AI_GATEWAY_PROVIDER_ID}.wire_api="responses"`,
+  ...(gateway.provider === "codex"
+    ? [
+        "-c",
+        `model_providers.${AI_GATEWAY_PROVIDER_ID}.http_headers={"x-openai-actor-authorization"="t3"}`,
+      ]
+    : []),
 ];
+
+/** What Antigravity's process gets on the gateway: its Gemini key and base URL, both the relay's. */
+export const antigravityGatewayVariables = (gateway: AiGatewayProcess) => ({
+  GEMINI_API_KEY: gateway.key,
+  GOOGLE_GEMINI_BASE_URL: `${gateway.baseUrl}/api/ai/gemini`,
+});
 
 /**
  * `env` (the machine's, with the Thread's secrets over it) for a gateway process: every ambient AI

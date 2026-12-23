@@ -264,6 +264,10 @@ describe("the AI gateway in a provider process (spec 4 ticket 06)", () => {
     expect(args).toContain('model_providers.t3.env_key="T3_AI_GATEWAY_KEY"');
     expect(args).toContain('model_providers.t3.base_url="http://127.0.0.1:41000/api/ai/openai/v1"');
     expect(args).toContain('model_providers.t3.wire_api="responses"');
+    // Only a ChatGPT account offers Codex its image generation and web search.
+    const actor = 'model_providers.t3.http_headers={"x-openai-actor-authorization"="t3"}';
+    expect(codexGatewayConfigArgs({ ...gateway, provider: "codex" })).toContain(actor);
+    expect(codexGatewayConfigArgs({ ...gateway, provider: "claude" })).not.toContain(actor);
     expect(aiGatewayVariables("codex", gateway)).toEqual({
       T3_AI_GATEWAY_KEY: KEY,
       CODEX_HOME: gateway.home,

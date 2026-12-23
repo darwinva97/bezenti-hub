@@ -5,9 +5,9 @@
  * another.
  */
 import {
-  AI_GATEWAY_DRIVERS,
   type AiAccountId,
-  aiDirectVariableOf,
+  aiAccountRouteOf,
+  ANTIGRAVITY_DEFAULT_MODEL,
   type ProviderDriverKind,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -22,10 +22,7 @@ export const gatewayModelOf = (model: string) => (model.startsWith("t3/") ? mode
 export const isCompatibleAccount = (
   driver: ProviderDriverKind,
   account: Pick<AllowedAiAccount, "type" | "provider">,
-): boolean =>
-  AI_GATEWAY_DRIVERS.has(driver)
-    ? account.type !== "direct"
-    : account.type === "direct" && aiDirectVariableOf(driver, account.provider) !== undefined;
+): boolean => aiAccountRouteOf(driver, account) !== undefined;
 
 export type AiAccountChoiceRefusal =
   | "no-ai-account"
@@ -47,7 +44,7 @@ export interface ChooseAiAccountInput {
   /** `AllowedAiAccounts.for(turn owner, Space)`, in its order (the Space owner's first). */
   readonly allowed: ReadonlyArray<AllowedAiAccount>;
   readonly chosen: AiAccountId | undefined;
-  /** The selection's model; empty means "any". */
+  /** The selection's model; empty (or Antigravity's own default) means "any". */
   readonly model: string;
   /** A gateway account's catalog; none when it cannot be read now. */
   readonly modelsOf: (
@@ -64,9 +61,11 @@ export interface ChooseAiAccountInput {
 export const chooseAiAccount = Effect.fn("chooseAiAccount")(function* (
   input: ChooseAiAccountInput,
 ) {
-  const gateway = AI_GATEWAY_DRIVERS.has(input.driver);
+  const onGateway = (account: AllowedAiAccount) =>
+    aiAccountRouteOf(input.driver, account) === "gateway";
   const model = input.model.trim();
-  const served = model.length === 0 ? null : gatewayModelOf(model);
+  const served =
+    model.length === 0 || model === ANTIGRAVITY_DEFAULT_MODEL ? null : gatewayModelOf(model);
   if (input.chosen !== undefined) {
     const account = input.allowed.find((candidate) => candidate.id === input.chosen);
     // Never another account in its place: the Thread chose this one.
@@ -76,7 +75,7 @@ export const chooseAiAccount = Effect.fn("chooseAiAccount")(function* (
     if (!isCompatibleAccount(input.driver, account)) {
       return { _tag: "refused", reason: "not-compatible", account } satisfies AiAccountChoiceResult;
     }
-    if (input.atTheDoor && gateway && served !== null) {
+    if (input.atTheDoor && onGateway(account) && served !== null) {
       const models = yield* input.modelsOf(account.id);
       if (Option.isSome(models) && !models.value.includes(served)) {
         return {
@@ -93,11 +92,19 @@ export const chooseAiAccount = Effect.fn("chooseAiAccount")(function* (
   if (usable.length === 0) {
     return { _tag: "refused", reason: "no-ai-account" } satisfies AiAccountChoiceResult;
   }
-  if (!gateway || served === null) {
+  if (served === null) {
     return { _tag: "chosen", account: usable[0]!, defaulted: true } satisfies AiAccountChoiceResult;
   }
   let unknown: AllowedAiAccount | undefined;
   for (const candidate of usable) {
+    // A direct account runs its agent's own catalog, which the Hub does not know.
+    if (!onGateway(candidate)) {
+      return {
+        _tag: "chosen",
+        account: candidate,
+        defaulted: true,
+      } satisfies AiAccountChoiceResult;
+    }
     const models = yield* input.modelsOf(candidate.id);
     if (Option.isNone(models)) {
       unknown ??= candidate;

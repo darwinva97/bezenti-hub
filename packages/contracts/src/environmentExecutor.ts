@@ -20,12 +20,11 @@ import {
 } from "./environmentConnection.ts";
 
 /**
- * 8: Hub previews. 9: checkouts from the Hub. 10: `secretEnv`. 11: `aiGateway` in
- * `provider.openSession`. 12: shells keep and report their `facts`, and `terminal.reconcile`; the
- * Hub refuses terminals of a machine before 12. 13: `secretEnv.aiCredential` (a direct AI
- * account's credential, every ambient one dropped). 15 to 20: see below.
+ * 8: Hub previews. 9: checkouts from the Hub. 10: `secretEnv`. 11: `aiGateway` in `openSession`.
+ * 12: shells report `facts`; older machines get no terminals. 13: `secretEnv.aiCredential`.
+ * 15 to 20: see below. 21: Antigravity on the AI gateway.
  */
-export const ENVIRONMENT_EXECUTOR_CONTRACT_VERSION = 20;
+export const ENVIRONMENT_EXECUTOR_CONTRACT_VERSION = 21;
 
 /**
  * 20: `checkpoint.prepare`, `checkpoint.copyRef` and `checkpoint.copyRefIfUnchanged`. The Hub does

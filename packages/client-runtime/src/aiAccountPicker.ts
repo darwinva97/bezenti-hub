@@ -12,7 +12,7 @@ import {
   type AiAccountProvider,
   type ModelSelection,
   type ProviderSessionAiAccount,
-  aiDirectVariableOf,
+  aiAccountRouteOf,
   type ServerProvider,
   type ServerProviderModel,
 } from "@t3tools/contracts";
@@ -24,9 +24,7 @@ function isAiAccountCompatible(
   driver: string,
   account: Pick<AiAccountPickerAccount, "type" | "provider">,
 ): boolean {
-  return AI_GATEWAY_DRIVERS.has(driver)
-    ? account.type !== "direct"
-    : account.type === "direct" && aiDirectVariableOf(driver, account.provider) !== undefined;
+  return aiAccountRouteOf(driver, account) !== undefined;
 }
 
 /** Whether AI accounts decide `driver`'s availability here. */
@@ -112,6 +110,8 @@ function isModelListedFor(driver: string, model: string): boolean {
   const plain = servedModelOf(model).split("/").at(-1) ?? model;
   if (NOT_FOR_CONVERSATION.test(plain)) return false;
   const native = NATIVE_FAMILY[driver];
+  // Its agent knows Gemini models by name and thinking level only (`gemini-4-neon-high`).
+  if (driver === "antigravity") return /^gemini-.+-(low|medium|high|xhigh)$/iu.test(plain);
   if (native === undefined) return true;
   const family = modelFamilyOf(model);
   if (family === native) return true;
@@ -227,8 +227,21 @@ export function applyAiAccountsToProviders(
         message: `No AI account is allowed for you in ${picker.spaceName ?? "this Space"}.`,
       };
     }
-    const gateway = AI_GATEWAY_DRIVERS.has(provider.driver);
-    const models = gateway ? gatewayModelsOf(provider, accounts) : provider.models;
+    const onGateway = accounts.filter(
+      (account) => aiAccountRouteOf(provider.driver, account) === "gateway",
+    );
+    const gateway = onGateway.length > 0;
+    const direct = onGateway.length < accounts.length;
+    const served = gateway ? gatewayModelsOf(provider, onGateway) : [];
+    // A direct account runs the agent's own catalog, beside what the gateway serves.
+    const models = !gateway
+      ? provider.models
+      : direct
+        ? [
+            ...served,
+            ...provider.models.filter(({ slug }) => !served.some((model) => model.slug === slug)),
+          ]
+        : served;
     const native = NATIVE_FAMILY[provider.driver];
     if (gateway && models.length === 0 && native !== undefined) {
       return {

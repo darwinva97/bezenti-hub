@@ -9,7 +9,9 @@ import * as NodePath from "node:path";
 import { DEBIAN_PACKAGES } from "../preview/PreviewBrowserHost.ts";
 import {
   cachedUntilAvailable,
+  failureReasonOf,
   makeContextReadable,
+  outdatedImageTags,
   SANDBOX_IMAGE_FILES,
   stagingEnvironment,
 } from "./SandboxImage.ts";
@@ -130,4 +132,44 @@ it("makes the build context readable inside the image, whatever the umask it was
   } finally {
     NodeFS.rmSync(context, { recursive: true, force: true });
   }
+});
+
+it("frees older versions' images, both tags, but not the running one's nor the newest before it", () => {
+  const image = "localhost/t3code-sandbox:0.1.7-rc.123";
+  const tagsOf = (version: string, time: string) => [
+    `localhost/t3code-sandbox:${version}`,
+    `localhost/t3code-sandbox:${version}-${time}`,
+  ];
+  const others = [
+    "localhost/t3code-sandbox:mine",
+    "localhost/other:0.1.7-rc.1",
+    "<none>:<none>",
+    "",
+  ];
+  const tags = [
+    ...tagsOf("0.1.7-rc.123", "20261222061300"),
+    ...tagsOf("0.1.7-rc.119", "20261221121657"),
+    ...tagsOf("0.1.7-rc.98", "20261212100000"),
+    ...tagsOf("0.1.7-rc.74", "20261204171948"),
+    ...others,
+  ];
+  const input = { tags, image, ownVersion: "0.1.7-rc.123", runningVersion: "0.1.7-rc.74" };
+  // Before a build: rc.98 goes; rc.74 runs, and rc.119 is the newest of the rest.
+  assert.deepEqual(outdatedImageTags(input), tagsOf("0.1.7-rc.98", "20261212100000"));
+  // After it, earlier builds' timed tags go too, and this build's stays.
+  assert.deepEqual(outdatedImageTags({ ...input, builtTag: `${image}-20261223000000` }), [
+    `${image}-20261222061300`,
+    "localhost/t3code-sandbox:0.1.7-rc.119-20261221121657",
+    ...tagsOf("0.1.7-rc.98", "20261212100000"),
+    "localhost/t3code-sandbox:0.1.7-rc.74-20261204171948",
+  ]);
+});
+
+it("says why a build failed: the command's own error, else its last line", () => {
+  assert.equal(
+    failureReasonOf(["STEP 14/22", "Error: creating layer: no space left on device", "", "done"]),
+    "Error: creating layer: no space left on device",
+  );
+  assert.equal(failureReasonOf(["one", "two", " "]), "two");
+  assert.isUndefined(failureReasonOf([]));
 });

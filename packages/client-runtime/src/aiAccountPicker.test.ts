@@ -96,6 +96,37 @@ describe("applyAiAccountsToProviders", () => {
     ]);
   });
 
+  it("offers Antigravity on its subscription, with the Gemini names its agent knows", () => {
+    const antigravity: ServerProvider = {
+      ...claude,
+      instanceId: ProviderInstanceId.make("antigravity"),
+      driver: ProviderDriverKind.make("antigravity"),
+      models: [{ slug: "machine-model", name: "Machine", isCustom: false, capabilities: null }],
+    };
+    const google = {
+      ...picker.accounts[1]!,
+      models: ["gemini-4-neon-xhigh", "gemini-3-flash", "claude-sonnet-5-5-high"],
+    };
+    const shown = (accounts: AiAccountPickerResult["accounts"]) =>
+      applyAiAccountsToProviders([antigravity], { ...picker, accounts })[0]!;
+    expect(shown([google]).status).toBe("ready");
+    expect(shown([google]).models.map((model) => model.slug)).toEqual(["gemini-4-neon-xhigh"]);
+    // A Gemini key runs the agent's own catalog, beside the subscription's.
+    const key = {
+      ...google,
+      id: acmeClaude,
+      type: "direct",
+      provider: "gemini",
+      models: [],
+    } as const;
+    expect(shown([google, key]).models.map((model) => model.slug)).toEqual([
+      "gemini-4-neon-xhigh",
+      "machine-model",
+    ]);
+    // Another subscription does not run it.
+    expect(shown([picker.accounts[0]!]).status).not.toBe("ready");
+  });
+
   it("lists each family under its own agent, and the families without one under Codex", () => {
     const mixed: AiAccountPickerResult = {
       ...picker,

@@ -324,6 +324,10 @@ rest, so any other door (ticket 06's relay included) reuses it.
   `/api/ai/openai/v1/{chat/completions,responses,models}`, Claude
   `/api/ai/anthropic/v1/{messages,messages/count_tokens,models}`, Gemini
   `/api/ai/gemini/v1beta/models` and `/api/ai/gemini/v1beta/models/<model>:{generateContent,streamGenerateContent}`.
+  Codex's own tools add `/api/ai/openai/v1/{images/generations,images/edits,alpha/search}`, for a
+  Thread's key only and never moving its header's account and model. Codex offers them to a
+  provider without an OpenAI sign-in only when it sets `x-openai-actor-authorization`, which
+  `codexGatewayConfigArgs` does on a ChatGPT account.
   Each maps to one fixed CLIProxyAPI path; anything else under `/api/ai/` (its management API,
   `/v0`, dot segments, `%2F`, embeddings…) is 404 and reaches nothing. The model lists are answered
   by the Hub: plain names of what the key may use (the Thread's account, or every allowed one).
@@ -850,6 +854,12 @@ Decisions; the rule is `ai/AiGatewaySessions.ts` (`plan` → `direct`, `issueDir
   (`gemini` → `GEMINI_API_KEY`, `vertex` → `GOOGLE_API_KEY`, a Vertex AI express key, its «Agent
   Platform» method), Cursor (`CURSOR_API_KEY`), Kiro (`KIRO_API_KEY`), Fx (`AI_GATEWAY_API_KEY`),
   Muse (`meta` → `META_API_KEY`), ACP Registry (Devin only, `DEVIN_TOKEN`) and Grok (`XAI_API_KEY`).
+- **Antigravity also runs on the gateway** (`aiAccountRouteOf`), on an Antigravity subscription
+  only: `GEMINI_API_KEY` is the Thread's gateway key and `GOOGLE_GEMINI_BASE_URL` the relay, signed
+  in as `gemini-api-key` whatever the instance's method, in the Thread's own profile. Its agent asks
+  for `gemini-4-neon` with a thinking level while the account lists `gemini-4-neon-high`:
+  `antigravityModelOf` maps one to the other. The picker lists only the account's Gemini models that
+  end in a level, the names the agent knows. Executor contract **21**; an older machine is refused.
 - **Grok stays direct.** Checked with `@xai-official/grok` 1.0.77 against a fake upstream:
   `GROK_CLI_CHAT_PROXY_BASE_URL` routes chat only in session-token mode (`GROK_AUTH_PROVIDER_COMMAND`,
   which then also calls `/v1/user`, `/v1/settings`, `/v1/bundle/archive`); with `XAI_API_KEY` set the

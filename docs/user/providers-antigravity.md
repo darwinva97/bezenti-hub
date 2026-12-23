@@ -29,6 +29,10 @@ Choose **Sign-in method** in the Antigravity instance settings:
 
 API keys are stored outside `settings.json`, and ambient `GEMINI_API_KEY` / Google env vars do not override the instance's configured method.
 
+### On a Hub
+
+Threads in a Space can use the Owner's Antigravity subscription (**Settings → AI accounts**) with no Google sign-in on the machine. The model picker lists the Gemini models that subscription serves; its Claude models stay under Claude Code, Codex, OpenCode and Pi.
+
 ## Models, planning, and goals
 
 - Models (including Claude and GPT when included in your plan) and thinking levels come from your Antigravity account.

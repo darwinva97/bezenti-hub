@@ -15,6 +15,7 @@ import {
   HUB_MACHINE_ENVIRONMENT_ID,
   isListedMachine,
   type EnvironmentSelfReport,
+  type EnvironmentUpdateFailure,
   type EnvironmentSelfResult,
   EnvironmentGrantLimits,
   type LentSandboxAssignment,
@@ -251,6 +252,9 @@ export type CredentialCheck =
       readonly lent: boolean;
     }
   | { readonly _tag: "refused"; readonly reason: EnvironmentCloseReason };
+
+/** A machine's reason for a failed update is cut here. */
+const UPDATE_FAILURE_MAX_CHARS = 600;
 
 /** A machine's version, and whether the Hub runs another one. */
 const versionOf = (row: { readonly lastServerVersion?: string | null }) => {
@@ -622,6 +626,14 @@ export class EnvironmentRegistry extends Context.Service<
       credential: string | undefined,
       report: EnvironmentSelfReport,
     ) => Effect.Effect<Option.Option<EnvironmentSelfResult>, EnvironmentStorageError>;
+    /**
+     * Why the machine could not move to this Hub's version, kept in memory: it says so again at
+     * each try. False when its own credential is refused.
+     */
+    readonly recordUpdateFailure: (
+      credential: string | undefined,
+      failure: EnvironmentUpdateFailure,
+    ) => Effect.Effect<boolean, EnvironmentStorageError>;
     /** What the machine last said of hosting Sandboxes; None when it never did. */
     readonly sandboxHostOf: (
       environmentId: EnvironmentId,
@@ -759,6 +771,9 @@ const make = Effect.fn("EnvironmentRegistry.make")(function* (options: RegistryO
     readonly grantId: string;
     readonly environmentId: EnvironmentId;
   }>();
+
+  /** By machine, its last failed update; one to another version than this Hub's says nothing. */
+  const updateFailures = new Map<string, EnvironmentUpdateFailure>();
 
   const sha256 = (value: string) =>
     digester.digest(Digest.sha256, new TextEncoder().encode(value)).pipe(
@@ -1029,10 +1044,15 @@ const make = Effect.fn("EnvironmentRegistry.make")(function* (options: RegistryO
         row.kind !== "sandbox" &&
         AccessPolicy.isAllowed(decide(principal, "environment.rename", resource));
       const issues = canManage ? yield* uploadIssues.of(summary.id) : [];
+      const updateFailure =
+        canManage && versionOf(row).versionBehind ? updateFailures.get(summary.id) : undefined;
       summaries.push({
         ...summary,
         canManage,
         ...(issues.length === 0 ? {} : { uploadIssues: issues }),
+        ...(updateFailure?.targetVersion === packageJson.version
+          ? { updateError: updateFailure.message }
+          : {}),
       });
     }
     const made = new Set(rows.flatMap((row) => (isHubSandbox(row) ? [row.spaceId] : [])));
@@ -1770,6 +1790,18 @@ const make = Effect.fn("EnvironmentRegistry.make")(function* (options: RegistryO
     `;
     return credential;
   });
+
+  const recordUpdateFailure: EnvironmentRegistry["Service"]["recordUpdateFailure"] = Effect.fn(
+    "EnvironmentRegistry.recordUpdateFailure",
+  )(function* (credential, failure) {
+    const machine = yield* machineOf(credential);
+    if (Option.isNone(machine) || (yield* rowRefusal(machine.value)) !== undefined) return false;
+    updateFailures.set(machine.value.environmentId, {
+      targetVersion: failure.targetVersion,
+      message: failure.message.slice(0, UPDATE_FAILURE_MAX_CHARS),
+    });
+    return true;
+  }, Effect.mapError(storageError));
 
   const reportSelf: EnvironmentRegistry["Service"]["reportSelf"] = Effect.fn(
     "EnvironmentRegistry.reportSelf",
@@ -2533,6 +2565,7 @@ const make = Effect.fn("EnvironmentRegistry.make")(function* (options: RegistryO
     released: Stream.fromPubSub(releases),
     selfOf,
     reportSelf,
+    recordUpdateFailure,
     sandboxHostOf,
     openLentSandbox,
     closeLentSandbox,

@@ -24,6 +24,9 @@
 
 FROM docker.io/library/debian:bookworm-slim
 
+# First, so every later layer carries it: the Hub finds by it what a failed build left on disk.
+LABEL io.t3code.sandbox-layer="1"
+
 # Node of the repository's `engines` (package.json).
 ARG NODE_VERSION=26.12.1
 
@@ -129,6 +132,13 @@ ENV NPM_CONFIG_FETCH_RETRIES=5 \
     NPM_CONFIG_FETCH_RETRY_MINTIMEOUT=20000 \
     NPM_CONFIG_FETCH_RETRY_MAXTIMEOUT=120000 \
     NPM_CONFIG_FETCH_TIMEOUT=600000
+# Antigravity's CLI is not on npm: Google's archive, by version and sha512 (its updater's manifest,
+# manifests/linux_{amd64,arm64}.json). In the same step, since a layer more is a whole copy of the
+# image on a machine whose Podman uses vfs. Off by default elsewhere, so the image turns it on.
+ARG AGY_RELEASE=1.6.3-6436761342181376
+ARG AGY_SHA512_AMD64=f54007ef7aaafea36535459780c4450f86bf37c402503a87d880363645400eab63fda19fcf2deb55e451bbf901968ece1590e648a91e43be3ac072314ce1104f
+ARG AGY_SHA512_ARM64=2dfabab22d081f94d9b6abfddd2a06dc2afacbd64fc13889d128f644c1cdc1742db510351c38925a12d1f5da2c7c9bab5ce88f938df62517d8205e4e25b741a6
+ENV T3CODE_DEFAULT_PROVIDERS=antigravity
 COPY clis/package.json clis/package-lock.json /opt/t3/clis/
 RUN set -eu; \
     cd /opt/t3/clis; \
@@ -141,6 +151,15 @@ RUN set -eu; \
     npm rebuild --foreground-scripts @anthropic-ai/claude-code opencode-ai; \
     for bin in claude codex opencode pi grok; do ln -s "/opt/t3/clis/node_modules/.bin/${bin}" "/usr/local/bin/${bin}"; done; \
     npm cache clean --force; rm -rf /root/.npm; \
+    case "$(dpkg --print-architecture)" in \
+      amd64) agy_path=linux-x64/cli_linux_x64; agy_sha512="${AGY_SHA512_AMD64}" ;; \
+      arm64) agy_path=linux-arm/cli_linux_arm64; agy_sha512="${AGY_SHA512_ARM64}" ;; \
+    esac; \
+    curl -fsSL --retry 5 --retry-all-errors -o /tmp/agy.tar.gz "https://storage.googleapis.com/antigravity-public/antigravity-cli/${AGY_RELEASE}/${agy_path}.tar.gz"; \
+    echo "${agy_sha512}  /tmp/agy.tar.gz" | sha512sum -c -; \
+    tar -xzf /tmp/agy.tar.gz -C /usr/local/bin --no-same-owner antigravity; \
+    mv /usr/local/bin/antigravity /usr/local/bin/agy; chmod 755 /usr/local/bin/agy; rm /tmp/agy.tar.gz; \
+    agy --version; \
     claude --version; codex --version; opencode --version; pi --version; grok --version
 
 # The server last, so a new Hub version rebuilds only these layers.

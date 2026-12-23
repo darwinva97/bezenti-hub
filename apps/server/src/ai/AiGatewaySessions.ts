@@ -6,11 +6,13 @@
 import {
   AI_DIRECT_CONTRACT_VERSION,
   AI_DIRECT_DRIVERS,
+  AI_GATEWAY_ANTIGRAVITY_CONTRACT_VERSION,
   AI_GATEWAY_CONTRACT_VERSION,
   AI_GATEWAY_DRIVERS,
   type AiAccountId,
   type AiGatewayAccess,
   AiGatewaySessionError,
+  aiAccountRouteOf,
   aiDirectVariableOf,
   type EnvironmentId,
   HUB_MACHINE_ENVIRONMENT_ID,
@@ -198,24 +200,9 @@ const make = Effect.gen(function* () {
     readonly modelSelection: ModelSelection;
     readonly ownerUserId: UserId;
     readonly spaceId: SpaceId;
-    readonly allowed: ReadonlyArray<AllowedAiAccounts.AllowedAiAccount>;
+    readonly account: AllowedAiAccounts.AllowedAiAccount;
   }) {
-    const choice = yield* chooseAiAccount({
-      driver: input.driver,
-      allowed: input.allowed,
-      chosen: input.modelSelection.aiAccountId,
-      model: input.modelSelection.model,
-      modelsOf: () => Effect.succeedNone,
-      atTheDoor: false,
-    });
-    if (choice._tag === "refused") {
-      return refused(
-        new AiGatewaySessionError({
-          reason: choice.reason === "no-ai-account" ? "no-ai-account" : "not-allowed",
-        }),
-      );
-    }
-    const account = choice.account;
+    const account = input.account;
     const variable = aiDirectVariableOf(input.driver, account.provider);
     const rows = yield* sql<{ readonly credentialId: string | null }>`
       SELECT credential_id AS "credentialId" FROM ai_accounts
@@ -252,17 +239,19 @@ const make = Effect.gen(function* () {
     }
     const direct = AI_DIRECT_DRIVERS.has(input.driver);
     // A machine too old for the gateway (or for a direct credential) gets nothing, and says why.
-    if (
-      input.target.contractVersion <
-      (direct ? AI_DIRECT_CONTRACT_VERSION : AI_GATEWAY_CONTRACT_VERSION)
-    ) {
-      const environmentName = yield* machineNameOf(sql, input.target.environmentId);
-      return refused(
+    const outdated = Effect.map(machineNameOf(sql, input.target.environmentId), (environmentName) =>
+      refused(
         new AiGatewaySessionError({
           reason: "outdated-machine",
           ...(environmentName === undefined ? {} : { environmentName }),
         }),
-      );
+      ),
+    );
+    if (
+      input.target.contractVersion <
+      (direct ? AI_DIRECT_CONTRACT_VERSION : AI_GATEWAY_CONTRACT_VERSION)
+    ) {
+      return yield* outdated;
     }
     // The Thread's turn owner in its Space now: the User every request of the key acts for.
     const space = yield* spaces
@@ -277,16 +266,7 @@ const make = Effect.gen(function* () {
     const everyAllowed = yield* allowedAccounts
       .for(owner.value, space.value.id)
       .pipe(Effect.orElseSucceed(() => []));
-    if (direct) {
-      return yield* planDirect({
-        driver: input.driver,
-        modelSelection: input.modelSelection,
-        ownerUserId: owner.value,
-        spaceId: space.value.id,
-        allowed: everyAllowed,
-      });
-    }
-    // Through the gateway only, in AllowedAiAccounts' order: what the gateway itself routes to.
+    // In AllowedAiAccounts' order: what the gateway itself routes to.
     const choice = yield* chooseAiAccount({
       driver: input.driver,
       allowed: everyAllowed,
@@ -309,6 +289,18 @@ const make = Effect.gen(function* () {
       );
     }
     const account = choice.account;
+    if (aiAccountRouteOf(input.driver, account) === "direct") {
+      return yield* planDirect({
+        driver: input.driver,
+        modelSelection: input.modelSelection,
+        ownerUserId: owner.value,
+        spaceId: space.value.id,
+        account,
+      });
+    }
+    if (direct && input.target.contractVersion < AI_GATEWAY_ANTIGRAVITY_CONTRACT_VERSION) {
+      return yield* outdated;
+    }
     const served =
       input.modelSelection.model.trim().length > 0
         ? gatewayModelOf(input.modelSelection.model)

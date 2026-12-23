@@ -29,6 +29,7 @@ import * as AiGatewayActivity from "./AiGatewayActivity.ts";
 import type { GatewayCaller } from "./AiGatewayKeys.ts";
 import * as GrantCaps from "./GrantCaps.ts";
 import {
+  antigravityModelOf,
   bodyTemplate,
   CHOSEN_NOT_ALLOWED,
   errorBody,
@@ -401,6 +402,8 @@ const make = Effect.fn("AiGatewayProxy.make")(function* (limits: AiGatewayProxyL
         } satisfies ProxyAnswer;
       }
 
+      if (route.tool === true && caller.kind !== "thread") return refuse(shape, 404, "Not found.");
+
       let recorded = false;
       // For an access key's estimate (access-keys ticket 04): the request's bytes, the answer's
       // bytes delivered, and what the tap had read of its usage.
@@ -553,6 +556,19 @@ const make = Effect.fn("AiGatewayProxy.make")(function* (limits: AiGatewayProxyL
           { concurrency: "unbounded" },
         ),
       );
+      const antigravity = new Set(
+        allowed.filter(({ provider }) => provider === "antigravity").map(({ id }) => id),
+      );
+      /** The account's own name of a model it serves; undefined when it does not. */
+      const servedAs = (accountId: AiAccountId, name: string) => {
+        const models = served.get(accountId);
+        if (models === undefined) return undefined;
+        const own =
+          shape === "gemini" && antigravity.has(accountId)
+            ? antigravityModelOf(models, name, json)
+            : name;
+        return models.has(own) ? own : undefined;
+      };
       // An access key's models are checked before any account is chosen (access-keys ticket 02):
       // a model it may not use reaches no account, whoever serves it.
       const allowedModels = caller.allowedModels;
@@ -602,7 +618,7 @@ const make = Effect.fn("AiGatewayProxy.make")(function* (limits: AiGatewayProxyL
         // An access key routes as a User key does: `acct-<id>/` pins only an account it reaches.
         keyKind: caller.kind,
         requested,
-        serves: (accountId, model) => served.get(accountId)?.has(model) === true,
+        serves: (accountId, model) => servedAs(accountId, model) !== undefined,
       });
       if (plan._tag === "refused") return yield* refuseRecorded(plan.status, plan.message);
       model = plan.model;
@@ -646,7 +662,10 @@ const make = Effect.fn("AiGatewayProxy.make")(function* (limits: AiGatewayProxyL
       const query = shape === "gemini" && request.sse ? "?alt=sse" : "";
       const client = HttpClient.withScope(httpClient);
       const send = (account: RoutableAccount) => {
-        const upstreamModel = upstreamModelOf(account.id, plan.model);
+        const upstreamModel = upstreamModelOf(
+          account.id,
+          servedAs(account.id, plan.model) ?? plan.model,
+        );
         return client
           .execute(
             HttpClientRequest.post(
@@ -738,11 +757,15 @@ const make = Effect.fn("AiGatewayProxy.make")(function* (limits: AiGatewayProxyL
           return refuse(shape, status, upstreamErrorMessage(response.status, text));
         }
         // Counting tokens is not using the account: the Thread's header does not move for it.
-        if (caller.threadId !== null && !route.route.endsWith("/count_tokens")) {
+        if (
+          caller.threadId !== null &&
+          route.tool !== true &&
+          !route.route.endsWith("/count_tokens")
+        ) {
           yield* activity.noteInUse({
             threadId: caller.threadId,
             accountId: account.id,
-            model: plan.model,
+            model: servedAs(account.id, plan.model) ?? plan.model,
             provider: account.provider,
           });
         }

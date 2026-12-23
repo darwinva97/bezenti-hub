@@ -194,6 +194,11 @@ function describe(
       {providers.length > 0 ? (
         <span className="mt-2 block">{`Providers: ${providers.join(", ")}`}</span>
       ) : null}
+      {environment.updateError === undefined ? null : (
+        <span className="mt-1 block text-warning-foreground" data-update-error>
+          {`Could not update itself to the Hub's version: ${environment.updateError}`}
+        </span>
+      )}
       {(environment.uploadIssues ?? []).map((issue) => (
         <span
           key={`${issue.projectId}:${issue.threadId ?? ""}`}

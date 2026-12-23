@@ -28,14 +28,16 @@ import {
   DEDICATED_IMAGE_RECHECK_MS,
   dedicatedHomesIn,
   dedicatedSandboxIdOf,
-  followHubVersionOf,
-  HUB_VERSION_ASK_MS,
-  HUB_VERSION_FIRST_ASK_MS,
   type HubAnswer,
   superviseDedicatedSandbox,
 } from "./DedicatedHost.ts";
 import type { JoinedConnectionState } from "./JoinedHub.ts";
-import { makeFollowerWith } from "./JoinedHubUpdate.ts";
+import {
+  followHubVersionOf,
+  HUB_VERSION_ASK_MS,
+  HUB_VERSION_FIRST_ASK_MS,
+  makeFollowerWith,
+} from "./JoinedHubUpdate.ts";
 import type { JoinedHubState } from "./joinedHubState.ts";
 
 const joined: JoinedHubState = {

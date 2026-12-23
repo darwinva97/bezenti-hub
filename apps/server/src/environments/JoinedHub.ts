@@ -435,7 +435,19 @@ const layerConnector = (joined: JoinedHubState, credential: Option.Option<string
         attempt: 0,
         lastError: null,
       });
-      const followHubVersion = yield* JoinedHubUpdate.makeFollower(joined.sandboxed === true);
+      const followHubVersion = yield* JoinedHubUpdate.makeFollower(
+        joined.sandboxed === true,
+        Option.isNone(credential)
+          ? undefined
+          : JoinedHubUpdate.reportUpdateFailureAt(joined.hubUrl, credential.value),
+      );
+      const welcomedBy = yield* Ref.make<string | undefined>(undefined);
+      if (joined.sandboxed !== true) {
+        yield* JoinedHubUpdate.followHubVersionOf({
+          askVersion: Ref.get(welcomedBy),
+          follow: followHubVersion,
+        }).pipe(Effect.forkScoped);
+      }
       const run = Effect.gen(function* () {
         if (Option.isNone(credential)) {
           return yield* Ref.set(state, {
@@ -472,6 +484,7 @@ const layerConnector = (joined: JoinedHubState, credential: Option.Option<string
                     Effect.flatMap((now) =>
                       Ref.set(state, { _tag: "connected", since: DateTime.formatIso(now) }),
                     ),
+                    Effect.andThen(Ref.set(welcomedBy, welcome.serverVersion)),
                     Effect.andThen(followHubVersion(welcome.serverVersion)),
                   ),
           });

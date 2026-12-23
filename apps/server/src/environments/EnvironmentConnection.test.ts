@@ -352,6 +352,25 @@ it.effect("the Hub says its version, keeps each machine's and marks the ones on 
     const [, laptop] = yield* listEnvironments(server, owner);
     assert.equal(laptop!.serverVersion, "0.0.1-test.1");
     assert.isTrue(laptop!.versionBehind);
+    assert.isUndefined(laptop!.updateError);
+
+    // Why it could not update itself, as the machine says it: only about this Hub's version.
+    const registry = Context.get(
+      server.services as unknown as Context.Context<EnvironmentRegistry.EnvironmentRegistry>,
+      EnvironmentRegistry.EnvironmentRegistry,
+    );
+    const failed = (targetVersion: string) =>
+      registry
+        .recordUpdateFailure(joined.credential, { targetVersion, message: "no space left" })
+        .pipe(
+          Effect.andThen(listEnvironments(server, owner)),
+          Effect.map((list) => list.find((entry) => entry.id === joined.environmentId)),
+        );
+    assert.isUndefined((yield* failed("0.0.2-test.1"))!.updateError);
+    assert.equal((yield* failed(hubVersion!))!.updateError, "no space left");
+    assert.isFalse(
+      yield* registry.recordUpdateFailure("unknown", { targetVersion: hubVersion!, message: "x" }),
+    );
 
     const other = yield* joinMachine(server, authenticator, owner);
     yield* Deferred.await((yield* connect(server, other, { serverVersion: hubVersion! })).welcomed);

@@ -635,6 +635,8 @@ export const AntigravityDriver: ProviderDriver<
       session: {
         readonly aiCredential?: { readonly name: string; readonly value: string } | undefined;
         readonly threadId?: string | undefined;
+        /** The credential is the Thread's gateway key: the instance's sign-in method is not used. */
+        readonly onAiGateway?: true | undefined;
       } = {},
       profileMcpLogFile?: string,
     ): Effect.fn.Return<
@@ -647,12 +649,16 @@ export const AntigravityDriver: ProviderDriver<
       AcpErrors.AcpError | ProviderSetupError,
       Scope.Scope
     > {
-      const { aiCredential, threadId } = session;
+      const { aiCredential, threadId, onAiGateway } = session;
       // Spec 4 ticket 07: a Hub turn runs on its direct AI account (a Gemini API key, or a Vertex
       // AI express key), in a profile of its own that never held a Google sign-in. An instance
       // set to sign in with an account never starts one: the Owner's Google account is the
       // gateway's alone.
-      if (aiCredential !== undefined && antigravityAuthUsesBrowser(settings.authMethod)) {
+      if (
+        aiCredential !== undefined &&
+        onAiGateway !== true &&
+        antigravityAuthUsesBrowser(settings.authMethod)
+      ) {
         return yield* new ProviderSetupError({
           instanceId,
           operation: "configure",
@@ -808,6 +814,7 @@ export const AntigravityDriver: ProviderDriver<
         readonly directCredential?: { readonly name: string; readonly value: string };
         readonly threadId?: string;
         readonly aiCredential?: string;
+        readonly onAiGateway?: true;
       },
     ): Effect.fn.Return<
       AcpSessionRuntime.AcpSessionRuntime["Service"],
@@ -820,6 +827,7 @@ export const AntigravityDriver: ProviderDriver<
         processEnvironment: threadEnvironment,
         directCredential,
         aiCredential: _credentialName,
+        onAiGateway,
         threadId,
         profileMcpLogFile,
         ...runtimeInput
@@ -829,7 +837,7 @@ export const AntigravityDriver: ProviderDriver<
         threadEnvironment === undefined
           ? processEnvironment
           : { ...processEnvironment, ...threadEnvironment },
-        { aiCredential: directCredential, threadId },
+        { aiCredential: directCredential, threadId, onAiGateway },
         profileMcpLogFile,
       );
       const { makeAntigravityAcpRuntime } = yield* loadAcpSupport;
@@ -1273,7 +1281,7 @@ export const AntigravityDriver: ProviderDriver<
           })),
         ),
       planSelectionTransition: (transition) => Effect.succeed(acpSelectionTransition(transition)),
-      hubFlags: { acceptsAiCredential: ANTIGRAVITY_AI_CREDENTIALS },
+      hubFlags: { acceptsAiCredential: ANTIGRAVITY_AI_CREDENTIALS, usesAiGateway: true },
       loadModule: () =>
         Promise.all([
           import("../../orchestration-v2/Adapters/AntigravityAdapter.ts"),

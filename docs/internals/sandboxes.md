@@ -394,8 +394,13 @@ pins into `<T3CODE_HOME>/tools/source-control/` when the machine has no copy of 
 ([SourceControlClis.ts](../../apps/server/src/sourceControl/SourceControlClis.ts)). To bump one,
 change its version and both sums in the manifest; nothing resolves "latest" at run time.
 
-Cursor runs inside the server (its SDK). Kiro, Fx, Muse and Antigravity ship no npm CLI; whoever
-needs one installs it in the Sandbox's home.
+Antigravity's `agy` is Google's release archive, pinned by version and sha512 in the `Containerfile`
+(`AGY_*`, from its updater's `manifests/linux_{amd64,arm64}.json`). Antigravity is off by default, so
+the image sets `T3CODE_DEFAULT_PROVIDERS=antigravity`: the providers a machine turns on unless its
+settings say otherwise.
+
+Cursor runs inside the server (its SDK). Kiro, Fx and Muse ship no npm CLI; whoever needs one
+installs it in the Sandbox's home.
 
 The image runs `npm ci --ignore-scripts` on the lockfile, then `npm rebuild` for exactly two
 packages: Claude Code and OpenCode ship a placeholder `bin` that their postinstall replaces with the
@@ -499,8 +504,12 @@ rootless Podman, or when this `t3` is neither a release nor a checkout.
 **Versions.** A build is `<Hub version>-<UTC time>` (`0.1.7-20261107143509`), which the Containerfile
 puts in the label `io.t3code.image-version` (a layer of its own, so every build is a new image).
 It is tagged as the configured image (`T3CODE_SANDBOX_IMAGE`, default
-`localhost/t3code-sandbox:<Hub version>`) and as `<repository>:<version>`. After a build, older builds
-of that repository lose their version tag; one that a running container uses stays until the next.
+`localhost/t3code-sandbox:<Hub version>`) and as `<repository>:<version>`. Before a build, the images
+of older versions go (`outdatedImageTags`), so that a full disk can recover: all but this version's,
+the one the machine's service runs, and the newest of the rest, to go back to. After it, earlier
+builds of the versions kept lose their timed tag, and layers a failed build left untagged go (found
+by the label `io.t3code.sandbox-layer`). An image a container uses stays. With every layer cached,
+Podman may hand back the last build of the same version, under that build's name: it is accepted.
 Each Sandbox records the version it started with; the Owner's view shows them and the newest.
 
 **Updating.**

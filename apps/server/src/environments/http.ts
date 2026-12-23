@@ -398,6 +398,21 @@ const handlers = HttpApiBuilder.group(
         }),
       )
       .handle(
+        "selfUpdateFailure",
+        Effect.fn("environment.environments.selfUpdateFailure")(function* (args) {
+          yield* annotateEnvironmentRequest(args.endpoint.name);
+          const request = yield* HttpServerRequest.HttpServerRequest;
+          if (!isSecureEnvironmentTransport(request)) {
+            return yield* failEnvironmentInvalidRequest("insecure_transport");
+          }
+          const recorded = yield* registry
+            .recordUpdateFailure(bearerOf(args.headers.authorization), args.payload)
+            .pipe(Effect.catchTags({ EnvironmentStorageError: failStorage }));
+          if (!recorded) return yield* failEnvironmentAuthInvalid("invalid_credential");
+          return { recorded };
+        }),
+      )
+      .handle(
         "leave",
         Effect.fn("environment.environments.leave")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.name);

@@ -92,7 +92,12 @@ import {
 } from "@t3tools/shared/toolActivity";
 import { viewedImagePreviewPath } from "@t3tools/shared/mediaPreview";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
-import { applySecretEnv } from "@t3tools/provider-core/server/instanceEnvironment";
+import {
+  aiGatewayProcessOf,
+  applyAiGatewayEnv,
+  applySecretEnv,
+  type AiGatewayProcess,
+} from "@t3tools/provider-core/server/instanceEnvironment";
 import { resolveSpaceMcps } from "@t3tools/provider-core/server/spaceMcps";
 import { offerablePromptSuggestion } from "@t3tools/provider-core/server/promptSuggestion";
 import { makeAcpMcpOverAcpBridge, type AcpMcpOverAcpBridge } from "./mcpOverAcpBridge.ts";
@@ -299,6 +304,8 @@ export interface AcpAdapterRuntimeInput {
    * credential: the agent signs in with it, never with a login the instance stored.
    */
   readonly aiCredential?: string;
+  /** Whether that credential is the Thread's key of the Hub's AI gateway (`aiGateway`). */
+  readonly onAiGateway?: true;
   readonly resumeSessionId?: string;
   readonly interruptPromptOnCancel?: boolean;
   readonly sessionMeta?: NonNullable<AcpSessionRuntime.AcpSessionRuntimeOptions["sessionMeta"]>;
@@ -580,6 +587,14 @@ export interface AcpAdapterFlavor {
    * process drops every ambient AI credential, `applySecretEnv`), from `processEnvironment`.
    */
   readonly acceptsAiCredential?: ReadonlyArray<string>;
+  /**
+   * The agent on the Hub's AI gateway: what its process gets, and which of those variables is the
+   * key it signs in with (`aiCredential`). Without it, a session on the gateway is refused.
+   */
+  readonly aiGateway?: {
+    readonly credential: string;
+    readonly variables: (gateway: AiGatewayProcess) => Record<string, string>;
+  };
   readonly makeRuntime: (
     input: AcpAdapterRuntimeInput,
   ) => Effect.Effect<
@@ -2890,6 +2905,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
     ...(flavor.acceptsAiCredential !== undefined
       ? { acceptsAiCredential: flavor.acceptsAiCredential }
       : {}),
+    ...(flavor.aiGateway === undefined ? {} : { usesAiGateway: true as const }),
     checksVersionAtHandshake: flavor.checksVersionAtHandshake === true,
     getCapabilities: Effect.fn("AcpAdapter.getCapabilities")(function* () {
       return yield* readCapabilities;
@@ -4098,6 +4114,10 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             );
           },
         );
+        const gateway =
+          flavor.aiGateway === undefined ? undefined : yield* aiGatewayProcessOf(driver, input);
+        const gatewayVariables =
+          gateway === undefined ? undefined : flavor.aiGateway!.variables(gateway);
         const makeRuntimeInput = (
           runtimeGeneration: number,
           agentRequests: Set<string>,
@@ -4119,12 +4139,18 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
               ? { spaceMcpServers: acpSpaceMcpServers(input.spaceMcps, input.secretEnv) }
               : {}),
             // Spec 5: the Thread's secrets go into the agent process's environment with the rest.
-            ...(mcpContext.processEnvironment === undefined && input.secretEnv === undefined
+            ...(mcpContext.processEnvironment === undefined &&
+            input.secretEnv === undefined &&
+            gatewayVariables === undefined
               ? {}
               : {
-                  processEnvironment: applySecretEnv(
-                    { ...mcpContext.processEnvironment },
-                    input.secretEnv,
+                  processEnvironment: applyAiGatewayEnv(
+                    applySecretEnv(
+                      { ...mcpContext.processEnvironment },
+                      input.secretEnv,
+                      hostPlatform,
+                    ),
+                    gatewayVariables,
                     hostPlatform,
                   ),
                 }),
@@ -4132,6 +4158,9 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             ...(input.secretEnv?.aiCredential === undefined
               ? {}
               : { aiCredential: input.secretEnv.aiCredential }),
+            ...(gatewayVariables === undefined
+              ? {}
+              : { aiCredential: flavor.aiGateway!.credential, onAiGateway: true as const }),
             ...(resumeSessionId === undefined ? {} : { resumeSessionId }),
             interruptPromptOnCancel: flavor.interruptPromptOnCancel ?? false,
             clientCapabilities: {

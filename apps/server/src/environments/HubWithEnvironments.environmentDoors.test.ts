@@ -44,6 +44,7 @@ const SWEPT_ELSEWHERE: Record<string, string> = {
   "http:environments.grantJoin": "HubWithEnvironments.sshInstall.test.ts: the run's own grant",
   "http:environments.self": "HubWithEnvironments.dedicated.test.ts: the machine's credential",
   "http:environments.selfReport": "HubWithEnvironments.lent.test.ts: a Sandbox's is refused",
+  "http:environments.selfUpdateFailure": "HubWithEnvironments.lent.test.ts: a Sandbox's is refused",
   "http:environments.leave": "HubWithEnvironments.test.ts: the machine's own credential",
   "http:environments.sshInstallStart": "HubWithEnvironments.sshInstall.test.ts: per role",
   "http:environments.sshInstallStatus": "HubWithEnvironments.sshInstall.test.ts: its starter only",

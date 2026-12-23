@@ -131,6 +131,9 @@ export const HTTP_ENDPOINT_RULES: Readonly<Record<string, DoorRule>> = {
   "environments.selfReport": own(
     "the Environment credential of the machine that asks (never a Sandbox's): its own report, and new credentials only for Sandboxes of active Grants of that machine",
   ),
+  "environments.selfUpdateFailure": own(
+    "the Environment credential of the machine that asks (never a Sandbox's): why its own update failed",
+  ),
   "environments.start": ENVIRONMENTS,
   "environments.sshInstallCancel": SSH_INSTALL,
   "environments.sshInstallConfirm": SSH_INSTALL,

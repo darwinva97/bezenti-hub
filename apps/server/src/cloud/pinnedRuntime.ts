@@ -51,6 +51,16 @@ const TRICKLE_DESCRIPTION = "download stayed below the minimum throughput";
 const PINNED_RUNTIME_ARCHIVE_FILE = "t3-runtime-archive";
 // Separate layers share one install lock across this process.
 const pinnedRuntimeInstallLock = Semaphore.makeUnsafe(1);
+/** Versions an update of this process is moving to: nothing on disk names them until it hands over. */
+const runtimesBeingInstalled = new Set<string>();
+
+/** Runs `update` while no prune of this process removes `version`, even one installed hours ago. */
+export const whileInstallingRuntime = <A, E, R>(version: string, update: Effect.Effect<A, E, R>) =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => runtimesBeingInstalled.add(version)),
+    () => update,
+    () => Effect.sync(() => runtimesBeingInstalled.delete(version)),
+  );
 
 export interface PinnedRuntimePaths {
   readonly versionDir: string;
@@ -961,7 +971,7 @@ const selectUnusedRuntimes = Effect.fn("cloud.pinned_runtime.select_unused")(fun
   }
   if (completed.length === 0) return pruned;
 
-  const keep = new Set(input.keep);
+  const keep = new Set([...input.keep, ...runtimesBeingInstalled]);
   if (newest !== undefined) keep.add(newest);
   const stateText = yield* fs
     .readFileString(path.join(input.baseDir, PINNED_RUNTIME_DIR, SERVICE_STATE_FILE))

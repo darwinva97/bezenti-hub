@@ -52,8 +52,16 @@ type ProviderInstanceRegistryHydrationEnv =
   // Adapter ids read which subagent threads predate short ids.
   | SqlClient.SqlClient;
 
+/**
+ * The providers this machine turns on unless its settings say otherwise (comma-separated drivers):
+ * the Sandbox image names those it installs that are off by default elsewhere.
+ */
+const enabledByDefaultOf = (environment: NodeJS.ProcessEnv): ReadonlySet<string> =>
+  new Set((environment.T3CODE_DEFAULT_PROVIDERS ?? "").split(",").filter((name) => name !== ""));
+
 export const deriveProviderInstanceConfigMap = (
   settings: ServerSettings,
+  enabledByDefault: ReadonlySet<string> = new Set(),
 ): ProviderInstanceConfigMap => {
   const merged: Record<string, ProviderInstanceConfig> = { ...settings.providerInstances };
 
@@ -61,7 +69,10 @@ export const deriveProviderInstanceConfigMap = (
     if (driver.metadata.hasDefaultInstance === false) continue;
     const instanceId = defaultInstanceIdForDriver(driver.driverKind);
     if (instanceId in merged) continue;
-    merged[instanceId] = { driver: driver.driverKind };
+    merged[instanceId] = {
+      driver: driver.driverKind,
+      ...(enabledByDefault.has(driver.driverKind) ? { enabled: true } : {}),
+    };
   }
 
   // Probe project-enabled instances even if disabled machine-wide; project threads can still route to them.
@@ -143,6 +154,7 @@ export const layerSettingsWatcher = (
     Effect.gen(function* () {
       const mutator = yield* ProviderInstanceRegistryMutator.ProviderInstanceRegistryMutator;
       const serverSettings = yield* Settings.ServerSettingsService;
+      const enabledByDefault = enabledByDefaultOf(yield* HostProcess.Environment);
       let secretProviders = initialSettings && vaultConfigs(initialSettings);
       yield* settingsChanges.pipe(
         Stream.runForEach(() =>
@@ -151,7 +163,9 @@ export const layerSettingsWatcher = (
           serverSettings.getSettings.pipe(
             Effect.flatMap((current) =>
               Effect.gen(function* () {
-                yield* mutator.reconcile(deriveProviderInstanceConfigMap(current));
+                yield* mutator.reconcile(
+                  deriveProviderInstanceConfigMap(current, enabledByDefault),
+                );
                 // Reconcile leaves instances parked on an unreadable secret alone,
                 // and a corrected secret provider is what can make them readable.
                 const next = vaultConfigs(current);
@@ -190,7 +204,10 @@ export const layer: Layer.Layer<
     const initialConfigMap =
       initialSettings === undefined
         ? ({} as ProviderInstanceConfigMap)
-        : deriveProviderInstanceConfigMap(initialSettings);
+        : deriveProviderInstanceConfigMap(
+            initialSettings,
+            enabledByDefaultOf(yield* HostProcess.Environment),
+          );
 
     // Drivers launch from the host environment, minus launch overrides a policy ignores.
     const hostEnvironment = ManagedProviders.providerHostEnvironment(

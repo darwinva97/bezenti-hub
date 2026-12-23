@@ -36,13 +36,27 @@ export type GatewayRoute =
       readonly pathModel: string | undefined;
       /** Whether the client asked for a stream by the route itself (Gemini). */
       readonly streams: boolean;
+      /**
+       * A tool of Codex's (images, web search), for a Thread's key only: not the model the Thread
+       * runs on, so its header does not move for it.
+       */
+      readonly tool?: true;
     }
   | { readonly _tag: "not-found"; readonly shape: GatewayShape }
   | { readonly _tag: "method-not-allowed"; readonly shape: GatewayShape };
 
-const BODY_ROUTES: Readonly<Record<string, { shape: GatewayShape; upstream: string }>> = {
+const BODY_ROUTES: Readonly<
+  Record<string, { shape: GatewayShape; upstream: string; tool?: true }>
+> = {
   "/openai/v1/chat/completions": { shape: "openai", upstream: "/v1/chat/completions" },
   "/openai/v1/responses": { shape: "openai", upstream: "/v1/responses" },
+  "/openai/v1/images/generations": {
+    shape: "openai",
+    upstream: "/v1/images/generations",
+    tool: true,
+  },
+  "/openai/v1/images/edits": { shape: "openai", upstream: "/v1/images/edits", tool: true },
+  "/openai/v1/alpha/search": { shape: "openai", upstream: "/v1/alpha/search", tool: true },
   "/anthropic/v1/messages": { shape: "anthropic", upstream: "/v1/messages" },
   "/anthropic/v1/messages/count_tokens": {
     shape: "anthropic",
@@ -100,6 +114,7 @@ export const matchGatewayRoute = (method: string, pathname: string): GatewayRout
       upstreamPath: () => body.upstream,
       pathModel: undefined,
       streams: false,
+      ...(body.tool === undefined ? {} : { tool: body.tool }),
     };
   }
   const gemini = GEMINI_CALL.exec(rest);
@@ -272,6 +287,32 @@ export const systemForDeveloper = (json: Record<string, unknown>): Record<string
   ...(Array.isArray(json.messages) ? { messages: asSystem(json.messages) } : {}),
   ...(Array.isArray(json.input) ? { input: asSystem(json.input) } : {}),
 });
+
+const THINKING_LEVELS = ["low", "medium", "high", "xhigh"];
+
+/**
+ * The model an Antigravity account serves for a Gemini call: Antigravity's agent asks for
+ * `gemini-4-neon` with a thinking level, and the account lists `gemini-4-neon-high`. The level
+ * asked for, else the nearest one listed; the name as it is when listed or when none fits.
+ */
+export const antigravityModelOf = (
+  models: ReadonlySet<string>,
+  model: string,
+  json: Record<string, unknown>,
+): string => {
+  if (models.has(model)) return model;
+  const config = json.generationConfig as Record<string, unknown> | null | undefined;
+  const thinking = config?.thinkingConfig as Record<string, unknown> | null | undefined;
+  const asked = THINKING_LEVELS.indexOf(String(thinking?.thinkingLevel ?? "high").toLowerCase());
+  const from = asked === -1 ? THINKING_LEVELS.indexOf("high") : asked;
+  const listed = THINKING_LEVELS.map((level, index) => ({
+    name: `${model}-${level}`,
+    distance: Math.abs(index - from),
+  }))
+    .filter(({ name }) => models.has(name))
+    .toSorted((a, b) => a.distance - b.distance);
+  return listed[0]?.name ?? model;
+};
 
 /** What CLIProxyAPI is asked for: always one account's prefix, never the client's own text. */
 export const upstreamModelOf = (accountId: AiAccountId, model: string) =>

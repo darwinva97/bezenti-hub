@@ -356,7 +356,7 @@ describe("a Space's Sandbox in the composer", () => {
     expect(providersOnEnvironment(hubProviders, null)).toBe(hubProviders);
   });
 
-  it("says where an Antigravity subscription runs when the machine has no Antigravity", () => {
+  it("says which machine lacks a provider", () => {
     const vps = {
       ...acme,
       name: "hub-vps",
@@ -367,7 +367,7 @@ describe("a Space's Sandbox in the composer", () => {
       { instanceId: "kiro", driver: "kiro" },
     ] as never;
     expect(providersOnEnvironment(hubProviders, vps).map((p) => p.unavailableReason)).toEqual([
-      "Not installed on hub-vps. Antigravity subscription models are under Claude Code, Codex, OpenCode and Pi.",
+      "Not installed on hub-vps.",
       "Not installed on hub-vps.",
     ]);
   });

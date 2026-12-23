@@ -27,6 +27,7 @@ import {
   type PinnedRuntimeProgress,
   prunePinnedRuntimes,
   pruneRuntimesOnStart,
+  whileInstallingRuntime,
 } from "./pinnedRuntime.ts";
 import { SERVICE_LAUNCHER_CONTEXT_ENV, SERVICE_LAUNCHER_PROTOCOL } from "./serviceProtocol.ts";
 
@@ -853,6 +854,18 @@ it.layer(NodeServices.layer)("pruning runtimes on start", (it) => {
       const { removed, remaining } = yield* pruneOnStart({ executable: "own runtime" });
       assert.deepEqual(removed, [staleVersion]);
       assert.deepEqual(remaining, [packageJson.version]);
+    }),
+  );
+
+  it.effect("leaves the version an update of this process is moving to", () =>
+    Effect.gen(function* () {
+      const during = yield* whileInstallingRuntime(
+        staleVersion,
+        pruneOnStart({ executable: "own runtime" }),
+      );
+      assert.deepEqual(during.removed, []);
+      const { removed } = yield* pruneOnStart({ executable: "own runtime" });
+      assert.deepEqual(removed, [staleVersion]);
     }),
   );
 

@@ -124,6 +124,8 @@ import {
   EnvironmentJoinStatusRequest,
   EnvironmentLeaveResult,
   EnvironmentSelfReport,
+  EnvironmentUpdateFailure,
+  EnvironmentUpdateFailureResult,
   EnvironmentSelfResult,
   HubEnvironmentList,
   HubEnvironmentOverview,
@@ -1507,6 +1509,15 @@ class EnvironmentHubEnvironmentsHttpApi extends HttpApiGroup.make("environments"
       headers: OptionalBearerHeaders,
       payload: EnvironmentSelfReport,
       success: EnvironmentSelfResult,
+      error: EnvironmentTokenExchangeErrors,
+    }),
+  )
+  // A machine that could not update itself to the Hub's version says why, with its own credential.
+  .add(
+    HttpApiEndpoint.post("selfUpdateFailure", "/api/environments/self/update-failure", {
+      headers: OptionalBearerHeaders,
+      payload: EnvironmentUpdateFailure,
+      success: EnvironmentUpdateFailureResult,
       error: EnvironmentTokenExchangeErrors,
     }),
   )

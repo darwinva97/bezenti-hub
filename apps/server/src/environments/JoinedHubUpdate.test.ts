@@ -1,12 +1,16 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Logger from "effect/Logger";
 import * as TestClock from "effect/testing/TestClock";
 
 import {
   autoUpdateRefusal,
+  followHubVersionOf,
+  HUB_VERSION_ASK_MS,
   makeFollowerWith,
   UPDATE_RETRY_AFTER_MS,
+  updateFailureMessage,
   updateTargetOf,
 } from "./JoinedHubUpdate.ts";
 
@@ -58,20 +62,24 @@ const own = "0.1.7-rc.63";
 const makeFollower = Effect.fn(function* (options: {
   readonly refusal?: string;
   readonly fails?: boolean;
+  readonly takesMs?: number;
 }) {
   const updates: Array<string> = [];
+  const reported: Array<unknown> = [];
   const follow = yield* makeFollowerWith({
     ownVersion: own,
     refusal: options.refusal,
+    report: (failure) => Effect.sync(() => void reported.push(failure)),
     update: (targetVersion) =>
       Effect.sync(() => void updates.push(targetVersion)).pipe(
+        Effect.andThen(options.takesMs === undefined ? Effect.void : Effect.sleep(options.takesMs)),
         Effect.andThen(options.fails === true ? Effect.fail("download failed") : Effect.void),
       ),
   });
   // Each update runs in a fiber of its own: the follower never waits for it.
   const followed = (hubVersion: string | undefined) =>
     follow(hubVersion).pipe(Effect.andThen(TestClock.adjust("1 millis")));
-  return { updates, followed };
+  return { updates, reported, follow, followed };
 });
 
 describe("the follower of the Hub's version", () => {
@@ -99,6 +107,53 @@ describe("the follower of the Hub's version", () => {
     }),
   );
 
+  it.effect("tells the Hub why each attempt failed", () =>
+    Effect.gen(function* () {
+      const { reported, followed } = yield* makeFollower({ fails: true });
+      yield* followed("0.1.7-rc.68");
+      assert.deepEqual(reported, [{ targetVersion: "0.1.7-rc.68", message: "download failed" }]);
+    }),
+  );
+
+  it.effect("never starts a second attempt while a long one still runs", () =>
+    Effect.gen(function* () {
+      const { updates, followed } = yield* makeFollower({ takesMs: UPDATE_RETRY_AFTER_MS * 1.5 });
+      yield* followed("0.1.7-rc.68");
+      yield* TestClock.adjust(UPDATE_RETRY_AFTER_MS);
+      yield* followed("0.1.7-rc.68");
+      assert.lengthOf(updates, 1);
+      yield* TestClock.adjust(UPDATE_RETRY_AFTER_MS);
+      yield* followed("0.1.7-rc.68");
+      assert.lengthOf(updates, 2);
+    }),
+  );
+
+  it.effect("tries again on its own, without the machine reconnecting", () =>
+    Effect.gen(function* () {
+      const { updates, follow } = yield* makeFollower({ fails: true });
+      const following = yield* followHubVersionOf({
+        askVersion: Effect.succeed("0.1.7-rc.68"),
+        follow,
+      }).pipe(Effect.forkChild);
+      yield* TestClock.adjust(HUB_VERSION_ASK_MS);
+      assert.lengthOf(updates, 1);
+      yield* TestClock.adjust(UPDATE_RETRY_AFTER_MS + HUB_VERSION_ASK_MS);
+      assert.lengthOf(updates, 2);
+      yield* Fiber.interrupt(following);
+    }),
+  );
+
+  it("names the step that failed and its cause", () => {
+    const failure = new Error("Install failed while building the image.", {
+      cause: "no space left on device",
+    });
+    assert.equal(
+      updateFailureMessage(failure),
+      "Install failed while building the image. no space left on device",
+    );
+    assert.equal(updateFailureMessage(new Error("plain")), "plain");
+  });
+
   it.effect("ignores the same, an older, a missing or a malformed version", () =>
     Effect.gen(function* () {
       const { updates, followed } = yield* makeFollower({});
@@ -112,8 +167,16 @@ describe("the follower of the Hub's version", () => {
   it.effect("a machine that does not update itself says why instead", () => {
     const warnings: Array<unknown> = [];
     return Effect.gen(function* () {
-      const { updates, followed } = yield* makeFollower({ refusal: "it runs inside a Sandbox" });
+      const { updates, reported, followed } = yield* makeFollower({
+        refusal: "it runs inside a Sandbox",
+      });
       yield* followed("0.1.7-rc.68");
+      // Asked again and again, it warns once.
+      yield* followed("0.1.7-rc.68");
+      assert.deepEqual(reported[0], {
+        targetVersion: "0.1.7-rc.68",
+        message: "This machine does not update itself: it runs inside a Sandbox.",
+      });
       assert.deepEqual(updates, []);
       assert.lengthOf(warnings, 1);
       assert.deepEqual(warnings[0], [

@@ -42,6 +42,7 @@ import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterReg
 import { boundSpaceOf, lentSandboxRefusalOf, spaceRefusalOf } from "../sandboxes/sandboxSpace.ts";
 import * as OrganizationLifecycle from "../spaces/OrganizationLifecycle.ts";
 import * as SpaceDirectory from "../spaces/SpaceDirectory.ts";
+import packageJson from "../../package.json" with { type: "json" };
 import * as EnvironmentRegistry from "./EnvironmentRegistry.ts";
 import { listEnvironments } from "./environments.testkit.ts";
 import { databaseText, processArgsHolding } from "./HubWithEnvironments.secretMasking.testkit.ts";
@@ -102,6 +103,24 @@ const checkOf = (hub: Hub, credential: string) =>
       Effect.orDie,
       Effect.map((check) => (check._tag === "refused" ? check.reason : check.environmentId)),
     );
+
+/** What `/self/update-failure` answers `credential`: its status. */
+const updateFailureStatus = (hub: Hub, credential: string) =>
+  HttpClient.HttpClient.pipe(
+    Effect.flatMap((client) =>
+      HttpClientRequest.post(`${hub.server.url}/api/environments/self/update-failure`).pipe(
+        HttpClientRequest.bearerToken(credential),
+        HttpClientRequest.bodyJson({
+          targetVersion: packageJson.version,
+          message: "no space left on device",
+        }),
+        Effect.flatMap((request) => client.execute(request)),
+      ),
+    ),
+    Effect.map((response) => response.status),
+    Effect.provide(FetchHttpClient.layer),
+    Effect.orDie,
+  );
 
 /** What `/self/report` answers `credential`: its status. */
 const selfReportStatus = (hub: Hub, credential: string) =>
@@ -357,6 +376,8 @@ describe("Hub con Environments: a machine lent to Spaces", () => {
         // A Sandbox's credential does not ask as the machine.
         assert.equal(yield* selfReportStatus(hub, acmeLaunch.credential), 401);
         assert.equal(yield* selfReportStatus(hub, host.native.credential), 200);
+        assert.equal(yield* updateFailureStatus(hub, acmeLaunch.credential), 401);
+        assert.equal(yield* updateFailureStatus(hub, host.native.credential), 200);
         // Neither reaches another Space's repositories; nor its own Space's until it runs one of
         // their Threads (Grants ticket 13, below).
         assert.equal(yield* gitStatus(hub, t.globexProject, acmeLaunch.credential), 403);

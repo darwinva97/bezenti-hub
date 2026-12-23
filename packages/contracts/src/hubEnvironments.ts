@@ -107,6 +107,11 @@ export const HubEnvironmentSummary = Schema.Struct({
   serverVersion: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
   /** The Hub runs another version than this machine: it works badly until it is updated. */
   versionBehind: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Why the machine's last try to move to the Hub's version failed, for whoever manages it. Absent
+   * when none did, and from older Hubs.
+   */
+  updateError: Schema.optionalKey(Schema.String),
   hostname: Schema.NullOr(TrimmedNonEmptyString),
   providers: Schema.Array(EnvironmentProviderSummary),
   resources: Schema.NullOr(EnvironmentHostResources),
@@ -644,6 +649,16 @@ export const EnvironmentSelfReport = Schema.Struct({
   credentialsFor: Schema.Array(TrimmedNonEmptyString),
 });
 export type EnvironmentSelfReport = typeof EnvironmentSelfReport.Type;
+
+/** A machine could not move to the Hub's version, and why (`/self/update-failure`). */
+export const EnvironmentUpdateFailure = Schema.Struct({
+  targetVersion: TrimmedNonEmptyString,
+  message: TrimmedNonEmptyString,
+});
+export type EnvironmentUpdateFailure = typeof EnvironmentUpdateFailure.Type;
+
+export const EnvironmentUpdateFailureResult = Schema.Struct({ recorded: Schema.Boolean });
+export type EnvironmentUpdateFailureResult = typeof EnvironmentUpdateFailureResult.Type;
 
 export const EnvironmentLeaveResult = Schema.Struct({ removed: Schema.Boolean });
 export type EnvironmentLeaveResult = typeof EnvironmentLeaveResult.Type;

@@ -24,6 +24,9 @@
 
 FROM docker.io/library/debian:bookworm-slim
 
+# First, so every later layer carries it: the Hub finds by it what a failed build left on disk.
+LABEL io.t3code.sandbox-layer="1"
+
 # Node of the repository's `engines` (package.json).
 ARG NODE_VERSION=26.12.1
 

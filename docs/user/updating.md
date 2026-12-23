@@ -135,4 +135,7 @@ T3CODE_RELEASE_BASE_URL=https://github.com/<owner>/<repo>/releases/download
   hand, as below.
 - A machine without a release source, or one not run as the boot service, logs that the Hub
   runs a newer version and stays where it is.
-- The log `boot-service.log` says what it did. A failed attempt is tried again after half an hour.
+- The log `boot-service.log` says what it did. A failed attempt is tried again after half an hour,
+  and **Settings → Machines** on the Hub says why it failed to whoever manages the machine.
+- Older Sandbox images are removed when a new one is built: the machine keeps the new version's, the
+  one it was running, and the newest before them.

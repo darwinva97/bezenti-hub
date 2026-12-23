@@ -26,6 +26,7 @@ import * as Schema from "effect/Schema";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as AuditLog from "../audit/AuditLog.ts";
+import { compareExactServiceVersions, isExactServiceVersion } from "../cloud/serviceProtocol.ts";
 import {
   detectRootlessPodman,
   inspectSandboxImage,
@@ -39,6 +40,8 @@ const SANDBOX_IMAGE_SETTING = "T3CODE_SANDBOX_IMAGE";
 const DEFAULT_SANDBOX_IMAGE = `localhost/t3code-sandbox:${packageJson.version}`;
 /** On every image the Hub builds, so it removes only its own old ones. */
 const SANDBOX_IMAGE_LABEL = "io.t3code.sandbox-image";
+/** On every layer of such a build (the Containerfile's first step), finished or not. */
+const SANDBOX_LAYER_LABEL = "io.t3code.sandbox-layer";
 /** A first build downloads Debian, Node and the CLIs; later ones reuse those layers. */
 const BUILD_TIMEOUT_MS = 60 * 60 * 1000;
 const LOG_LINES_KEPT = 400;
@@ -84,6 +87,48 @@ const buildVersion = (now: DateTime.Utc) =>
     .replace(/\.\d+Z$/u, "")
     .replace(/[-:T]/gu, "")}`;
 
+/** `localhost/t3code-sandbox:0.1.7-20261107143509` → `0.1.7`; none for a tag no build made. */
+const versionOfTag = (tag: string, repository: string) => {
+  if (!tag.startsWith(`${repository}:`)) return undefined;
+  const version = tag.slice(repository.length + 1).replace(/-\d{14}$/u, "");
+  return isExactServiceVersion(version) ? version : undefined;
+};
+
+/**
+ * The tags of older builds that can go: every version but this one, the one the service runs and
+ * the newest of the rest, to go back to. A version keeps two tags (`<version>` and
+ * `<version>-<time>`), and its image stays on disk while either is left. With `builtTag`, the
+ * build just made, the timed tags of earlier builds go too. Never `image`, nor a tag no build made.
+ */
+export const outdatedImageTags = (input: {
+  readonly tags: ReadonlyArray<string>;
+  readonly image: string;
+  readonly ownVersion: string;
+  readonly runningVersion?: string | undefined;
+  readonly builtTag?: string;
+}): ReadonlyArray<string> => {
+  const repository = repositoryOf(input.image);
+  const keep = new Set([input.ownVersion]);
+  if (input.runningVersion !== undefined) keep.add(input.runningVersion);
+  const [previous] = input.tags
+    .flatMap((tag) => versionOfTag(tag, repository) ?? [])
+    .filter((version) => version !== input.ownVersion)
+    .toSorted((left, right) => compareExactServiceVersions(right, left));
+  if (previous !== undefined) keep.add(previous);
+  return input.tags.filter((tag) => {
+    if (tag === input.image || tag === input.builtTag) return false;
+    const version = versionOfTag(tag, repository);
+    if (version === undefined) return false;
+    return !keep.has(version) || (input.builtTag !== undefined && /-\d{14}$/u.test(tag));
+  });
+};
+
+/** What a failed command said last of why: its own error line, else its last line. */
+export const failureReasonOf = (lines: ReadonlyArray<string>) => {
+  const said = lines.map((line) => line.trim()).filter((line) => line !== "");
+  return (said.findLast((line) => /^error\b/iu.test(line)) ?? said.at(-1))?.slice(0, 400);
+};
+
 /** Runs a command, handing each line of its output to `onLine`; fails on a non-zero exit. */
 const streamCommand = (
   command: string,
@@ -96,6 +141,12 @@ const streamCommand = (
   },
 ) =>
   Effect.callback<void, SandboxImageBuildError>((resume) => {
+    const lastLines: Array<string> = [];
+    const heard = (line: string) => {
+      lastLines.push(line);
+      if (lastLines.length > 20) lastLines.shift();
+      onLine(line);
+    };
     const child = NodeChildProcess.spawn(command, [...args], {
       ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
       ...(options.env === undefined ? {} : { env: options.env }),
@@ -108,16 +159,17 @@ const streamCommand = (
       stream.on("data", (chunk: string) => {
         const parts = (pending + chunk).split(/\r\n|\r|\n/u);
         pending = (parts.pop() ?? "").slice(0, LINE_MAX_CHARS);
-        for (const line of parts) onLine(line.slice(0, LINE_MAX_CHARS));
+        for (const line of parts) heard(line.slice(0, LINE_MAX_CHARS));
       });
       stream.on("end", () => {
-        if (pending !== "") onLine(pending);
+        if (pending !== "") heard(pending);
       });
     }
     child.on("error", (error) => {
       resume(Effect.fail(new SandboxImageBuildError({ detail: error.message })));
     });
     child.on("close", (code, signal) => {
+      const reason = failureReasonOf(lastLines);
       resume(
         code === 0
           ? Effect.void
@@ -125,7 +177,7 @@ const streamCommand = (
               new SandboxImageBuildError({
                 detail: `${NodePath.basename(command)} ${args[0] ?? ""} ${
                   signal === null ? `exited with code ${code}` : `was stopped (${signal})`
-                }.`,
+                }${reason === undefined ? "." : `: ${reason}`}`,
               }),
             ),
       );
@@ -298,14 +350,43 @@ const prepareContext = Effect.fn("SandboxImage.prepareContext")(function* (
   yield* copyDefinition(NodePath.join(checkout, "apps", "server", "sandbox-image"));
 });
 
+/** Removes the tags {@link outdatedImageTags} names; Podman keeps an image a container uses. */
+const removeOutdatedImages = Effect.fn("SandboxImage.removeOutdated")(function* (input: {
+  readonly image: string;
+  readonly podmanCommand: string;
+  readonly runningVersion?: string | undefined;
+  readonly builtTag?: string;
+}) {
+  const { podmanCommand } = input;
+  const listed = yield* runPodman(
+    [
+      "images",
+      "--filter",
+      `reference=${repositoryOf(input.image)}`,
+      "--filter",
+      `label=${SANDBOX_IMAGE_LABEL}=1`,
+      "--format",
+      "{{.Repository}}:{{.Tag}}",
+    ],
+    { podmanCommand },
+  );
+  const tags = listed.stdout.split("\n").map((line) => line.trim());
+  for (const tag of outdatedImageTags({ ...input, tags, ownVersion: packageJson.version })) {
+    yield* runPodman(["image", "rm", tag], { podmanCommand });
+  }
+});
+
 /**
- * Builds the image and tags it `image` and `<repository>:<version>`, then removes this Hub's older
- * builds of that repository that no container runs. Output goes to `onLine` as it comes.
+ * Builds the image and tags it `image` and `<repository>:<version>`. Older versions' images go
+ * before it, to make room (each takes gigabytes, and a full disk fails every later build), and
+ * earlier builds of this version after it. Output goes to `onLine` as it comes.
  */
 export const buildSandboxImage = Effect.fn("SandboxImage.build")(function* (input: {
   readonly image: string;
   readonly onLine: (line: string) => void;
   readonly podmanCommand?: string;
+  /** The version the machine's service runs now, whose image stays: its Sandboxes use it. */
+  readonly runningVersion?: string | undefined;
   /** Builds the server from this checkout, whatever this process runs from (tests). */
   readonly checkout?: string;
 }) {
@@ -314,7 +395,13 @@ export const buildSandboxImage = Effect.fn("SandboxImage.build")(function* (inpu
     return yield* new SandboxImageBuildError({ detail: "rootless Podman is not available here." });
   }
   const version = buildVersion(yield* DateTime.now);
-  const repository = repositoryOf(input.image);
+  const builtTag = `${repositoryOf(input.image)}:${version}`;
+  const images = {
+    image: input.image,
+    podmanCommand,
+    runningVersion: input.runningVersion,
+  };
+  yield* removeOutdatedImages(images);
   const contextDir = yield* Effect.acquireRelease(
     Effect.sync(() => NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-sandbox-image-"))),
     (dir) => Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
@@ -335,7 +422,7 @@ export const buildSandboxImage = Effect.fn("SandboxImage.build")(function* (inpu
       "--tag",
       input.image,
       "--tag",
-      `${repository}:${version}`,
+      builtTag,
       // The Containerfile labels the image with it, in a layer of its own per build.
       "--build-arg",
       `T3_IMAGE_VERSION=${version}`,
@@ -345,29 +432,17 @@ export const buildSandboxImage = Effect.fn("SandboxImage.build")(function* (inpu
     { timeoutMs: BUILD_TIMEOUT_MS },
   );
   const built = yield* inspectSandboxImage(input.image, input.podmanCommand);
-  if (built === null || built.version !== version) {
+  // With every layer cached, some Podman versions reuse the last build of this version, label
+  // included: the same image under its earlier build's name, and as good as a new one.
+  if (built === null || built.version?.replace(/-\d{14}$/u, "") !== packageJson.version) {
     return yield* new SandboxImageBuildError({ detail: `${input.image} is not the new build.` });
   }
-  // Older builds go once no container runs them; one a running Sandbox uses stays until the next.
-  const tags = yield* runPodman(
-    [
-      "images",
-      "--filter",
-      `reference=${repository}`,
-      "--filter",
-      `label=${SANDBOX_IMAGE_LABEL}=1`,
-      "--format",
-      "{{.Repository}}:{{.Tag}}",
-    ],
-    { podmanCommand },
-  );
-  for (const tag of tags.stdout.split("\n").map((line) => line.trim())) {
-    if (tag === input.image || tag === `${repository}:${version}`) continue;
-    // Only a build's own tag, `<repository>:<version>-<time>`: never one someone else set.
-    if (!tag.startsWith(`${repository}:`) || !/-\d{14}$/u.test(tag)) continue;
-    yield* runPodman(["image", "rm", tag], { podmanCommand }).pipe(Effect.ignore);
-  }
-  input.onLine(`Built ${input.image} (${version}).`);
+  yield* removeOutdatedImages({ ...images, builtTag });
+  // Layers a failed build left behind have no tag; those of the images kept are not dangling.
+  yield* runPodman(["image", "prune", "--force", "--filter", `label=${SANDBOX_LAYER_LABEL}=1`], {
+    podmanCommand,
+  });
+  input.onLine(`Built ${input.image} (${built.version}).`);
   return built;
 }, Effect.scoped);
 

@@ -101,10 +101,6 @@ export const askHubAt = (hubUrl: string, credential: string): Effect.Effect<HubA
     Effect.orElseSucceed((): HubAnswer => ({ _tag: "unreachable" })),
   );
 
-/** How often a dedicated host asks the Hub's version, after a first ask shortly after start. */
-export const HUB_VERSION_ASK_MS = 10 * 60_000;
-export const HUB_VERSION_FIRST_ASK_MS = 30_000;
-
 const decodeHubVersion = HttpClientResponse.schemaBodyJson(
   Schema.Struct({ serverVersion: Schema.String }),
 );
@@ -126,22 +122,6 @@ export const askHubVersionAt = (
       Effect.logDebug("Could not ask the Hub's version", cause).pipe(Effect.as(undefined)),
     ),
   );
-
-/**
- * The host follows the Hub's version itself: its Sandbox's server is the one the Hub welcomes, and
- * that one never updates. Asked shortly after start, then every {@link HUB_VERSION_ASK_MS}.
- */
-export const followHubVersionOf = Effect.fn("DedicatedHost.followHubVersion")(function* (input: {
-  readonly askVersion: Effect.Effect<string | undefined>;
-  readonly follow: (hubVersion: string) => Effect.Effect<void>;
-}) {
-  yield* Effect.sleep(HUB_VERSION_FIRST_ASK_MS);
-  while (true) {
-    const hubVersion = yield* input.askVersion;
-    if (hubVersion !== undefined) yield* input.follow(hubVersion);
-    yield* Effect.sleep(HUB_VERSION_ASK_MS);
-  }
-});
 
 /** The Sandbox homes on disk under `rootDir`: directories only (never its logs). */
 export const dedicatedHomesIn = Effect.fn("DedicatedHost.dedicatedHomesIn")(
@@ -382,9 +362,14 @@ export const layer = (joined: JoinedHubState) =>
         return connector;
       }
       const scope = yield* Effect.scope;
-      const following = yield* followHubVersionOf({
+      // The host follows the Hub's version itself: its Sandbox's server is the one the Hub
+      // welcomes, and that one never updates.
+      const following = yield* JoinedHubUpdate.followHubVersionOf({
         askVersion: askHubVersionAt(joined.hubUrl).pipe(Effect.provide(FetchHttpClient.layer)),
-        follow: yield* JoinedHubUpdate.makeFollower(false),
+        follow: yield* JoinedHubUpdate.makeFollower(
+          false,
+          JoinedHubUpdate.reportUpdateFailureAt(joined.hubUrl, credential.value),
+        ),
       }).pipe(Effect.forkScoped);
       // The runtime's own root, as it derives it.
       const rootDir = path.join(

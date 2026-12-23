@@ -5,6 +5,7 @@
  * records the build in the Hub's audit log. See docs/internals/sandboxes.md, «Base image».
  */
 import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
 
 import {
   AuthStandardClientScopes,
@@ -31,6 +32,7 @@ import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { SERVICE_STATE_FILE, serviceStateActiveVersion } from "../cloud/serviceProtocol.ts";
 import * as SandboxImage from "../sandboxes/SandboxImage.ts";
 import * as ServerOwnership from "../serverOwnership.ts";
 import { readPersistedServerRuntimeState } from "../serverRuntimeState.ts";
@@ -102,10 +104,23 @@ const errorText = (error: unknown) =>
  * A joined machine (a dedicated one runs its Sandbox here) builds its own image in this process,
  * whether or not its server runs: that server serves only `/health`; the audit log is the Hub's.
  */
-const buildOnJoinedMachine = Effect.fn("cli.sandbox.buildOnJoinedMachine")(function* () {
+const buildOnJoinedMachine = Effect.fn("cli.sandbox.buildOnJoinedMachine")(function* (
+  config: ServerConfig.ServerConfig["Service"],
+) {
   const image = yield* SandboxImage.configuredSandboxImage;
+  // An update builds the next version's image while the service still runs this one's.
+  const runningVersion = yield* Effect.sync(() => {
+    try {
+      return serviceStateActiveVersion(
+        NodeFS.readFileSync(NodePath.join(config.baseDir, "runtime", SERVICE_STATE_FILE), "utf8"),
+      );
+    } catch {
+      return undefined;
+    }
+  });
   const built = yield* SandboxImage.buildSandboxImage({
     image,
+    runningVersion,
     onLine: (line) => process.stdout.write(`${line}\n`),
   }).pipe(Effect.mapError((error) => userError(error.message)));
   yield* Console.log(
@@ -164,7 +179,7 @@ const buildCommand = Command.make("build", { ...authLocationFlags }).pipe(
       const config = yield* resolveCliAuthConfig(flags, yield* GlobalFlag.LogLevel, {
         quietLogs: true,
       });
-      if (NodeFS.existsSync(config.joinedHubPath)) return yield* buildOnJoinedMachine();
+      if (NodeFS.existsSync(config.joinedHubPath)) return yield* buildOnJoinedMachine(config);
       return yield* Effect.gen(function* () {
         const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
         const runtimeState = yield* readPersistedServerRuntimeState(config.serverRuntimeStatePath);

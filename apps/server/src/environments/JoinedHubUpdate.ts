@@ -3,8 +3,10 @@
  * Sandboxes, and hands the service over. The version comes from the Hub, the release from the
  * machine's own `T3CODE_RELEASE_BASE_URL`: a Hub can only ask for a newer version published there.
  */
+import type { EnvironmentUpdateFailure } from "@t3tools/contracts";
 import { CLI_RELEASE_SOURCE_ENV, cliReleaseSourceFromUrl } from "@t3tools/shared/cliRelease";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Duration from "effect/Duration";
@@ -13,7 +15,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
-import { HttpClient } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
 import packageJson from "../../package.json" with { type: "json" };
 import { BOOT_SERVICE_UNIT_ENV, BOOT_SERVICE_UNIT_FILE } from "../cloud/bootService.ts";
@@ -21,6 +23,7 @@ import {
   ensurePinnedRuntimeInstalled,
   pinnedRuntimeCommand,
   PinnedRuntimeInstallError,
+  whileInstallingRuntime,
 } from "../cloud/pinnedRuntime.ts";
 import { compareExactServiceVersions } from "../cloud/serviceProtocol.ts";
 import * as ServerConfig from "../config.ts";
@@ -68,7 +71,10 @@ const IMAGE_BUILD_TIMEOUT = Duration.minutes(45);
  * Installs `targetVersion` and hands the service over to it. Succeeds once the handoff is asked:
  * the transient unit then stops this server and starts the new one.
  */
-export const updateTo = Effect.fn("JoinedHub.updateTo")(function* (targetVersion: string) {
+export const updateTo = (targetVersion: string) =>
+  whileInstallingRuntime(targetVersion, installAndHandOver(targetVersion));
+
+const installAndHandOver = Effect.fn("JoinedHub.updateTo")(function* (targetVersion: string) {
   const config = yield* ServerConfig.ServerConfig;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -129,11 +135,16 @@ export const updateTo = Effect.fn("JoinedHub.updateTo")(function* (targetVersion
       command: command.command,
       args: [...command.args, "sandbox", "image", "build", "--base-dir", config.baseDir],
       timeout: IMAGE_BUILD_TIMEOUT,
+      outputMode: "truncate",
     });
     if (built.code !== 0) {
+      // The command ends by saying why on stderr; its stdout is the whole build's.
       return yield* new PinnedRuntimeInstallError({
         step: "building the Sandbox image of the new version",
         exitCode: Number(built.code),
+        cause: SandboxImage.failureReasonOf(
+          built.stderr.split("\n").filter((line) => !/^\s*ERROR\s*$/u.test(line)),
+        ),
       });
     }
   }
@@ -190,33 +201,97 @@ export const ownVersion: string = packageJson.version;
 /** How long a failed update to a version waits before that version is tried again. */
 export const UPDATE_RETRY_AFTER_MS = 30 * 60_000;
 
+/** Why an update failed, in one line for the Hub: the step, and the cause when it names one. */
+export const updateFailureMessage = (error: unknown): string => {
+  if (!(error instanceof Error)) return String(error);
+  const { cause } = error;
+  const why = cause instanceof Error ? cause.message : typeof cause === "string" ? cause : "";
+  return why === "" ? error.message : `${error.message} ${why}`;
+};
+
+/** Tells the Hub at `hubUrl` why this machine could not update itself; a failure to is ignored. */
+export const reportUpdateFailureAt =
+  (hubUrl: string, credential: string) =>
+  (failure: EnvironmentUpdateFailure): Effect.Effect<void> =>
+    HttpClient.HttpClient.pipe(
+      Effect.flatMap((client) =>
+        HttpClientRequest.post(
+          new URL("/api/environments/self/update-failure", hubUrl).toString(),
+        ).pipe(
+          HttpClientRequest.bearerToken(credential),
+          HttpClientRequest.bodyJson(failure),
+          Effect.flatMap((request) => client.execute(request)),
+        ),
+      ),
+      Effect.timeout("10 seconds"),
+      Effect.provide(FetchHttpClient.layer),
+      Effect.asVoid,
+      Effect.catchCause((cause) =>
+        Effect.logDebug("Could not tell the Hub why this machine did not update", cause),
+      ),
+    );
+
+/** How often a machine looks at the Hub's version again, after a first look shortly after start. */
+export const HUB_VERSION_ASK_MS = 10 * 60_000;
+export const HUB_VERSION_FIRST_ASK_MS = 30_000;
+
+/**
+ * Follows the version `askVersion` answers, shortly after start and then every
+ * {@link HUB_VERSION_ASK_MS}: a failed update is tried again without waiting for a reconnection.
+ */
+export const followHubVersionOf = Effect.fn("JoinedHub.followHubVersionOf")(function* (input: {
+  readonly askVersion: Effect.Effect<string | undefined>;
+  readonly follow: (hubVersion: string) => Effect.Effect<void>;
+}) {
+  yield* Effect.sleep(HUB_VERSION_FIRST_ASK_MS);
+  while (true) {
+    const hubVersion = yield* input.askVersion;
+    if (hubVersion !== undefined) yield* input.follow(hubVersion);
+    yield* Effect.sleep(HUB_VERSION_ASK_MS);
+  }
+});
+
 /**
  * Follows the Hub's version as `update` installs it: one attempt at a time, and a failed one is
- * tried again no sooner than {@link UPDATE_RETRY_AFTER_MS} later. With a `refusal`, it only says so.
+ * tried again no sooner than {@link UPDATE_RETRY_AFTER_MS} later. With a `refusal`, it only says
+ * so, once per version. `report` hears why this machine stays behind.
  */
 export const makeFollowerWith = Effect.fn("JoinedHub.makeFollowerWith")(function* <E>(input: {
   readonly ownVersion: string;
   readonly refusal: string | undefined;
   readonly update: (targetVersion: string) => Effect.Effect<void, E>;
+  readonly report?: (failure: EnvironmentUpdateFailure) => Effect.Effect<void>;
 }) {
+  const report = input.report ?? (() => Effect.void);
   const updating = yield* Ref.make<{ readonly version: string; readonly atMs: number } | null>(
     null,
   );
+  // A build can outlast the retry window: the next attempt waits for this one's end.
+  const running = yield* Ref.make(false);
+  const refused = yield* Ref.make<string | undefined>(undefined);
   return Effect.fn("JoinedHub.followHubVersion")(function* (hubVersion: string | undefined) {
     const target = updateTargetOf({ ownVersion: input.ownVersion, hubVersion });
     if (target === undefined) return;
     if (input.refusal !== undefined) {
-      return yield* Effect.logWarning(
-        "The Hub runs a newer version and this machine does not update itself",
-        { hubVersion: target, ownVersion: input.ownVersion, because: input.refusal },
-      );
+      if ((yield* Ref.getAndSet(refused, target)) !== target) {
+        yield* Effect.logWarning(
+          "The Hub runs a newer version and this machine does not update itself",
+          { hubVersion: target, ownVersion: input.ownVersion, because: input.refusal },
+        );
+      }
+      return yield* report({
+        targetVersion: target,
+        message: `This machine does not update itself: ${input.refusal}.`,
+      });
     }
+    if (yield* Ref.get(running)) return;
     const now = yield* Clock.currentTimeMillis;
     const last = yield* Ref.get(updating);
     if (last !== null && last.version === target && now - last.atMs < UPDATE_RETRY_AFTER_MS) {
       return;
     }
     yield* Ref.set(updating, { version: target, atMs: now });
+    yield* Ref.set(running, true);
     yield* Effect.logInfo("Updating this machine to the Hub's version", {
       from: input.ownVersion,
       to: target,
@@ -226,15 +301,23 @@ export const makeFollowerWith = Effect.fn("JoinedHub.makeFollowerWith")(function
         Effect.logWarning("Could not update this machine to the Hub's version", {
           to: target,
           cause,
-        }),
+        }).pipe(
+          Effect.andThen(
+            report({ targetVersion: target, message: updateFailureMessage(Cause.squash(cause)) }),
+          ),
+        ),
       ),
+      Effect.ensuring(Ref.set(running, false)),
       Effect.forkDetach,
     );
   });
 });
 
 /** This machine's follower of the Hub's version: a Sandbox's server only says it does not. */
-export const makeFollower = Effect.fn("JoinedHub.makeFollower")(function* (sandboxed: boolean) {
+export const makeFollower = Effect.fn("JoinedHub.makeFollower")(function* (
+  sandboxed: boolean,
+  report?: (failure: EnvironmentUpdateFailure) => Effect.Effect<void>,
+) {
   const refusal = yield* readAutoUpdateRefusal(sandboxed);
   const context = yield* Effect.context<
     | ServerConfig.ServerConfig
@@ -247,5 +330,7 @@ export const makeFollower = Effect.fn("JoinedHub.makeFollower")(function* (sandb
     ownVersion,
     refusal,
     update: (targetVersion) => updateTo(targetVersion).pipe(Effect.provide(context)),
+    // A Sandbox's host is the one that updates, and says so itself.
+    ...(report === undefined || sandboxed ? {} : { report }),
   });
 });

@@ -534,6 +534,63 @@ describe("Hub repository", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live("a deleted Project's checkpoints are not uploaded, and its failure is forgotten", () =>
+    Effect.gen(function* () {
+      const hub = yield* makeHub();
+      const opened = yield* openProtocolSession(hub);
+      yield* seedCheckpoints(hub, opened.threadId, 1);
+      const uploads = hub.service(CheckpointUploadService.CheckpointUploads);
+      const issues = hub.service(HubRepositoryUploadIssues.HubRepositoryUploadIssues);
+      const issuesUntil = (done: (count: number) => boolean) =>
+        issues
+          .of(opened.environmentId)
+          .pipe(
+            Effect.repeat({ until: (found) => done(found.length) }),
+            Effect.timeout("5 seconds"),
+          );
+      yield* uploads.request(opened.threadId);
+      const pushed = yield* opened.machine.nextFrame;
+      assert.equal(pushed.method, "checkpoint.push");
+      yield* opened.machine.connection.receive({
+        type: "response",
+        requestId: pushed.requestId,
+        result: {
+          _tag: "failure",
+          error: {
+            _tag: "VcsProcessExitError",
+            operation: "HubRepository.lsRemote",
+            command: "git",
+            cwd: "/remote/projects/protocol",
+            exitCode: 128,
+            detail: "remote: Not Found",
+          },
+        },
+      });
+      yield* issuesUntil((count) => count === 1);
+
+      const at = "2026-11-26T00:00:00.000Z";
+      yield* hub.server.sql`INSERT INTO projection_projects ${hub.server.sql.insert({
+        project_id: "project:protocol",
+        title: "Protocol",
+        workspace_root: "/remote/projects/protocol",
+        scripts_json: "[]",
+        created_at: at,
+        updated_at: at,
+        deleted_at: at,
+      })}`;
+      // The reconnect would try a transient failure again at once.
+      yield* opened.machine.disconnect;
+      const back = yield* connectProtocolEnvironment(hub, {
+        environmentId: opened.environmentId,
+        instanceId: opened.instanceId,
+        driver: CLAUDE,
+        capabilities: ClaudeProviderCapabilities,
+      });
+      yield* assertNoRequest(back, "checkpoint.push");
+      yield* issuesUntil((count) => count === 0);
+    }).pipe(Effect.scoped),
+  );
+
   it.live("a ref its machine lacks is left for its source machine and holds back no other", () =>
     Effect.gen(function* () {
       const hub = yield* makeHub();

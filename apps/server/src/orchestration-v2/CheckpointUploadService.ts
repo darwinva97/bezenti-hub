@@ -203,6 +203,16 @@ export const layer: Layer.Layer<
     ) =>
       Option.isNone(issues) ? Effect.void : issues.value.record(gate.environmentId, gateKey, issue);
 
+    /** The repository takes uploads again, or needs none: no backoff and nothing to report. */
+    const clearFailures = Effect.fnUntraced(function* (gateKey: string, gate: RepositoryGate) {
+      if (gate.failures === 0 && gate.since === null) return;
+      gate.failures = 0;
+      gate.nextAttemptAt = 0;
+      gate.wakeOnConnect = false;
+      gate.since = null;
+      yield* recordIssue(gateKey, gate, null);
+    });
+
     /** Ready checkpoints of the Thread not yet in the Hub's repository, with their workspace. */
     const pendingOf = Effect.fn("CheckpointUploads.pendingOf")(function* (threadId: ThreadId) {
       const rows = yield* sql<{ readonly payload: string; readonly cwd: string | null }>`
@@ -261,11 +271,23 @@ export const layer: Layer.Layer<
     const uploadOnce = Effect.fn("CheckpointUploads.uploadOnce")(function* (
       threadId: ThreadId,
     ): Effect.fn.Return<UploadOutcome, unknown> {
-      const [thread] = yield* sql<{ readonly projectId: string }>`
-        SELECT project_id AS "projectId" FROM orchestration_v2_projection_threads
-        WHERE thread_id = ${threadId}
+      const [thread] = yield* sql<{
+        readonly projectId: string;
+        readonly projectDeletedAt: string | null;
+      }>`
+        SELECT thread.project_id AS "projectId", project.deleted_at AS "projectDeletedAt"
+        FROM orchestration_v2_projection_threads thread
+        LEFT JOIN projection_projects project ON project.project_id = thread.project_id
+        WHERE thread.thread_id = ${threadId}
       `;
       if (thread === undefined) return "done";
+      // The Hub serves no repository for a deleted Project: its uploads would fail for ever.
+      if (thread.projectDeletedAt !== null) {
+        for (const [gateKey, gate] of gates) {
+          if (gate.key.projectId === thread.projectId) yield* clearFailures(gateKey, gate);
+        }
+        return "done";
+      }
       const executor = yield* registry.forThread(threadId);
       const pendingNow = Effect.map(pendingOf(threadId), (pending) =>
         pending.filter(
@@ -407,13 +429,7 @@ export const layer: Layer.Layer<
             });
             return { ...deferred, at: gate.nextAttemptAt };
           }
-          if (gate.failures > 0 || gate.since !== null) {
-            gate.failures = 0;
-            gate.nextAttemptAt = 0;
-            gate.wakeOnConnect = false;
-            gate.since = null;
-            yield* recordIssue(gateKey, gate, null);
-          }
+          yield* clearFailures(gateKey, gate);
           return marked > 0 ? "more" : "done";
         }),
       );

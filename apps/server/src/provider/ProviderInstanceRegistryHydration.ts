@@ -28,6 +28,7 @@ import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMuta
 import * as ProviderOrchestrationAdapterInfrastructure from "./ProviderOrchestrationAdapterInfrastructure.ts";
 import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
 import * as ProviderHostLive from "./ProviderHostLive.ts";
+import { enabledByDefaultOf } from "./providerDefaults.ts";
 import type * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import type * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as ServerConfig from "../config.ts";
@@ -51,13 +52,6 @@ type ProviderInstanceRegistryHydrationEnv =
   | PortScanner.PortDiscovery
   // Adapter ids read which subagent threads predate short ids.
   | SqlClient.SqlClient;
-
-/**
- * The providers this machine turns on unless its settings say otherwise (comma-separated drivers):
- * the Sandbox image names those it installs that are off by default elsewhere.
- */
-const enabledByDefaultOf = (environment: NodeJS.ProcessEnv): ReadonlySet<string> =>
-  new Set((environment.T3CODE_DEFAULT_PROVIDERS ?? "").split(",").filter((name) => name !== ""));
 
 export const deriveProviderInstanceConfigMap = (
   settings: ServerSettings,
@@ -149,12 +143,12 @@ export const layerSettingsWatcher = (
   settingsChanges: Stream.Stream<ServerSettings>,
   // The settings the registry was built from: a change queued during startup differs from these.
   initialSettings: ServerSettings | undefined,
+  enabledByDefault: ReadonlySet<string>,
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
       const mutator = yield* ProviderInstanceRegistryMutator.ProviderInstanceRegistryMutator;
       const serverSettings = yield* Settings.ServerSettingsService;
-      const enabledByDefault = enabledByDefaultOf(yield* HostProcess.Environment);
       let secretProviders = initialSettings && vaultConfigs(initialSettings);
       yield* settingsChanges.pipe(
         Stream.runForEach(() =>
@@ -201,13 +195,14 @@ export const layer: Layer.Layer<
     const initialSettings: ServerSettings | undefined = yield* serverSettings.getSettings.pipe(
       Effect.orElseSucceed(() => undefined),
     );
+    const enabledByDefault = enabledByDefaultOf(
+      yield* HostProcess.Environment,
+      (yield* ServerConfig.ServerConfig).joinedHub,
+    );
     const initialConfigMap =
       initialSettings === undefined
         ? ({} as ProviderInstanceConfigMap)
-        : deriveProviderInstanceConfigMap(
-            initialSettings,
-            enabledByDefaultOf(yield* HostProcess.Environment),
-          );
+        : deriveProviderInstanceConfigMap(initialSettings, enabledByDefault);
 
     // Drivers launch from the host environment, minus launch overrides a policy ignores.
     const hostEnvironment = ManagedProviders.providerHostEnvironment(
@@ -229,7 +224,7 @@ export const layer: Layer.Layer<
       Layer.provide(SecretResolver.layer),
     );
 
-    return layerSettingsWatcher(settingsChanges, initialSettings).pipe(
+    return layerSettingsWatcher(settingsChanges, initialSettings, enabledByDefault).pipe(
       Layer.provideMerge(layerMutable),
     );
   }),

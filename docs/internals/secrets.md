@@ -828,8 +828,12 @@ receive secrets (`mayReceiveSecrets`: one query over the Vaults that could reach
 a superset of the set) gets its own session id. Adapters with `receivesSecretEnv` take a non-empty
 set: Claude, Codex, Pi, Muse, OpenCode (its own server per session; not an external `serverUrl`),
 and ACP agents whose own runtime starts them with `processEnvironment` (ACP registry agents such as
-Replay, Kiro, fx, Grok). Cursor (its SDK runs in the server's process), Antigravity and any adapter
-built with a custom runtime refuse a session with secrets (`SecretDeliveryError`, `provider`)
+Replay, Kiro, fx, Grok) and Antigravity. Antigravity's process drops the variables that would change
+its sign-in or its profile (`removedEnvironmentKeys`), a Vault's too; a Vault's Google Cloud ones
+(`GOOGLE_APPLICATION_CREDENTIALS`, the project and location) are set back on a Gemini API key session,
+the gateway's included, where `agy` ignores them for its own sign-in (checked with 1.6.3, which also
+writes no variable of its environment to its profile or log). Cursor (its SDK runs in the server's
+process) and any adapter built with a custom runtime refuse a session with secrets (`SecretDeliveryError`, `provider`)
 instead of starting without them; with an empty set they work as before.
 
 **Terminals.** The Hub first sends only the set's name (`{ fingerprint }`, or `none` with no

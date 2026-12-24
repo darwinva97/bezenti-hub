@@ -1186,6 +1186,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
     h: Effect.Success<ReturnType<typeof makeHarness>>,
     credential: { readonly name: string; readonly value: string },
     thread = "thread-antigravity-direct",
+    secrets: ReadonlyArray<{ readonly name: string; readonly value: string }> = [],
   ) =>
     openSessionWithSecrets(h.instance.orchestrationAdapter, {
       threadId: ThreadId.make(thread),
@@ -1196,7 +1197,11 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
         interactionMode: "default",
         cwd: process.cwd(),
       }),
-      secretEnv: { fingerprint: "direct", variables: [credential], aiCredential: credential.name },
+      secretEnv: {
+        fingerprint: "direct",
+        variables: [...secrets, credential],
+        aiCredential: credential.name,
+      },
     });
 
   it.effect.skipIf(windowsHost)(
@@ -1253,6 +1258,40 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
           expect(h.launches.filter((launch) => launch.agent)).toEqual([]);
         }
       }).pipe(Effect.scoped),
+  );
+
+  it.effect.skipIf(windowsHost)("starts each Thread's agent with that Thread's secrets only", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness({ config: { authMethod: "gemini-api-key" } });
+      const credential = { name: "GEMINI_API_KEY", value: DIRECT_GEMINI_KEY };
+      const secret = "vault-secret-0123456789abcdef";
+      yield* openHubTurn(h, credential, "with-secrets", [
+        { name: "DATABASE_URL", value: secret },
+        { name: "GOOGLE_APPLICATION_CREDENTIALS", value: "/vault/sa.json" },
+        // Not a sign-in of the agent's: it stays on its AI account.
+        { name: "GOOGLE_GENAI_USE_VERTEXAI", value: "true" },
+      ]);
+      yield* openHubTurn(h, credential, "without-secrets");
+      const [first, second] = h.launches.filter((launch) => launch.agent);
+      expect(first?.environment.DATABASE_URL).toBe(secret);
+      expect(first?.environment.GOOGLE_APPLICATION_CREDENTIALS).toBe("/vault/sa.json");
+      expect(first?.environment.GEMINI_API_KEY).toBe(DIRECT_GEMINI_KEY);
+      expect(first?.environment).not.toHaveProperty("GOOGLE_GENAI_USE_VERTEXAI");
+      expect(first?.args.join(" ")).not.toContain(secret);
+      // Neither the first Thread's, nor the instance's own (`/must-not-be-used.json`).
+      expect(second?.environment).not.toHaveProperty("DATABASE_URL");
+      expect(second?.environment).not.toHaveProperty("GOOGLE_APPLICATION_CREDENTIALS");
+      expect(second?.profileDirectory).not.toBe(first?.profileDirectory);
+      // Nothing T3 writes for the session holds the secret.
+      const fs = yield* FileSystem.FileSystem;
+      const profile = first!.profileDirectory!;
+      for (const entry of yield* fs.readDirectory(profile, { recursive: true })) {
+        const text = yield* fs
+          .readFileString(h.path.join(profile, entry))
+          .pipe(Effect.orElseSucceed(() => ""));
+        expect(text, entry).not.toContain(secret);
+      }
+    }).pipe(Effect.scoped),
   );
 
   it.effect.skipIf(windowsHost)("refuses a direct credential it does not run on", () =>

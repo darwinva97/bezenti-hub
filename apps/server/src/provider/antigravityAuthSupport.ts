@@ -83,6 +83,20 @@ const removedEnvironmentKeys = new Set([
   "CHROME_CRASHPAD_PIPE_NAME",
 ]);
 
+/**
+ * The Google Cloud variables a Thread may receive for its own tools (gcloud, Terraform). With an
+ * API key, `agy` signs in with the key alone and none of them changes that, so a Vault's reach the
+ * agent; the machine's never do.
+ */
+const DELIVERED_GOOGLE_CLOUD_KEYS = [
+  "GOOGLE_APPLICATION_CREDENTIALS",
+  "GOOGLE_CLOUD_PROJECT",
+  "GOOGLE_CLOUD_LOCATION",
+  "GOOGLE_CLOUD_QUOTA_PROJECT",
+  "GCLOUD_PROJECT",
+  "CLOUDSDK_CORE_PROJECT",
+] as const;
+
 export interface AntigravityProfile {
   readonly platform: NodeJS.Platform;
   readonly geminiHome: string;
@@ -215,11 +229,17 @@ function antigravityEnvironment(
   profile: AntigravityProfile,
   baseEnv: NodeJS.ProcessEnv,
   auth: AntigravityAuthConfig,
+  delivered: NodeJS.ProcessEnv = {},
 ) {
   const environment: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(baseEnv)) {
     // Windows treats environment keys as case-insensitive. Remove aliases too.
     if (!removedEnvironmentKeys.has(key.toUpperCase())) environment[key] = value;
+  }
+  if (auth.authMethod === "gemini-api-key") {
+    for (const key of DELIVERED_GOOGLE_CLOUD_KEYS) {
+      if (delivered[key] !== undefined) environment[key] = delivered[key];
+    }
   }
   // Put the GCP pair in settings.json because GOOGLE_API_KEY takes precedence in the environment.
   const credential =
@@ -778,6 +798,8 @@ export function buildAntigravityAcpSpawnInput(input: {
   readonly baseEnv?: NodeJS.ProcessEnv;
   readonly auth?: AntigravityAuthConfig;
   readonly logFile?: string | undefined;
+  /** What the Hub delivered to this one Thread (its Vaults' secrets), already in `baseEnv`. */
+  readonly delivered?: NodeJS.ProcessEnv | undefined;
 }): AcpSessionRuntime.AcpSpawnInput {
   return {
     command: input.installation.executablePath,
@@ -795,6 +817,7 @@ export function buildAntigravityAcpSpawnInput(input: {
       input.profile,
       input.baseEnv ?? process.env,
       input.auth ?? ANTIGRAVITY_PERSONAL_AUTH,
+      input.delivered,
     ),
     extendEnv: false,
   };

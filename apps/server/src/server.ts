@@ -98,6 +98,7 @@ import * as CheckpointStore from "./checkpointing/CheckpointStore.ts";
 import * as SourceControlBuiltInDrivers from "./sourceControl/builtInDrivers.ts";
 import * as SourceControlSignIn from "./sourceControl/SourceControlSignIn.ts";
 import * as SourceControlClis from "./sourceControl/SourceControlClis.ts";
+import * as JoinedMachineProviders from "./provider/JoinedMachineProviders.ts";
 import { sourceControlDefinitions } from "./sourceControl/sourceControlDefinitions.ts";
 import * as TextGeneration from "./textGeneration/TextGeneration.ts";
 import * as SecretCheck from "./secrets/SecretCheck.ts";
@@ -964,6 +965,8 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   layerProviderInstallationRefresh,
   // gh, glab and tea on a joined machine that lacks them (#32 ticket 02).
   Layer.effectDiscard(SourceControlClis.provideOnJoinedMachine),
+  // Antigravity on a joined machine that lacks it, as the Sandbox image has it.
+  Layer.effectDiscard(JoinedMachineProviders.provideAntigravityOnJoinedMachine),
   ProviderInstallation.layer,
   ReplayMarkers.layer,
   Layer.effectDiscard(ProjectSettingsOverrideSweep.sweep),

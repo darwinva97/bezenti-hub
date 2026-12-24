@@ -188,8 +188,8 @@ export function makeAntigravityAcpAdapterFlavor(
   const makeRuntime = Effect.fn("AntigravityAdapter.makeRuntime")(
     function* (input: AcpAdapterRuntimeInput) {
       const scope = yield* Scope.fork(yield* Effect.scope);
-      // Only a direct credential reaches it (`acceptsAiCredential`; no Vault secret: it does not
-      // take `receivesSecretEnv`), set over the unset ambient ones by `applySecretEnv`.
+      // The credential named by `aiCredential`, set over the unset ambient ones by `applySecretEnv`.
+      // The Thread's secrets stay in `processEnvironment`, which the driver starts `agy` with.
       const credentialValue =
         input.aiCredential === undefined
           ? undefined
@@ -418,6 +418,7 @@ export function makeAntigravityAcpAdapterFlavor(
   return {
     driver: ANTIGRAVITY_PROVIDER,
     runtimeHarness: "Antigravity",
+    receivesSecretEnv: true,
     acceptsAiCredential: ANTIGRAVITY_AI_CREDENTIALS,
     aiGateway: { credential: "GEMINI_API_KEY", variables: antigravityGatewayVariables },
     capabilities: AntigravityProviderCapabilities,

@@ -397,7 +397,11 @@ change its version and both sums in the manifest; nothing resolves "latest" at r
 Antigravity's `agy` is Google's release archive, pinned by version and sha512 in the `Containerfile`
 (`AGY_*`, from its updater's `manifests/linux_{amd64,arm64}.json`). Antigravity is off by default, so
 the image sets `T3CODE_DEFAULT_PROVIDERS=antigravity`: the providers a machine turns on unless its
-settings say otherwise.
+settings say otherwise. A joined machine that runs Threads outside a Sandbox turns it on too and,
+without an `agy` of its own, installs Google's current release under `<T3CODE_HOME>/tools/antigravity-acp`
+in the background, checked against its sha512, trying again every 30 minutes
+([JoinedMachineProviders.ts](../../apps/server/src/provider/JoinedMachineProviders.ts)). Turning
+Antigravity off in the machine's settings stops both.
 
 Cursor runs inside the server (its SDK). Kiro, Fx and Muse ship no npm CLI; whoever needs one
 installs it in the Sandbox's home.

@@ -637,6 +637,8 @@ export const AntigravityDriver: ProviderDriver<
         readonly threadId?: string | undefined;
         /** The credential is the Thread's gateway key: the instance's sign-in method is not used. */
         readonly onAiGateway?: true | undefined;
+        /** The Thread's own variables, its Vaults' secrets included. */
+        readonly threadEnvironment?: NodeJS.ProcessEnv | undefined;
       } = {},
       profileMcpLogFile?: string,
     ): Effect.fn.Return<
@@ -649,7 +651,7 @@ export const AntigravityDriver: ProviderDriver<
       AcpErrors.AcpError | ProviderSetupError,
       Scope.Scope
     > {
-      const { aiCredential, threadId, onAiGateway } = session;
+      const { aiCredential, threadId, onAiGateway, threadEnvironment } = session;
       // Spec 4 ticket 07: a Hub turn runs on its direct AI account (a Gemini API key, or a Vertex
       // AI express key), in a profile of its own that never held a Google sign-in. An instance
       // set to sign in with an account never starts one: the Owner's Google account is the
@@ -754,6 +756,7 @@ export const AntigravityDriver: ProviderDriver<
           baseEnv,
           auth: sessionAuth,
           logFile,
+          delivered: aiCredential === undefined ? undefined : threadEnvironment,
         }),
       };
     });
@@ -837,7 +840,7 @@ export const AntigravityDriver: ProviderDriver<
         threadEnvironment === undefined
           ? processEnvironment
           : { ...processEnvironment, ...threadEnvironment },
-        { aiCredential: directCredential, threadId, onAiGateway },
+        { aiCredential: directCredential, threadId, onAiGateway, threadEnvironment },
         profileMcpLogFile,
       );
       const { makeAntigravityAcpRuntime } = yield* loadAcpSupport;
@@ -1281,7 +1284,11 @@ export const AntigravityDriver: ProviderDriver<
           })),
         ),
       planSelectionTransition: (transition) => Effect.succeed(acpSelectionTransition(transition)),
-      hubFlags: { acceptsAiCredential: ANTIGRAVITY_AI_CREDENTIALS, usesAiGateway: true },
+      hubFlags: {
+        receivesSecretEnv: true,
+        acceptsAiCredential: ANTIGRAVITY_AI_CREDENTIALS,
+        usesAiGateway: true,
+      },
       loadModule: () =>
         Promise.all([
           import("../../orchestration-v2/Adapters/AntigravityAdapter.ts"),
